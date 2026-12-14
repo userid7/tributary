@@ -4,7 +4,6 @@
     delay = 300,
     variant = 'text',
     rows = 3,
-    ...rest
   } = $props()
 
   let visible = $state(false)
@@ -23,7 +22,7 @@
 </script>
 
 {#if visible}
-  <div {...rest} class="loading" data-variant={variant} role="status" aria-live="polite">
+  <div class="loading" data-variant={variant} role="status" aria-live="polite">
     {#if variant === 'rows'}
       <span class="label">{label}</span>
       <div class="rows" aria-hidden="true">

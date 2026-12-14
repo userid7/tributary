@@ -5,7 +5,6 @@
     hint = undefined,
     mono = false,
     id = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
@@ -17,7 +16,6 @@
 <div class="field">
   <span id={labelId} class="label">{label}</span>
   <div
-    {...rest}
     id={fieldId}
     class="value"
     data-mono={mono ? 'true' : undefined}

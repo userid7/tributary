@@ -47,6 +47,8 @@
 <Header
   name={session.user?.display_name}
   profileHref="/profile"
+  adminHref={isAdmin ? '/admin/users' : undefined}
+  adminLabel={bar.admin}
   logoutLabel={t.logout}
   onlogout={logOut}
   ontheme={toggleTheme}
