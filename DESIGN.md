@@ -230,7 +230,7 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`).
   - gear (settings)
   - sun / moon (theme)
 - No sparkles, robots or magic wands for agents. Agents are shown by a text label (§5.3).
-- `[DECIDE]` If drawing 12 icons is too much work, use Phosphor "Regular" as a stopgap and record that override here.
+- **Decided 2026-12-15: the custom set, no Phosphor.** The design boards already draw icons in this style, 12 to 14 paths is little work, and it adds no dependency. The `Icon` primitive holds every path inline in one file; ⋯ (more), check, close and copy may be added the same way when a screen needs them. Recorded by the lead while the owner was away, open for the owner to reverse (ticket 06).
 
 ### 4.6 Motion (MOTION 1)
 
@@ -560,7 +560,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 |---|---|
 | Logo: replace the wordmark with a real mark (a stream joining a river would fit the motif) | `[DECIDE]` later. No logo is invented until then (R-23). |
 | Typography | Decided: Atkinson Hyperlegible (2026-12-14) |
-| Custom icons vs Phosphor stopgap | `[DECIDE]` before M1 |
+| Custom icons vs Phosphor stopgap | Decided 2026-12-15: custom set (§4.5) |
 | Colours | Decided: Kingfisher palette with Slate neutrals (2026-12-14). Kingfisher chosen over Riverbed, Ink and vermilion, and Nightfall; Slate over Silt. |
 
 ## 11. Delivery gate
