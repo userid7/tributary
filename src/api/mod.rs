@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 use tokio::sync::Semaphore;
@@ -116,6 +116,16 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/spaces/{key}", get(spaces::get))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
+        .route(
+            "/admin/users/{username}/reset-password",
+            post(users::reset_password),
+        )
+        .route("/admin/users/{username}/deactivate", post(users::deactivate))
+        .route("/admin/users/{username}/reactivate", post(users::reactivate))
+        .route(
+            "/admin/users/{username}/site-admin",
+            put(users::set_site_admin),
+        )
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state);
@@ -744,12 +754,17 @@ mod tests {
 
         let create_body =
             serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
+        let site_admin_body = serde_json::json!({ "site_admin": true });
         for (method, path, body) in [
             ("GET", "/api/admin/users", None),
             ("GET", "/api/admin/users?status=bogus", None),
             ("POST", "/api/admin/users", Some(create_body)),
             ("GET", "/api/admin/users/alice", None),
             ("GET", "/api/admin/users/nobody", None),
+            ("POST", "/api/admin/users/alice/reset-password", None),
+            ("POST", "/api/admin/users/alice/deactivate", None),
+            ("POST", "/api/admin/users/alice/reactivate", None),
+            ("PUT", "/api/admin/users/alice/site-admin", Some(site_admin_body)),
         ] {
             let unauth = app
                 .clone()
@@ -759,7 +774,8 @@ mod tests {
                         .uri(path)
                         .header(header::HOST, "wiki.example.com")
                         .header("sec-fetch-site", "same-origin")
-                        .body(Body::empty())
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(body.clone().map_or_else(Body::empty, |b| Body::from(b.to_string())))
                         .unwrap(),
                 )
                 .await
@@ -1010,6 +1026,205 @@ mod tests {
 
         let missing = app
             .oneshot(authed("GET", "/api/admin/users/nobody", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn admin_user_actions_reset_deactivate_reactivate_site_admin_and_guards() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob Builder", PW, false, 10))
+            .await
+            .unwrap();
+        let alice = session_for(&app, "alice").await;
+        let bob_cookie = session_for(&app, "bob").await;
+
+        // Reset password: returns temp password once, ends old session, forces password change.
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/users/bob/reset-password",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let reset_body = json_body(res).await;
+        let temp_pw = reset_body["temporary_password"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(reset_body["user"]["must_change_password"], true);
+
+        let me_old = app
+            .clone()
+            .oneshot(authed("GET", "/api/me", &bob_cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(me_old.status(), StatusCode::UNAUTHORIZED);
+
+        let old_login = app.clone().oneshot(login_req("bob", PW)).await.unwrap();
+        assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
+
+        let new_login = app
+            .clone()
+            .oneshot(login_req("bob", &temp_pw))
+            .await
+            .unwrap();
+        assert_eq!(new_login.status(), StatusCode::OK);
+        let bob_temp_cookie = cookie_pair(&new_login);
+        let me_forced = app
+            .clone()
+            .oneshot(authed("GET", "/api/me", &bob_temp_cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(me_forced.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(me_forced).await["code"], "password_change_required");
+
+        // Deactivate ends sessions immediately and blocks login with 403 deactivated.
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/users/bob/deactivate",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(json_body(res).await["user"]["status"], "deactivated");
+
+        let me_after_deact = app
+            .clone()
+            .oneshot(authed("GET", "/api/me", &bob_temp_cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(me_after_deact.status(), StatusCode::UNAUTHORIZED);
+
+        let deact_login = app
+            .clone()
+            .oneshot(login_req("bob", &temp_pw))
+            .await
+            .unwrap();
+        assert_eq!(deact_login.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(deact_login).await["code"], "deactivated");
+
+        // Detail still returns Bob's display name.
+        let detail = app
+            .clone()
+            .oneshot(authed("GET", "/api/admin/users/bob", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(json_body(detail).await["user"]["display_name"], "Bob Builder");
+
+        // Reactivate restores login with the same account.
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/users/bob/reactivate",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(json_body(res).await["user"]["status"], "active");
+        let react_login = app
+            .clone()
+            .oneshot(login_req("bob", &temp_pw))
+            .await
+            .unwrap();
+        assert_eq!(react_login.status(), StatusCode::OK);
+
+        // Grant & revoke site admin.
+        let grant = app
+            .clone()
+            .oneshot(authed(
+                "PUT",
+                "/api/admin/users/bob/site-admin",
+                &alice,
+                Some(serde_json::json!({ "site_admin": true })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(grant.status(), StatusCode::OK);
+        assert_eq!(json_body(grant).await["user"]["is_site_admin"], true);
+
+        // Self guards return 422 with the guard messages.
+        let self_revoke = app
+            .clone()
+            .oneshot(authed(
+                "PUT",
+                "/api/admin/users/alice/site-admin",
+                &alice,
+                Some(serde_json::json!({ "site_admin": false })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(self_revoke.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            json_body(self_revoke).await["message"],
+            "You cannot remove your own site admin access."
+        );
+
+        let self_deact = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/users/alice/deactivate",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(self_deact.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            json_body(self_deact).await["message"],
+            "You cannot deactivate your own account."
+        );
+
+        let revoke = app
+            .clone()
+            .oneshot(authed(
+                "PUT",
+                "/api/admin/users/bob/site-admin",
+                &alice,
+                Some(serde_json::json!({ "site_admin": false })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(revoke.status(), StatusCode::OK);
+        assert_eq!(json_body(revoke).await["user"]["is_site_admin"], false);
+
+        // Audit log contains all events with before/after and never the password.
+        let events = db.read(|tx| tx.audit_events(30)).await.unwrap();
+        let actions: Vec<_> = events.iter().map(|e| e.event.action.as_str()).collect();
+        for expected in [
+            "user.password_reset",
+            "user.deactivated",
+            "user.reactivated",
+            "user.site_admin_granted",
+            "user.site_admin_revoked",
+        ] {
+            assert!(actions.contains(&expected), "missing audit action {expected}");
+        }
+        for e in &events {
+            assert!(!e.event.detail.contains(&temp_pw));
+        }
+
+        // Unknown target returns 404.
+        let missing = app
+            .oneshot(authed(
+                "POST",
+                "/api/admin/users/nobody/deactivate",
+                &alice,
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
