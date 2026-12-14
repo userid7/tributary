@@ -285,6 +285,12 @@ async fn users_login_state_and_sessions(open: &impl Fn() -> Db) {
     let u = db.read(move |tx| tx.user(alice)).await.unwrap().unwrap();
     assert_eq!((u.failed_logins, u.locked_until), (3, Some(500)));
 
+    db.write(move |tx| tx.set_deactivated(alice, Some(600)))
+        .await
+        .unwrap();
+    let u = db.read(move |tx| tx.user(alice)).await.unwrap().unwrap();
+    assert_eq!(u.deactivated_at, Some(600));
+
     let hash = [7u8; 32];
     let s = Session {
         id_hash: hash,

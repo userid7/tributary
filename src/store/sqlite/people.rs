@@ -66,6 +66,16 @@ impl PeopleStore for SqliteTx<'_> {
         Ok(())
     }
 
+    fn set_deactivated(&mut self, id: UserId, at: Option<i64>) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE users SET deactivated_at = ?2 WHERE id = ?1",
+                params![id.0, at],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
     fn create_session(&mut self, s: &Session) -> Result<()> {
         self.conn
             .execute(

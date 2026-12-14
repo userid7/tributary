@@ -2,6 +2,16 @@
 pub mod contract;
 pub mod sqlite;
 
+/// Lets sync domain tests drive the async `Db` without naming the runtime crate.
+#[cfg(test)]
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime")
+        .block_on(f)
+}
+
 use crate::domain::{PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
@@ -140,6 +150,7 @@ pub trait PeopleStore {
         failed_logins: i64,
         locked_until: Option<i64>,
     ) -> Result<()>;
+    fn set_deactivated(&mut self, id: UserId, at: Option<i64>) -> Result<()>;
     fn create_session(&mut self, s: &Session) -> Result<()>;
     fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
     fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()>;
