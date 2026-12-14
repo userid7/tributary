@@ -79,8 +79,8 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `AvatarStack` | `names`, `max` | §5.5 |
 | `Tag` | `mono` | §5.3 via tag |
 | `Kbd` | key text | §5.2 |
-| `Menu`, `MenuItem` | `danger` on item; Escape and outside click close | §5.5 |
-| `Popover` | anchor, Escape closes, focus returns to the trigger | §5.9 |
+| `Menu`, `MenuItem` | Menu: `label`, `variant`, `size`, `align`, `open`; item: `danger`, `disabled`, `onclick`. Arrow keys, Home, End; Escape and outside click close; built on `Popover` | §5.5 |
+| `Popover` | `label` (trigger text), `align` (start, end), `open`, `panelRole`; Escape closes, focus returns to the trigger | §5.9 |
 | `Dialog` | `title`, focus trap, Escape closes | §5.12 |
 | `Toast`, `ToastHost` | message, optional action, Dismiss | §5.5 |
 | `Toolbar`, `ToolbarButton` | `pressed`, roving tab index | §5.6 |
@@ -89,11 +89,11 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `FormAlert` | `title`, `message`; renders `role="alert"` | §5.10 |
 | `ReadonlyField` | `label`, `value`, `hint`, `mono` | §5.10 |
 | `Select` | `label` (required), `options`, `error` | §5.10 |
-| `Tabs` | `items`, `current`, `mode`: `links` (default, `aria-current="page"`) or `panels` (`role="tablist"`, roving tab index, arrow keys, Home and End) | §5.16, §5.23 |
+| `Tabs` | `items` (`id`, `label`, `href`), `current`, `label`, `onchange`, `panel` snippet (panels mode), `mode`: `links` (default, `aria-current="page"`) or `panels` (`role="tablist"`, roving tab index, arrow keys, Home and End) | §5.16, §5.23 |
 | `CopyButton` | `text`, `label`, `copiedLabel` ("Copied", 1.5 s), `variant` | §5.5, §5.23 |
-| `DataTable` | `columns`, rows slot, `confirmRow` slot; stacks under 640 px | §5.17 |
-| `InlineConfirm` | `message`, `confirmLabel`, `onConfirm`, `onCancel` | §5.18 |
-| `ConfirmDialog` | `title`, `message`, `confirmLabel`, `typeToConfirm` (optional) | §5.18 |
+| `DataTable` | `columns` (`key`, `label`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row; each cell carries `data-label`; stacks under 640 px | §5.17 |
+| `InlineConfirm` | `message`, `confirmLabel`, `cancelLabel`, `onConfirm`, `onCancel`; focus lands on Cancel, Escape cancels | §5.18 |
+| `ConfirmDialog` | `open` (bindable), `title`, `message`, `confirmLabel`, `cancelLabel`, `typeToConfirm` (optional, exact match enables confirm), `typeLabel`, `onConfirm`; built on `Dialog` | §5.18 |
 | `Switch` | `checked`, `disabled`, `describedBy` | §5.21 |
 | `ChoiceGroup` | `label`, `options`, `value`, `onchange` | §5.21 |
 
@@ -193,12 +193,13 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
   - `Button.svelte`: `primary`, `secondary`, `ghost`, and `destructive` variants; `default` and `mini` sizes; `disabled`, `loading`, and `href` (`<a>`) support.
   - `Input.svelte`: always-visible `label`, `hint`, `error` linked via `aria-describedby`, `aria-invalid`, and `disabled`.
   - `Dialog.svelte`: `title`, modal focus trap (`Tab` / `Shift+Tab`), `Escape` close, and focus restoration to the trigger.
+  - `Tabs`, `DataTable`, `InlineConfirm`, `ConfirmDialog`, `Menu`, `MenuItem` and `Popover` (showcase in `dev/showcase/InteractionShowcase.svelte`).
   - `Toast.svelte`, `ToastHost.svelte`, and `toast.svelte.js`: bottom-centre toast stack with `message`, optional `action`, and `Dismiss`.
 - **Showcase (`web/src/dev/Showcase.svelte`):** served at `/_showcase` only when `import.meta.env.DEV` is true and excluded from the production bundle.
 
 ### Not yet built
 
-- **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Menu` / `MenuItem`, `Popover`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
+- **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
 - **Styles:** `src/styles/content.css`.
 - **App modules:** `session.svelte.js`, `shortcuts.js`, and `strings/`.
 - **Feature layers:** `parts/`, `screens/`, and `editor/`.

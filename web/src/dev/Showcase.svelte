@@ -4,6 +4,7 @@
   import Input from '../ui/Input.svelte'
   import Dialog from '../ui/Dialog.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
+  import InteractionShowcase from './showcase/InteractionShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -135,6 +136,8 @@
       {/snippet}
     </Dialog>
   </section>
+
+  <InteractionShowcase />
 
   <section class="panel">
     <h2>Toast and ToastHost</h2>
