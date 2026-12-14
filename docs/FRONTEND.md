@@ -70,7 +70,7 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 
 | Component | Props (main ones) | DESIGN.md |
 |---|---|---|
-| `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini, large (44 px, sign-in); `block` (full width); `icon`; `loading`; `href` (renders `<a>`) | §5.1, §5.14 |
+| `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini, large (44 px, sign-in); `block` (full width); `icon`; `loading`; `href` (renders `<a>`); `aria-describedby` | §5.1, §5.14 |
 | `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `size` (12, 14, 16 or 18), `pressed`, `expanded`, `disabled`, `onclick` | §5.1 |
 | `Icon` | `name` from the icon set, `size` 12, 14, 16 or 18 | §4.5 |
 | `Input`, `Textarea` | `label` (required, always visible), `error`, `hint`, `large` (44 px, sign-in) | §5.10, §5.14 |
@@ -247,6 +247,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `app/strings/admin.js`, plus `bar.admin` in `app/strings/account.js`.
 - **Showcase:** `dev/showcase/AdminShowcase.svelte` (AdminNav, SecretReveal, CreateUserDialog).
 - **Bundle budget:** removed remaining `{...rest}` attribute spreads from `Select`, `EmptyState`, `ErrorState`, `Loading`, `ReadonlyField`, `CopyButton`, and `Switch` (Rule 9), keeping the entry chunk at 23.0 KB gzipped and the Users screen first load at 32.7 KB gzipped.
+
+### Site admin User actions (ticket 13)
+
+- **User detail (`AdminUserDetail.svelte`):** adds the Access and actions section: `Switch` for the site admin flag (confirming revoke via `ConfirmDialog`), Reset password (`ConfirmDialog` then a one-time `SecretReveal` inside `Dialog`), and Deactivate user (`ConfirmDialog`) / Reactivate user, updating user status and fields in place with `FormAlert` for errors and toasts for confirmations. When viewing your own account, the Site admin switch and Deactivate button are disabled with `aria-describedby` pointing to the guard note. `ConfirmDialog`, `Dialog`, and `SecretReveal` load lazily on demand so the screen's first load stays under the 35 KB gzipped budget.
+- **Primitives (`ui/`):** `Button` gains explicit `aria-describedby`. Removed the remaining `{...rest}` attribute spreads from `ChoiceGroup` and `Textarea` (Rule 9), leaving zero `{...rest}` spreads across `web/src/`.
 
 ### Not yet built
 
