@@ -40,7 +40,7 @@ Each of these is a later decision, not a "maybe this sprint".
 |---|---|
 | Language | Rust (edition 2024, MSRV 1.89) |
 | Deployment | One static binary. A container image is optional and wraps the same binary. |
-| RAM | Under 100 MB peak, about 25 MB idle (verify in M0) |
+| RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. |
 | Storage | One SQLite file plus one attachments folder |
 | Runtime dependencies | None. No Node, no Postgres, no Redis. |
 | Licence | AGPL-3.0 |
@@ -514,6 +514,5 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 | Do viewers comment by default? (spec says yes, like Confluence) | Owner, before M3 |
 | Tokenizer for Indonesian stemming | After real use. Phase 1 uses prefix search only. |
 | `NeverSessionManager` vs `LocalSessionManager` in rmcp stateless mode | M2 |
-| Measured RSS, binary size and crate count replace the estimates in §2 | M0 |
 | Employment contract check on code ownership | Owner, before the first public commit |
 | Deployment target (one VM, Kubernetes, small VPS) | Owner, before M4 |
