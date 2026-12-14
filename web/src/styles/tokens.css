@@ -108,6 +108,8 @@
   --auth-w: 360px;
   --auth-top: 96px;
   --tile: 28px;
+  --avatar-sm: 24px;
+  --avatar-md: 30px;
 }
 
 [data-theme="dark"] {
