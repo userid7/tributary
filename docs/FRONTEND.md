@@ -121,6 +121,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
 | `SpaceHome` | space home | §5.22 |
+| `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles) | §5.16, §5.18, §5.19 |
 | `AuthLayout` | login, choose a new password (the `<main>` landmark belongs to the screen) | §5.14 |
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
@@ -225,6 +226,16 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `app/strings/spaces.js` (Home, create dialog, space home). The Home strings moved out of `login.js`.
 - **Create the first page:** shown disabled with a visible "Coming soon" next to it for editors until ticket 18 builds pages. Viewers get a plain line.
 - **Showcase:** `dev/showcase/SpacesShowcase.svelte`.
+
+### Built (`web/`, ticket 15: space settings)
+
+- **Routes:** `/s/:key/settings` (Details) and `/s/:key/settings/members`, both the `SpaceSettings` screen; the tabs are links, so each has its own URL. A "Space settings" button on the space page is shown to space admins only.
+- **Parts:** `SpaceDetails` (admin: name, description, read-only key; everyone else: the same facts as plain text and one line saying only admins can change them; no disabled controls), `SpaceMembers` (data table with effective role, the grants line "editor through group Platform, viewer directly", a role select for the direct role, Remove with the inline confirm that says what they keep or lose, and the add-by-username form), `SpaceMembersPanel` (loads and changes the list, then asks the screen to re-read the space in case you lowered your own role).
+- **Loading:** the Members tab (`SpaceMembersPanel` and `SpaceMembers`) is a dynamic import, fetched only for an admin who opens it; `FormAlert` in `SpaceDetails` is imported when a save first fails. The first load of the Details tab is the entry chunk plus the screen's chunks: about 34.8 KB gzipped (gzip -9, entry 25.5). Margin is small, so the next addition to this screen must be lazy too.
+- **Strings:** `app/strings/settings.js` (screen and Details, the small set the first load needs) and `app/strings/members.js` (members table, loaded with the Members tab). The settings screen carries its own two theme-switch labels so it does not pull in `account.js`.
+- **404:** an unseen space shows the same "This page doesn't exist, or you don't have access to it." as the space page, with no mention of admins, permissions or the key.
+- **Select in the table:** it is driven by `value` and `onchange`, not `bind:value`, so a failed change can be reset by re-keying the rows.
+- **Showcase:** `dev/showcase/SpaceSettingsShowcase.svelte`.
 
 ### Forced password change and Profile (tickets 10, 11)
 

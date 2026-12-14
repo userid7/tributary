@@ -41,7 +41,8 @@ src/
   api/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
-    spaces.rs          [exists] GET/POST /api/spaces, GET /api/spaces/{key}. Parse, call domain::spaces, serialise.
+    spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}. Parse, call domain::spaces, serialise.
+    permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
   cli/
@@ -50,7 +51,7 @@ src/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
     auth.rs            [exists] create_user, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     pages.rs           [planned] create, update, move, restore, delete (soft)
-    spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (hidden space is NotFound, never Forbidden)
+    spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member (space admins; audited with before and after; the last-admin rule is checked after the write and rolled back by returning an error)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
@@ -119,6 +120,11 @@ pub trait SpaceStore {
     /// Live spaces the user has a role in. Highest of direct and live-group roles, site admin is admin. Filtered in SQL.
     fn spaces_for(&mut self, user: UserId, site_admin: bool) -> Result<Vec<SpaceView>>; // [implemented]
     fn space_for(&mut self, user: UserId, site_admin: bool, key: &str) -> Result<Option<SpaceView>>; // [implemented]
+    fn user_role(&mut self, space: SpaceId, user: UserId) -> Result<Option<Role>>;  // [implemented] direct role row only
+    fn remove_user_role(&mut self, space: SpaceId, user: UserId) -> Result<bool>;   // [implemented]
+    fn update_space(&mut self, space: SpaceId, name: &str, description: &str) -> Result<()>; // [implemented]
+    fn space_admin_count(&mut self, space: SpaceId) -> Result<u32>;                 // [implemented] active users, direct or live-group admin; the site admin flag does not count
+    fn space_members(&mut self, space: SpaceId) -> Result<Vec<Member>>;             // [implemented] active users with a direct or group role
 }
 
 pub trait PeopleStore {
@@ -212,7 +218,8 @@ impl Db {
 ```rust
 pub enum Error {
     NotFound,
-    Forbidden,
+    Forbidden,                   // site-admin-only action by someone else: answered as 404
+    RoleTooLow,                  // has a role in a visible space, not a high enough one: 403
     Unauthenticated,             // no valid session: 401, the client shows Login
     Conflict { current: u32 },   // stale base_version
     Invalid(&'static str),       // unique title, bad parent, cycle in move

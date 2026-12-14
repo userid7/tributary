@@ -377,7 +377,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - An agent has exactly the permissions of the token owner, read at request time. Revoking a role takes effect on the next request.
 - `@mention` of a user who cannot see the space creates no notification, and the editor warns the author.
 
-**Implementation:** one function, `fn role(user, space_id) -> Option<Role>`, plus one SQL view (or CTE) for "visible space ids". Every domain function starts with a role check. Tests cover the full table above (§14).
+**Status codes:** no role in the space is `404` (the same body as a space that does not exist). A role that is too low for the action is `403` with code `forbidden`, because the space is already visible to that user. A deactivated user's session stops working at once (`401`).
+
+**Implementation:** one function computes the effective role on every request (`domain::spaces::get_space`, and `require_role` for the minimum a caller needs); nothing caches it across requests. It reads the direct role, the live group roles, the site admin flag and the deactivated state from the store, with the visibility filter in SQL. Every space-scoped domain function starts with it. Tests cover the full table above (§14): `src/api/permissions_test.rs` is one table of actions by actors. Actions that do not exist yet are `pending` rows in that table, and the ticket that builds the action turns its row live.
 
 ## 9. History, diff and restore
 
@@ -617,6 +619,8 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 13. Connect an agent (M2): a guided page under Profile, API keys. See §12 "Connect an agent".
 
 **Routes and JSON:** `/` Home, `/login`, `/s/{key}` a space (space home, and the empty space). Space keys never collide with other routes because they live under `/s/`. `GET /api/spaces` lists the spaces you have a role in, each with `key`, `name`, `description` and your `role`. `GET /api/spaces/{key}` is one of them, or 404 when you have no role. `POST /api/spaces` (`{key, name}`) is site admins only and answers `201`, or `422` with one message per rule: key length, key characters (lowercase letters, numbers, dashes), key taken (deleted spaces keep their key), blank name, name over 80 characters. The creator gets a direct `admin` role, and `space.created` is audited with the key and name.
+
+**Space settings JSON (space admins; ticket 15):** `PATCH /api/spaces/{key}` (`{name, description}`; name rules as on create, description at most 500 characters; key never changes) answers the space, and writes `space.updated` with `before` and `after` of the fields that changed (nothing when nothing changed). `GET /api/spaces/{key}/members` lists active users with a direct or group role: `username`, `display_name`, effective `role`, `direct` role or null, and `groups` (`name`, `role`). `PUT /api/spaces/{key}/members/{username}` (`{role}`) gives the user a direct role or changes it (`space.role_granted` or `space.role_changed`, with `user`, `before`, `after`); an unknown or deactivated username is `422`. `DELETE` on the same path removes the direct role (`space.role_revoked`). Lowering or removing the last admin is `422` "This space needs at least one admin." and changes nothing. Audit events for these use `target_type` `space` and `target_id` the space id. Routes: `/s/{key}/settings` (Details) and `/s/{key}/settings/members`. Editors and viewers can open Details read-only; the Members tab and every edit control are not shown to them.
 
 ## 16. Open items
 

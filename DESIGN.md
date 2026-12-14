@@ -441,7 +441,7 @@ Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 
 
 ### 5.16 Settings tabs and admin shell
 
-- **Space settings:** tabs across the top of the main column (Details, Members and roles, Trash, Audit log), each its own URL. Selected tab: `--action` text, weight 600, 2 px `--action` bottom border. On narrow screens the tab row scrolls in its own box. The sidebar keeps the page tree and gains a "Space settings" row, shown only to space admins.
+- **Space settings:** tabs across the top of the main column (Details, Members and roles, Trash, Audit log), each its own URL (`/s/<key>/settings`, `/s/<key>/settings/members`). Details is read-only text for editors and viewers, and they get no Members tab: controls you cannot use are hidden, never disabled. Selected tab: `--action` text, weight 600, 2 px `--action` bottom border. On narrow screens the tab row scrolls in its own box. The sidebar keeps the page tree and gains a "Space settings" row, shown only to space admins.
 - **Site admin:** its own sidebar (Users, Groups, Spaces, Audit log, then "Back to <last space>"), reached from "Site admin" in the avatar menu, shown only to site admins. Under 860 px it becomes a row of 44 px tabs under the header.
 - **Your account:** Profile and Change password are rows under "Your account" in the sidebar API keys (M2), and notifications later; a row of links at phone width.
 
@@ -458,7 +458,7 @@ A box with a 1 px `--line` border. Header row `--sunken`, 13 px, weight 600, `--
 
 ### 5.19 Members and roles
 
-One row per person, then one per group (with a Mono "group" tag). The effective role in weight 600, then every grant on one muted line, highest first ("editor through group Platform, viewer directly"). The role select edits only the role given here; a row with group access only says "None. Change it on the group's row."
+One row per person, then one per group (with a Mono "group" tag). The effective role in weight 600, then every grant on one muted line, highest first ("editor through group Platform, viewer directly"). The role select edits only the role given here; a row with group access only says "None. Change it on the group's row." Under the table, an **Add a person** form: the exact username, a role select and Add. An unknown or deactivated username shows the server's message under the field. A refused change (last admin) shows a form alert above the table and the rows go back to what the server holds.
 
 ### 5.20 Audit log
 
