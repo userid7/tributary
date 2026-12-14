@@ -115,6 +115,22 @@ fn table() -> Vec<Row> {
             None,
             admin_only,
         ),
+        live(
+            "view space audit log",
+            "admin",
+            "GET",
+            "/api/spaces/eng/audit",
+            None,
+            admin_only,
+        ),
+        live(
+            "view site audit log",
+            "site admin",
+            "GET",
+            "/api/admin/audit",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
         // Site admins only; everyone else gets the same 404 as an unknown route.
         live(
             "create a space",
@@ -249,7 +265,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 7 * ACTORS.len());
+    assert_eq!(ran, 9 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -262,6 +278,7 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "", None),
             ("PATCH", "", Some(json!({ "name": "x" }))),
             ("GET", "/members", None),
+            ("GET", "/audit", None),
             ("PUT", "/members/carol", Some(json!({ "role": "admin" }))),
             ("DELETE", "/members/carol", None),
         ] {

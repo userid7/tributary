@@ -59,7 +59,8 @@ fn decode_cursor(cursor: &str) -> Result<i64> {
         return Err(Error::Invalid("Invalid cursor."));
     }
     let mut bytes = [0u8; 8];
-    for (i, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
+    let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+    for (i, pair) in pairs.iter().enumerate() {
         let s = std::str::from_utf8(pair).map_err(|_| Error::Invalid("Invalid cursor."))?;
         bytes[i] = u8::from_str_radix(s, 16).map_err(|_| Error::Invalid("Invalid cursor."))?;
     }

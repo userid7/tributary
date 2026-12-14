@@ -1,3 +1,4 @@
+mod audit;
 mod auth;
 mod spaces;
 mod users;
@@ -123,10 +124,12 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/spaces/{key}", get(spaces::get).patch(spaces::update))
         .route("/spaces/{key}/members", get(spaces::members))
+        .route("/spaces/{key}/audit", get(audit::space_list))
         .route(
             "/spaces/{key}/members/{username}",
             put(spaces::set_member).delete(spaces::remove_member),
         )
+        .route("/admin/audit", get(audit::admin_list))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(
