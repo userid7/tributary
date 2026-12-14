@@ -18,6 +18,7 @@ pub fn run(open: impl Fn() -> Db) {
         save_and_read_page(&open).await;
         stale_base_version_returns_conflict_and_changes_nothing(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
+        title_lookup_ancestors_and_links(&open).await;
         users_login_state_and_sessions(&open).await;
         audit_is_append_only_and_newest_first(&open).await;
         spaces_roles_and_visibility(&open).await;
@@ -1293,5 +1294,59 @@ async fn groups_membership_and_effective_roles(open: &impl Fn() -> Db) {
         !db.write(move |tx| tx.remove_group_role(eng, g_leads))
             .await
             .unwrap()
+    );
+}
+
+async fn title_lookup_ancestors_and_links(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed_user_and_space(&db).await;
+    let (a, b, c) = db
+        .write(move |tx| {
+            let a = tx.save_page(&new_page(space, user, "A", "a"))?.id;
+            let mut w = new_page(space, user, "B", "b");
+            w.parent_id = Some(a);
+            let b = tx.save_page(&w)?.id;
+            let mut w = new_page(space, user, "C", "c");
+            w.parent_id = Some(b);
+            let c = tx.save_page(&w)?.id;
+            Ok((a, b, c))
+        })
+        .await
+        .unwrap();
+
+    let found = db
+        .read(move |tx| tx.page_by_title(space, "B"))
+        .await
+        .unwrap();
+    assert_eq!(found.map(|n| n.id), Some(b));
+    assert!(
+        db.read(move |tx| tx.page_by_title(space, "b"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let up = db.read(move |tx| tx.ancestors(c)).await.unwrap();
+    assert_eq!(up.iter().map(|n| n.id).collect::<Vec<_>>(), vec![a, b]);
+    assert!(db.read(move |tx| tx.ancestors(a)).await.unwrap().is_empty());
+
+    db.write(move |tx| tx.set_links(c, &[a, b])).await.unwrap();
+    db.write(move |tx| tx.set_links(c, &[b, b])).await.unwrap();
+    assert_eq!(db.read(move |tx| tx.linked_from(b)).await.unwrap(), vec![c]);
+    assert!(
+        db.read(move |tx| tx.linked_from(a))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    db.write(move |tx| tx.set_deleted(b, None, 5))
+        .await
+        .unwrap();
+    assert!(
+        db.read(move |tx| tx.page_by_title(space, "B"))
+            .await
+            .unwrap()
+            .is_none()
     );
 }

@@ -7,6 +7,8 @@
     { path: '/profile', load: () => import('./screens/Profile.svelte') },
     { path: '/login', load: () => import('./screens/Login.svelte') },
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
+    { path: '/s/:key/new', load: () => import('./screens/NewPage.svelte') },
+    { path: '/s/:key/p/:page', load: () => import('./screens/Page.svelte') },
     { path: '/admin/users', load: () => import('./screens/AdminUsers.svelte') },
     { path: '/admin/users/:username', load: () => import('./screens/AdminUserDetail.svelte') },
     { path: '/admin/groups', load: () => import('./screens/AdminGroups.svelte') },

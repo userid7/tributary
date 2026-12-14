@@ -1,0 +1,149 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import App from '../App.svelte'
+import { route } from '../app/router.svelte.js'
+import { session } from '../app/session.svelte.js'
+import { relativeTime } from '../app/time.js'
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const user = { id: 2, username: 'bob', display_name: 'Bob', is_site_admin: false }
+
+function visit(path) {
+  history.replaceState(null, '', path)
+  route.path = location.pathname
+}
+
+function as(handler) {
+  session.status = 'in'
+  session.user = user
+  globalThis.fetch = vi.fn(async (url, init) => (url === '/api/me' ? json(200, { user }) : handler(url, init)) ?? json(404, { code: 'not_found', message: 'x' }))
+}
+
+const page = (over = {}) => ({
+  id: 7,
+  space_key: 'eng',
+  parent_id: 3,
+  title: 'Deploys',
+  slug: 'deploys',
+  version: 4,
+  markdown: 'Hello',
+  html: '<p>Hello world</p>',
+  role: 'editor',
+  breadcrumbs: [{ id: 3, title: 'Runbooks', slug: 'runbooks' }],
+  updated_by: 'Alice',
+  updated_via: 'Claude Code',
+  updated_at: Math.floor(Date.now() / 1000) - 7200,
+  ...over,
+})
+
+describe('relativeTime', () => {
+  it('words the distance', () => {
+    expect(relativeTime(0, 7200)).toBe('2 hours ago')
+    expect(relativeTime(100, 100)).toBe('now')
+  })
+})
+
+describe('Page view', () => {
+  beforeEach(() => visit('/s/eng/p/7-deploys'))
+
+  it('shows breadcrumbs, actor line with version and the rendered content', async () => {
+    as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page() }))
+    render(App)
+    expect(await screen.findByRole('heading', { name: 'Deploys' })).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumbs' })
+    expect(within(nav).getByRole('link', { name: 'Runbooks' }).getAttribute('href')).toBe('/s/eng/p/3-runbooks')
+    expect(within(nav).getByText('Deploys').getAttribute('aria-current')).toBe('page')
+    expect(screen.getByText('Edited by Alice')).toBeTruthy()
+    expect(screen.getByText('via Claude Code')).toBeTruthy()
+    expect(screen.getByText('v4')).toBeTruthy()
+    expect(screen.getByText('2 hours ago')).toBeTruthy()
+    expect(screen.getByText('Hello world')).toBeTruthy()
+  })
+
+  it('editors get a New page link under this page; viewers get no controls', async () => {
+    as(() => json(200, { page: page() }))
+    const { unmount } = render(App)
+    expect((await screen.findByRole('link', { name: 'New page' })).getAttribute('href')).toBe('/s/eng/new?parent=7')
+    unmount()
+    as(() => json(200, { page: page({ role: 'viewer' }) }))
+    render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    expect(screen.queryByRole('link', { name: 'New page' })).toBeNull()
+  })
+
+  it('an old slug still opens the page and the URL is corrected', async () => {
+    visit('/s/eng/p/7-old-name')
+    as(() => json(200, { page: page() }))
+    render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys'))
+  })
+
+  it('shows the not-found state for a 404', async () => {
+    as(() => json(404, { code: 'not_found', message: 'x' }))
+    render(App)
+    expect(await screen.findByText(/doesn't exist, or you don't have access/)).toBeTruthy()
+  })
+
+  it('shows an error with Try again for a server failure', async () => {
+    as(() => json(500, { code: 'internal', message: 'x' }))
+    render(App)
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+})
+
+describe('New page', () => {
+  const space = (role) => ({ key: 'eng', name: 'Engineering', description: '', role })
+
+  it('viewers see no form', async () => {
+    visit('/s/eng/new')
+    as((url) => url === '/api/spaces/eng' && json(200, { space: space('viewer') }))
+    render(App)
+    expect(await screen.findByText("You can't create pages here")).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+  })
+
+  it('requires a title, then creates and goes to the page', async () => {
+    visit('/s/eng/new')
+    let posted
+    as((url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: space('editor') })
+      if (url === '/api/spaces/eng/pages' && init?.method === 'POST') {
+        posted = JSON.parse(init.body)
+        return json(201, { page: page({ id: 9, title: 'Fresh', slug: 'fresh', parent_id: null, breadcrumbs: [] }) })
+      }
+      if (url === '/api/spaces/eng/pages/9') return json(200, { page: page({ id: 9, title: 'Fresh', slug: 'fresh', version: 1, breadcrumbs: [] }) })
+    })
+    render(App)
+    const title = await screen.findByRole('textbox', { name: 'Title' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    expect(await screen.findByText('Enter a title for the page.')).toBeTruthy()
+    await fireEvent.input(title, { target: { value: 'Fresh' } })
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Content (Markdown)' }), { target: { value: '# hi' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    expect(await screen.findByRole('heading', { name: 'Fresh' })).toBeTruthy()
+    expect(posted).toEqual({ title: 'Fresh', markdown: '# hi', parent_id: null })
+    expect(location.pathname).toBe('/s/eng/p/9-fresh')
+    expect(screen.getByText('Created by Alice')).toBeTruthy()
+  })
+
+  it('creates under the parent given in the query', async () => {
+    visit('/s/eng/new?parent=7')
+    let posted
+    as((url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: space('editor') })
+      if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
+      if (url === '/api/spaces/eng/pages' && init?.method === 'POST') {
+        posted = JSON.parse(init.body)
+        return json(500, { code: 'internal', message: 'x' })
+      }
+    })
+    render(App)
+    expect(await screen.findByText('Under Deploys')).toBeTruthy()
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Child' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    expect(await screen.findByText('Page not created.')).toBeTruthy()
+    expect(posted.parent_id).toBe(7)
+  })
+})

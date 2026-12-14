@@ -168,15 +168,14 @@ describe('Space home', () => {
   const view = (role, description = '') => ({ key: 'eng', name: 'Engineering', description, role })
   beforeEach(() => visit('/s/eng'))
 
-  it('editors see the empty state with a visibly coming-soon Create the first page', async () => {
+  it('editors see the empty state with a Create the first page link', async () => {
     as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('editor', 'How we build.') }))
     render(App)
     expect(await screen.findByRole('heading', { name: 'Engineering' })).toBeTruthy()
     expect(screen.getByText('How we build.')).toBeTruthy()
     expect(screen.getByText('This space has no pages yet.')).toBeTruthy()
-    const btn = screen.getByRole('button', { name: 'Create the first page' })
-    expect(btn.disabled).toBe(true)
-    expect(screen.getByText('Coming soon')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Create the first page' }).getAttribute('href')).toBe('/s/eng/new')
+    expect(screen.queryByText('Coming soon')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Recent changes in Engineering' })).toBeTruthy()
     expect(screen.getByText(/No changes yet/)).toBeTruthy()
   })

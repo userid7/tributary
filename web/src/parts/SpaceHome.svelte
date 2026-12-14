@@ -3,7 +3,7 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import { roles, space as t } from '../app/strings/spaces.js'
 
-  // The generated overview (DESIGN 5.22). Pages and changes arrive with tickets 18 and 31.
+  // The generated overview (DESIGN 5.22). The page list arrives with ticket 19, recent changes with 31.
   let { space, pages = [], changes = [] } = $props()
   let canEdit = $derived(space.role === 'admin' || space.role === 'editor')
 </script>
@@ -24,11 +24,7 @@
         <h3 class="empty-title">{t.emptyTitle}</h3>
         <p class="empty-cause">{canEdit ? t.emptyEditor : t.emptyViewer}</p>
         {#if canEdit}
-          <p class="soon">
-            <!-- Disabled until ticket 18 builds pages; the label says so. -->
-            <Button variant="primary" disabled>{t.createPage}</Button>
-            <span>{t.comingSoon}</span>
-          </p>
+          <Button variant="primary" href={`/s/${encodeURIComponent(space.key)}/new`}>{t.createPage}</Button>
         {/if}
       </div>
     {/if}
@@ -104,16 +100,9 @@
     font-weight: 600;
   }
 
-  .empty-cause,
-  .soon {
+  .empty-cause {
     margin: 0;
     font-size: var(--t-ui);
     color: var(--ink-muted);
-  }
-
-  .soon {
-    display: flex;
-    align-items: center;
-    gap: var(--s-3);
   }
 </style>

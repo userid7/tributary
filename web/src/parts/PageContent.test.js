@@ -2,6 +2,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import PageContent from './PageContent.svelte'
+// PageContent imports MermaidBlock lazily; preloading it keeps the dynamic import to a microtask.
+import './MermaidBlock.svelte'
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await vi.advanceTimersByTimeAsync(0)
+    await tick()
+  }
+}
 
 const mockInitialize = vi.fn()
 const mockRender = vi.fn()
@@ -47,8 +56,7 @@ describe('PageContent', () => {
     `
 
     const { container } = render(PageContent, { html })
-    await vi.advanceTimersByTimeAsync(0)
-    await tick()
+    await settle()
 
     // Mermaid code block replaced with MermaidBlock
     expect(container.querySelector('pre code.language-mermaid')).toBeNull()
@@ -76,8 +84,7 @@ describe('PageContent', () => {
     const { container, rerender } = render(PageContent, {
       html: '<pre><code class="language-js">const a = 1</code></pre>',
     })
-    await vi.advanceTimersByTimeAsync(0)
-    await tick()
+    await settle()
 
     expect(container.querySelectorAll('.code-block').length).toBe(1)
     expect(container.querySelector('[data-testid="rendered-mermaid"]')).toBeNull()
@@ -85,8 +92,7 @@ describe('PageContent', () => {
     await rerender({
       html: '<pre><code class="language-mermaid">graph TD\nX-->Y</code></pre>',
     })
-    await vi.advanceTimersByTimeAsync(0)
-    await tick()
+    await settle()
 
     expect(container.querySelectorAll('.code-block').length).toBe(0)
     expect(container.querySelector('[data-testid="rendered-mermaid"]')).toBeTruthy()

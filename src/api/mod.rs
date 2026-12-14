@@ -1,6 +1,7 @@
 mod audit;
 mod auth;
 mod groups;
+mod pages;
 mod spaces;
 mod users;
 
@@ -148,6 +149,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
             axum::routing::delete(groups::remove_member),
         )
         .route("/admin/audit", get(audit::admin_list))
+        .route("/spaces/{key}/pages", post(pages::create))
+        .route("/spaces/{key}/pages/{id}", get(pages::get))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(

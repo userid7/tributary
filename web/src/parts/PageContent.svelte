@@ -1,7 +1,6 @@
 <script>
   import { mount, unmount } from 'svelte'
   import CopyButton from '../ui/CopyButton.svelte'
-  import MermaidBlock from './MermaidBlock.svelte'
 
   let {
     html = '',
@@ -43,6 +42,7 @@
     if (!container || typeof currentHtml !== 'string') return
 
     const mounted = []
+    let alive = true
     const pres = Array.from(container.querySelectorAll('pre'))
 
     for (const pre of pres) {
@@ -54,19 +54,23 @@
         const host = document.createElement('div')
         host.className = 'mermaid-host'
         pre.replaceWith(host)
-        mounted.push(
-          mount(MermaidBlock, {
-            target: host,
-            props: {
-              source,
-              label: diagramLabel,
-              openLabel: openDiagramLabel,
-              loadingLabel: loadingDiagramLabel,
-              errorTitle: diagramErrorTitle,
-              closeLabel: closeDialogLabel,
-            },
-          }),
-        )
+        // Lazy: MermaidBlock brings Dialog, and most pages have no diagram (FRONTEND rule 11).
+        import('./MermaidBlock.svelte').then(({ default: MermaidBlock }) => {
+          if (!alive) return
+          mounted.push(
+            mount(MermaidBlock, {
+              target: host,
+              props: {
+                source,
+                label: diagramLabel,
+                openLabel: openDiagramLabel,
+                loadingLabel: loadingDiagramLabel,
+                errorTitle: diagramErrorTitle,
+                closeLabel: closeDialogLabel,
+              },
+            }),
+          )
+        })
       } else {
         const lang = extractLanguage(pre, code)
         const text = (code ?? pre).textContent ?? ''
@@ -104,6 +108,7 @@
     }
 
     return () => {
+      alive = false
       for (const instance of mounted) {
         unmount(instance)
       }

@@ -1,6 +1,6 @@
 //! Markdown core: normalise on save, render to HTML, extract wiki links and headings.
 //! Pure functions over `&str`. comrak (safe mode) does the parsing; see SPEC section 7.
-// Nothing calls this yet (the pages domain and API arrive with the next tickets); drop the allow then.
+// Headings and the wiki link fields beyond title and space are used by later tickets (24, 28).
 #![allow(dead_code, unused_imports)]
 
 mod normalise;

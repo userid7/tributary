@@ -297,7 +297,7 @@ Edited by Hanan Abiyyi · via Claude Code · v14 · 2 hours ago
 
 - **Name:** `--ink`, weight 500.
 - **"via Claude Code":** Atkinson Mono, `--ink-muted`, with a 1 px `--line-strong` border and `--r-1`. It's a plain tag that reads like a label on a tool, not a badge with a glow.
-- **`v14`:** Atkinson Mono, links to that version.
+- **`v14`:** Atkinson Mono, links to that version once the history screen exists (until then plain text). Version 1 reads "Created by" instead of "Edited by".
 - **Time:** relative ("2 hours ago"), with the exact time in a `title` attribute and `<time datetime>`.
 
 ### 5.4 Page tree

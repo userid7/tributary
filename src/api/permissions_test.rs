@@ -221,13 +221,26 @@ fn table() -> Vec<Row> {
             [404, 404, 404, 404, 200, 401, 404, 404, 404],
         ),
         // ---- pending: the action does not exist yet. Replace `pending(..)` with `live(..)` ----
-        pending("read pages, history, attachments", "viewer"),
+        live(
+            "read a page",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1",
+            None,
+            see,
+        ),
+        pending("history, attachments", "viewer"),
         pending("search (visible spaces only)", "viewer"),
         pending("comment, reply, watch", "viewer"),
-        pending(
-            "create, edit, move a page, restore an old version",
+        live(
+            "create a page",
             "editor",
+            "POST",
+            "/api/spaces/eng/pages",
+            Some(json!({ "title": "New page", "markdown": "hi" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
         ),
+        pending("edit, move a page, restore an old version", "editor"),
         pending("upload attachments", "editor"),
         pending("delete pages and attachments (to trash)", "editor"),
         pending("delete any comment", "admin"),
@@ -341,6 +354,27 @@ async fn world() -> (Router, Db) {
     })
     .await
     .unwrap();
+    db.write(|tx| {
+        let owner = tx.user_by_name("owner")?.unwrap().id;
+        let eng = tx.space_id_by_key("eng")?.unwrap();
+        tx.save_page(&crate::store::PageWrite {
+            id: None,
+            space_id: eng,
+            parent_id: None,
+            position: 0,
+            slug: "seed".into(),
+            title: "Seed".into(),
+            body: "seed".into(),
+            base_version: None,
+            actor_id: owner,
+            via: None,
+            summary: String::new(),
+            now: 1,
+        })?;
+        Ok(())
+    })
+    .await
+    .unwrap();
     let cfg = ApiConfig {
         base_url: "https://wiki.example.com".into(),
         trust_proxy: false,
@@ -376,7 +410,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 19 * ACTORS.len());
+    assert_eq!(ran, 21 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -395,6 +429,8 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "/groups", None),
             ("PUT", "/groups/1", Some(json!({ "role": "admin" }))),
             ("DELETE", "/groups/1", None),
+            ("GET", "/pages/1", None),
+            ("POST", "/pages", Some(json!({ "title": "T" }))),
         ] {
             let req = Request::builder()
                 .method(m)

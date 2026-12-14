@@ -48,7 +48,6 @@ export const space = {
   emptyEditor: 'Create the first page to start writing.',
   emptyViewer: 'An editor of this space can add the first page.',
   createPage: 'Create the first page',
-  comingSoon: 'Coming soon',
   recentHeading: (name) => `Recent changes in ${name}`,
   recentEmpty: 'No changes yet. Edits by you and your team will show up here.',
 }
