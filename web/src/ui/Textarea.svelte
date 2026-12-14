@@ -12,7 +12,6 @@
     rows = 4,
     oninput = undefined,
     onchange = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
@@ -27,7 +26,6 @@
 <div class="field" data-error={error ? 'true' : undefined}>
   <label class="label" for={textareaId}>{label}</label>
   <textarea
-    {...rest}
     id={textareaId}
     {name}
     {placeholder}
