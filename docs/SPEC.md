@@ -1,0 +1,516 @@
+# Tributary: product and technical spec
+
+Status: draft for phase 1, 2026-12-14.
+Visual design lives in [`../DESIGN.md`](../DESIGN.md). Research behind the choices: [wiki stack research](research/2026-12-14-wiki-stack-research.md) and [stack deep dive](research/2026-12-14-stack-deep-dive.md).
+
+## 1. What Tributary is
+
+Tributary is a self-hosted team wiki for small companies that work with AI agents every day. People and their agents write into one shared place, and everyone can see what everyone else has figured out.
+
+It covers the parts of Confluence a small team actually uses: spaces, a page tree, a rich editor, search, history, comments, notifications and permissions. Agents get the same abilities through a built-in MCP server.
+
+It ships as one binary that runs in under 100 MB of RAM.
+
+**Tagline:** Where your team's knowledge flows together. A lightweight Confluence alternative for humans and AI agents.
+
+### Goals
+
+1. **Discovery.** Anyone can find what a colleague (or their agent) wrote, through search, recent changes, backlinks and notifications.
+2. **Humans and agents are equal writers.** Every action in the UI has an MCP equivalent, except deleting.
+3. **Small and fast.** One static binary. RAM under 100 MB at peak, with a target of about 25 MB idle. Pages open in under 50 ms on weak hardware.
+4. **Every change is visible.** Every change records who made it and whether an agent made it, and it can be compared and restored.
+
+### Non-goals for phase 1
+
+- Live co-editing (Google Docs style)
+- Inline comments on selected text
+- Page-level restrictions
+- Jira-like tickets
+- Slack or webhook notifications
+- OAuth for MCP
+- PDF export
+- Page templates
+- A hosted cloud version
+
+Each of these is a later decision, not a "maybe this sprint".
+
+## 2. Hard constraints
+
+| Constraint | Value |
+|---|---|
+| Language | Rust (edition 2024, MSRV 1.89) |
+| Deployment | One static binary. A container image is optional and wraps the same binary. |
+| RAM | Under 100 MB peak, about 25 MB idle (verify in M0) |
+| Storage | One SQLite file plus one attachments folder |
+| Runtime dependencies | None. No Node, no Postgres, no Redis. |
+| Licence | AGPL-3.0 |
+| Code ownership | Built on personal time and equipment, so it can be open-sourced (owner to confirm with their employment contract) |
+
+## 3. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Space** | A top-level area with its own members and page tree, e.g. "Engineering". It has a short **key** used in URLs (`eng`). |
+| **Page** | A Markdown document inside a space. Pages nest: every page has at most one parent. |
+| **Version** | A saved state of a page. Every save creates a new version. Versions are numbered 1, 2, 3 per page. |
+| **Actor** | Who did something: a user, plus an optional **via** label when an agent did it with that user's API key. Shown as "Hanan · via Claude Code". |
+| **API key** | A secret a user creates for an agent. The key's name is the **via** label. |
+| **Role** | What a user can do in a space: `viewer`, `editor` or `admin`. |
+| **Site admin** | A user who manages users and groups, and is admin in every space. |
+| **Group** | A named set of users. Roles can be given to groups. |
+| **Watch** | A user follows a page and gets notified about its edits and comments. |
+| **Mention** | `@username` in a page or comment. It notifies that user. |
+| **Backlink** | Page B has a backlink from page A when A contains `[[B]]`. |
+| **Trash** | Soft-deleted pages, comments and attachments. Nothing is ever hard-deleted from the UI. |
+
+## 4. Phase 1 scope and milestones
+
+Phase 1 is everything in this spec. It is built in five milestones, and each one is usable on its own.
+
+| Milestone | Delivers | Exit criteria |
+|---|---|---|
+| **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Crepe + Mermaid | Measured RSS idle and under load. Crepe round-trips `> [!NOTE]` with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
+| **M1: Solo use** | Login (CLI-created users), spaces, page tree, editor, Mermaid, view, search, history, diff, restore, trash | The owner uses it daily for one week |
+| **M2: Agents** | API keys, MCP server, SKILL.md, recent changes, `[[links]]` and backlinks | Claude Code creates, edits and finds pages through MCP |
+| **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email) | 3 to 5 colleagues use it for two weeks |
+| **M4: Release** | Groups, space roles, permission checks everywhere, admin UI, `trib backup`, install docs, CI | Proposed to the company. First public release on GitHub. |
+
+## 5. Architecture
+
+```
+                 ┌──────────────────────── trib (one binary) ────────────────────────┐
+ browser ──HTTP──▶ axum router ─┬─ HTML routes (askama templates, CsrfLayer)         │
+                 │              ├─ /assets/v1/* (rust-embed, pre-gzipped)            │
+ agent ───HTTP───▶              ├─ /mcp (rmcp, stateless, Bearer middleware)         │
+                 │              └─ /files/{sha} (tower-http ServeFile, Range)        │
+                 │                         │                                         │
+                 │          domain functions (pages, perms, notify, ...)             │
+                 │                         │ spawn_blocking                          │
+                 │   Db: 1 writer + 3 reader rusqlite connections (WAL)              │
+                 │   background task: email digest every 5 min, PRAGMA optimize hourly│
+                 └───────────────────────────────────────────────────────────────────┘
+                          │                          │
+                    data/tributary.db          data/files/ab/cd/<sha256>
+```
+
+**Rule: one domain layer.** HTML handlers and MCP tools call the same functions (`pages::update`, `comments::create`, ...). Permission checks, versioning, link extraction, mention parsing and notifications happen inside those functions, never in a handler. That way the UI and MCP cannot drift apart.
+
+### Stack
+
+Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it before changing anything here.
+
+| Layer | Choice |
+|---|---|
+| HTTP | axum 0.8.9 (minimal features), tokio 1.54 `current_thread`, `max_blocking_threads(8)` |
+| Middleware | tower-http 0.7.1 `fs` + `csrf` |
+| Templates | askama 0.16.1 |
+| Interactivity | Plain HTML forms. Two JS islands: editor (edit page only), Mermaid (pages with diagrams only). No htmx. |
+| Database | rusqlite 0.44 `bundled`, hand-rolled pool, `PRAGMA user_version` migrations |
+| Markdown | comrak 1.4 safe mode (raw HTML dropped, no sanitizer needed) |
+| Editor | Milkdown Crepe 7.25, `preserveSource: true`, built once with esbuild, committed pre-gzipped, embedded with rust-embed 8.14 |
+| Diagrams | mermaid 12.4.1 ESM, vendored, lazy-loaded, `securityLevel: 'strict'` |
+| Search | SQLite FTS5, `unicode61 remove_diacritics 2`, `prefix='2 3'` |
+| Diff | similar 3.3 `inline` |
+| Compression | zstd 0.14.5, level 3 |
+| Passwords | argon2 0.6 defaults (19 MiB, t=2, p=1), one hash at a time |
+| MCP | rmcp 3.13 `server` + `macros` + `transport-streamable-http-server`, stateless |
+| Email | SMTP client, crate not yet chosen (see §16) |
+
+## 6. Data model
+
+All times are unix seconds (`INTEGER`). All ids are `INTEGER PRIMARY KEY`. Soft delete is a `deleted_at` column. This is the starting schema for `migrations/001_init.sql`. Columns may change before M1 ships, and never after.
+
+```sql
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,           -- immutable, used in @mentions
+  display_name TEXT NOT NULL,
+  email TEXT,
+  password_hash TEXT NOT NULL,
+  is_site_admin INTEGER NOT NULL DEFAULT 0,
+  email_notifications INTEGER NOT NULL DEFAULT 1,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER,
+  created_at INTEGER NOT NULL,
+  deactivated_at INTEGER                   -- users are deactivated, never deleted
+);
+
+CREATE TABLE groups (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE group_members (
+  group_id INTEGER NOT NULL REFERENCES groups(id),
+  user_id  INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE spaces (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,                -- [a-z0-9-]{2,32}, immutable
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+
+-- exactly one of user_id / group_id is set
+CREATE TABLE space_roles (
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  user_id  INTEGER REFERENCES users(id),
+  group_id INTEGER REFERENCES groups(id),
+  role TEXT NOT NULL CHECK (role IN ('viewer','editor','admin')),
+  CHECK ((user_id IS NULL) <> (group_id IS NULL))
+);
+CREATE UNIQUE INDEX space_roles_user  ON space_roles(space_id, user_id)  WHERE user_id  IS NOT NULL;
+CREATE UNIQUE INDEX space_roles_group ON space_roles(space_id, group_id) WHERE group_id IS NOT NULL;
+
+CREATE TABLE pages (
+  id INTEGER PRIMARY KEY,
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  parent_id INTEGER REFERENCES pages(id),
+  position INTEGER NOT NULL DEFAULT 0,     -- order among siblings
+  slug TEXT NOT NULL,                      -- derived from title, cosmetic only
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,                      -- current Markdown
+  version INTEGER NOT NULL,                -- current version number
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  updated_by INTEGER NOT NULL REFERENCES users(id),
+  updated_via TEXT,                        -- API key name, NULL for web
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  deleted_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX pages_tree    ON pages(space_id, parent_id, position);
+CREATE INDEX pages_updated ON pages(updated_at);
+CREATE UNIQUE INDEX pages_title ON pages(space_id, title) WHERE deleted_at IS NULL;
+
+CREATE TABLE page_versions (
+  page_id INTEGER NOT NULL REFERENCES pages(id),
+  version INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body_zstd BLOB NOT NULL,                 -- full Markdown, zstd level 3
+  author_id INTEGER NOT NULL REFERENCES users(id),
+  via TEXT,
+  summary TEXT NOT NULL DEFAULT '',        -- optional "what changed"
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (page_id, version)
+) WITHOUT ROWID;
+
+CREATE TABLE page_links (                  -- rebuilt for a page on every save
+  from_page INTEGER NOT NULL REFERENCES pages(id),
+  to_page   INTEGER NOT NULL REFERENCES pages(id),
+  PRIMARY KEY (from_page, to_page)
+) WITHOUT ROWID;
+CREATE INDEX page_links_to ON page_links(to_page);
+
+CREATE TABLE attachments (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES pages(id),
+  sha256 TEXT NOT NULL,                    -- file at data/files/<sha[0..2]>/<sha[2..4]>/<sha>
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  uploaded_via TEXT,
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX attachments_page ON attachments(page_id);
+CREATE INDEX attachments_sha  ON attachments(sha256);
+
+CREATE TABLE comments (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES pages(id),
+  parent_id INTEGER REFERENCES comments(id),   -- one level of replies
+  author_id INTEGER NOT NULL REFERENCES users(id),
+  via TEXT,
+  body TEXT NOT NULL,                          -- Markdown, same renderer as pages
+  created_at INTEGER NOT NULL,
+  edited_at INTEGER,
+  deleted_at INTEGER
+);
+CREATE INDEX comments_page ON comments(page_id, created_at);
+
+CREATE TABLE watches (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  page_id INTEGER NOT NULL REFERENCES pages(id),
+  PRIMARY KEY (user_id, page_id)
+) WITHOUT ROWID;
+
+CREATE TABLE notifications (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),     -- recipient
+  kind TEXT NOT NULL CHECK (kind IN ('mention','comment','reply','edit')),
+  page_id INTEGER NOT NULL REFERENCES pages(id),
+  comment_id INTEGER REFERENCES comments(id),
+  version INTEGER,                                   -- for 'edit' and page mentions
+  actor_id INTEGER NOT NULL REFERENCES users(id),
+  actor_via TEXT,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER,
+  emailed_at INTEGER
+);
+CREATE INDEX notifications_inbox ON notifications(user_id, read_at, created_at);
+
+CREATE TABLE sessions (
+  id_hash BLOB PRIMARY KEY,                -- sha256 of the cookie value
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE api_tokens (
+  id INTEGER PRIMARY KEY,
+  hash BLOB NOT NULL UNIQUE,               -- sha256 of "trib_<64 hex>"
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,                      -- shown as "via <name>"
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at INTEGER
+);
+```
+
+FTS lives in `migrations/002_fts.sql`, with the external-content table and triggers from deep dive §8.
+
+**Why `body` is on `pages` and also in `page_versions`:** reading the current page is the hot path and must not decompress. The newest version row duplicates it compressed, so history and restore never special-case "current".
+
+## 7. Content format
+
+Pages and comments are stored as Markdown. This exact set is supported, and agents are told about it in SKILL.md:
+
+- CommonMark plus GFM: tables, task lists, strikethrough, autolinks, footnotes
+- Alerts: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`
+- Mermaid: fenced code blocks with the language `mermaid`
+- Page links: `[[Page Title]]` (same space) or `[[space-key:Page Title]]` (another space). An unknown title renders as a "create this page" link.
+- Mentions: `@username`. Only matched when the username exists, and never inside code.
+- Attachments and images: normal Markdown links to `/files/<sha256>/<filename>`
+- Raw HTML: not supported. comrak drops it.
+
+**On every save** (web or MCP), the domain layer runs these steps in one transaction:
+
+1. **Normalize alerts:** turn `> \[!NOTE]` back into `> [!NOTE]` (deep dive §5).
+2. **Write the new version:**
+   - if the title changed, update `slug`
+   - write `pages`
+   - insert into `page_versions`
+3. **Rebuild `page_links`** for this page.
+4. **Find new mentions:** mentions in the new body that were not in the previous version.
+5. **Create notifications** (§11), then auto-watch the page for the author.
+
+**Renaming a page** rewrites `[[Old Title]]` to `[[New Title]]` in every page that links to it. Each rewrite is a new version by the renamer, with the summary "Link updated after rename". This keeps links readable as plain text for agents.
+
+## 8. Permissions
+
+**Effective role** of a user in a space:
+- the highest of their direct role and the roles of every group they belong to
+- a site admin is always `admin`
+- deactivated users have no role
+
+| Action | viewer | editor | admin |
+|---|:-:|:-:|:-:|
+| See the space, read pages, history, attachments | ✓ | ✓ | ✓ |
+| Search (results only from visible spaces) | ✓ | ✓ | ✓ |
+| Comment, reply, watch | ✓ | ✓ | ✓ |
+| Create, edit, move, restore old version | | ✓ | ✓ |
+| Upload attachments | | ✓ | ✓ |
+| Delete pages and attachments (to trash) | | ✓ | ✓ |
+| Delete any comment (authors can always delete their own) | | | ✓ |
+| Restore from trash, manage members and roles | | | ✓ |
+| Rename space, delete space | | | ✓ |
+
+Site admins also manage users, groups and API keys of others (revoke only).
+
+**Rules that prevent leaks:**
+- A space you have no role in **does not exist for you**: it returns 404, not 403, in both the UI and MCP.
+- Search, recent changes, backlinks, notifications and `[[link]]` autocomplete filter by visible spaces **in SQL**, not after the query.
+- An agent has exactly the permissions of the token owner, read at request time. Revoking a role takes effect on the next request.
+- `@mention` of a user who cannot see the space creates no notification, and the editor warns the author.
+
+**Implementation:** one function, `fn role(user, space_id) -> Option<Role>`, plus one SQL view (or CTE) for "visible space ids". Every domain function starts with a role check. Tests cover the full table above (§14).
+
+## 9. History, diff and restore
+
+- Every save creates a full compressed version. There is no squashing or merging of quick saves in phase 1.
+- **Optimistic concurrency:** every save sends the `base_version` it started from. If `pages.version` moved on, the save is rejected with 409. The web editor then shows "Changed by X while you were editing" with a diff and the choice to keep their version or yours. MCP returns an error telling the agent to re-read and retry.
+- **Diff view:** the default is an inline rendered view with additions in green and removals in red and struck through. A toggle switches to a raw Markdown line diff. Any two versions can be compared. Built with `similar`, timeout 200 ms, escaped through askama.
+- **Restore** creates a new version with the old content and the summary "Restored from version N". History is never rewritten.
+
+## 10. Search
+
+- FTS5 over `title` (weight 10) and `body` (weight 1), with bm25 ranking and `snippet()` highlights.
+- The user's input is quoted word by word, and the last word gets `*` (search as you type).
+- Snippet markers are U+E000 and U+E001. They are swapped for `<mark>` **after** HTML escaping, never before (deep dive §8 explains the XSS trap).
+- Results are filtered to visible spaces. There is an optional filter to one space.
+- Search covers comment bodies too (a second FTS table). Attachment file contents are not searched in phase 1.
+
+## 11. Notifications, watches and mentions
+
+**Watching:**
+- You auto-watch a page when you create it, edit it or comment on it.
+- A **Watch / Unwatch** button sits on every page. MCP has `watch_page` / `unwatch_page`.
+
+**What notifies whom:**
+
+| Event | Recipients |
+|---|---|
+| `@you` in a page save (new mentions only) | you |
+| `@you` in a comment | you |
+| Comment on a page | watchers |
+| Reply to a comment | the parent comment's author + watchers |
+| Page edited | watchers |
+
+**Rules:**
+- **Never notify the actor.** That includes when the actor's own agent did it with their key.
+- One event creates at most one notification per recipient. A mention wins over a comment, and a comment wins over an edit.
+- **Edits are collapsed.** If an unread `edit` notification for the same page and recipient exists, update it instead of inserting a new one. A busy page then gives you one line, not fifty.
+- Agent actions read "Hanan (via Claude Code) mentioned you in *Deployment Guide*".
+
+**In-app:**
+- A bell in the header shows the unread count.
+- The inbox page lists notifications newest first, with **Mark all read** and a link to each target (the comment anchor or the version diff).
+
+**Email** (only when SMTP is configured, and the user has not turned it off):
+- A background task runs every 5 minutes.
+- It sends each user **one digest email** with their unread, un-emailed notifications, then sets `emailed_at`.
+- Mentions are flagged at the top of the email.
+- Plain text, with links to `TRIB_BASE_URL`.
+
+## 12. MCP server
+
+- **Endpoint:** `POST {TRIB_BASE_URL}/mcp`, Streamable HTTP, stateless.
+- **Auth:** `Authorization: Bearer trib_...`. The key's name becomes the `via` label on everything the agent does.
+- **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`. Without that, rmcp rejects every non-localhost request.
+
+**Tools** (all go through the same domain functions as the UI, so permissions are identical):
+
+| Tool | Input | Returns |
+|---|---|---|
+| `search` | `query`, `space?`, `limit?` | page id, space, title, snippet, updated_at |
+| `list_spaces` | | key, name, your role |
+| `page_tree` | `space`, `parent_id?`, `depth?` | nested titles and ids |
+| `read_page` | `page_id` or `space` + `title` | Markdown, version, author, updated_at, backlinks |
+| `create_page` | `space`, `title`, `markdown`, `parent_id?` | page id, version, URL |
+| `update_page` | `page_id`, `base_version`, `markdown`, `title?`, `summary?` | new version, or a conflict error |
+| `move_page` | `page_id`, `new_parent_id?`, `position?` | ok |
+| `recent_changes` | `space?`, `since?`, `limit?` | page, version, actor, via, summary, time |
+| `page_history` | `page_id` | version list with actor, via, summary |
+| `read_version` | `page_id`, `version` | Markdown of that version |
+| `backlinks` | `page_id` | pages linking here |
+| `list_comments` | `page_id` | threaded comments |
+| `add_comment` | `page_id`, `markdown`, `parent_id?` | comment id |
+| `list_attachments` | `page_id` | filename, size, URL |
+| `list_notifications` | `unread_only?`, `limit?` | notifications with links |
+| `mark_notifications_read` | `ids?` or `all: true` | count |
+| `watch_page` / `unwatch_page` | `page_id` | ok |
+
+**Not exposed:** delete of anything, uploads (phase 2), user and space admin.
+
+**Guide:** `SKILL.md` (repo root, embedded in the binary) is sent as the server's `instructions`, and served at `GET /SKILL.md`. It covers:
+- the content format (§7)
+- "search before you create"
+- always pass `base_version`
+- write a `summary` on every update
+- use `@mentions` only when a human must act
+- where to put agent session notes (a convention the team sets per space)
+
+## 13. Security and operations
+
+### Auth
+
+- **Passwords:** argon2id, one hash at a time (semaphore). After 10 failures, lock for 15 minutes.
+- **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
+- **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on browser routes, not on `/mcp`.
+- **API keys:** shown once at creation, stored as sha256, revocable, with `last_used_at` shown.
+
+### Content safety
+
+- No raw HTML in Markdown.
+- Mermaid `strict`.
+- Attachments are served with `Content-Disposition: attachment`, except for images and PDF, plus `X-Content-Type-Options: nosniff`.
+
+### Security headers
+
+Every response has:
+- a CSP that allows only `'self'` scripts and styles (no inline scripts, so the Mermaid loader is a file, not inline)
+- `Referrer-Policy: same-origin`
+- `frame-ancestors 'none'`
+
+### First user
+
+`trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
+
+### Config
+
+Environment variables, each with a default:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRIB_DATA_DIR` | `./data` | Database and files |
+| `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
+| `TRIB_BASE_URL` | required | Public URL. Used for MCP hosts, email links and CSRF. |
+| `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
+| `TRIB_SMTP_URL` | unset (email off) | e.g. `smtps://user:pass@smtp.example.com:465` |
+| `TRIB_SMTP_FROM` | unset | Sender address |
+
+### CLI
+
+| Command | What it does |
+|---|---|
+| `trib serve` | Runs migrations, then serves |
+| `trib backup <dir>` | `VACUUM INTO <dir>/tributary.db`, then copies the files folder (hard links where possible). Safe while serving. |
+| `trib user create` / `trib user reset-password` / `trib user deactivate` | Manage users |
+| `trib version` | Print the version |
+
+TLS is out of scope. Run behind Caddy or nginx. The proxy must pass `Host` and `Origin` unchanged.
+
+## 14. Quality bar
+
+Because this goes to a company and to the public, "done" means all of the following.
+
+**Tests** (`cargo test`, in-memory SQLite, axum driven with `tower::ServiceExt::oneshot`):
+- the full permission table from §8, for UI routes **and** MCP tools
+- the save pipeline: version written, links rebuilt, mentions found, notifications created, actor never notified
+- conflict on stale `base_version`
+- the search XSS case (`<script>` in a page shows up escaped in snippets)
+- the alert round-trip normalization
+- backup + restore produces an identical database
+
+**CI** (GitHub Actions):
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`
+- a musl release build
+- record the binary size and the idle RSS after startup
+- fail if RSS goes over 60 MB
+
+**Docs:**
+- README: what it is, a 5-minute install, screenshots
+- `docs/INSTALL.md`: binary, systemd, Docker, Caddy example
+- `docs/MCP.md`: connecting Claude Code, Claude Desktop and Cursor
+- `SKILL.md`
+
+**UI:** meets `DESIGN.md` and its delivery gate, including keyboard use, AA contrast, mobile layouts, and empty, loading and error states.
+
+## 15. Screens (phase 1)
+
+These are the screens `DESIGN.md` must cover. Nothing else goes in the navigation.
+
+1. Login
+2. Home: your spaces, recent changes across visible spaces, unread notifications
+3. Space: page tree sidebar, space home page
+4. Page view: content, breadcrumbs, watch button, comments, backlinks, attachments
+5. Page edit: Crepe editor, title, summary field, Mermaid preview
+6. History list and diff view
+7. Search results
+8. Notifications inbox
+9. Profile: display name, password, email setting, API keys, watched pages
+10. Space settings: members and roles, trash
+11. Site admin: users, groups
+
+## 16. Open items
+
+| Item | Decide by |
+|---|---|
+| SMTP crate (lettre with rustls is the likely pick, but it adds about 30 crates) | Start of M3, with a dependency review |
+| Do viewers comment by default? (spec says yes, like Confluence) | Owner, before M3 |
+| Tokenizer for Indonesian stemming | After real use. Phase 1 uses prefix search only. |
+| `NeverSessionManager` vs `LocalSessionManager` in rmcp stateless mode | M2 |
+| Measured RSS, binary size and crate count replace the estimates in §2 | M0 |
+| Employment contract check on code ownership | Owner, before the first public commit |
