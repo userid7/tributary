@@ -150,7 +150,10 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         )
         .route("/admin/audit", get(audit::admin_list))
         .route("/spaces/{key}/pages", post(pages::create))
-        .route("/spaces/{key}/pages/{id}", get(pages::get))
+        .route(
+            "/spaces/{key}/pages/{id}",
+            get(pages::get).put(pages::update),
+        )
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(

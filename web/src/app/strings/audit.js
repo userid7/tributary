@@ -23,6 +23,8 @@ export const actionLabels = {
   'space.role_granted': 'Role granted',
   'space.role_changed': 'Role changed',
   'space.role_revoked': 'Role removed',
+  'page.created': 'Page created',
+  'page.updated': 'Page edited',
   'page.moved': 'Page moved',
   'page.deleted': 'Page deleted',
   'page.restored': 'Page restored',
