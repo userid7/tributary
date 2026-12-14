@@ -121,7 +121,8 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
 | `SpaceHome` | space home | §5.22 |
-| `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles) | §5.16, §5.18, §5.19 |
+| `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles; person rows and group rows with Mono "group" `Tag` and Add a group form) | §5.16, §5.18, §5.19 |
+| `CreateGroupDialog` | site admin groups list | §5.16 |
 | `AuthLayout` | login, choose a new password (the `<main>` landmark belongs to the screen) | §5.14 |
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
@@ -263,6 +264,13 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 - **User detail (`AdminUserDetail.svelte`):** adds the Access and actions section: `Switch` for the site admin flag (confirming revoke via `ConfirmDialog`), Reset password (`ConfirmDialog` then a one-time `SecretReveal` inside `Dialog`), and Deactivate user (`ConfirmDialog`) / Reactivate user, updating user status and fields in place with `FormAlert` for errors and toasts for confirmations. When viewing your own account, the Site admin switch and Deactivate button are disabled with `aria-describedby` pointing to the guard note. `ConfirmDialog`, `Dialog`, and `SecretReveal` load lazily on demand so the screen's first load stays under the 35 KB gzipped budget.
 - **Primitives (`ui/`):** `Button` gains explicit `aria-describedby`. Removed the remaining `{...rest}` attribute spreads from `ChoiceGroup` and `Textarea` (Rule 9), leaving zero `{...rest}` spreads across `web/src/`.
+
+### Groups and space group roles (ticket 16)
+
+- **Routes (lazy-loaded):** `/admin/groups` (`AdminGroups.svelte`) and `/admin/groups/:id` (`AdminGroupDetail.svelte`). `AdminShell` adds Groups to `AdminNav`.
+- **Parts:** `CreateGroupDialog` (lazy-loaded on demand from `AdminGroups`, validates name and description and maps 422 errors under the field), `SpaceMembersPanel` (fetches both `/members` and `/groups`), and `SpaceMembers` (renders person rows followed by group rows with a Mono `"group"` `Tag`, role select, inline-confirm remove, and the Add a group form). `AdminUserDetail` links group rows to `/admin/groups/:id`. `AdminGroupDetail` lazy-loads `ConfirmDialog` and `FormAlert` on demand so first load stays under the 40 KB gzipped budget.
+- **Strings:** `app/strings/groups.js`, `nav.groups` in `app/strings/admin.js`, and group-row strings in `app/strings/members.js`.
+- **Showcase:** `dev/showcase/GroupsShowcase.svelte` rendered in `dev/Showcase.svelte`.
 
 ### Not yet built
 
