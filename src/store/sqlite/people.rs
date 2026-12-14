@@ -1,4 +1,4 @@
-use rusqlite::{ErrorCode, OptionalExtension, Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Error, Result, SpaceId, UserId};
 use crate::store::{
@@ -6,7 +6,7 @@ use crate::store::{
     UserQuery, UserStatusFilter, UserSummary,
 };
 
-use super::{SqliteTx, storage_err};
+use super::{SqliteTx, map_constraint, storage_err};
 
 impl PeopleStore for SqliteTx<'_> {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId> {
@@ -343,37 +343,46 @@ fn read_user_summary(r: &Row<'_>) -> rusqlite::Result<UserSummary> {
     })
 }
 
-fn map_constraint(err: rusqlite::Error, msg: &'static str) -> Error {
-    if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
-        && sqlite_err.code == ErrorCode::ConstraintViolation
-    {
-        return Error::Invalid(msg);
-    }
-    storage_err(err)
-}
-
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
 
     use super::*;
+    use crate::domain::GroupId;
+    use crate::store::{GroupStore, NewGroup};
     use crate::store::sqlite::migrate;
 
-    // Group management arrives in ticket 16, so live/deleted group filtering is checked with raw rows.
     #[test]
     fn user_groups_returns_live_groups_ordered_by_name() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
-        conn.execute_batch(
-            "INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (1,'alice','Alice','h',1);
-             INSERT INTO groups (id, name, created_at, deleted_at) VALUES (1,'Platform',1,NULL),(2,'backend',1,NULL),(3,'Old',1,50);
-             INSERT INTO group_members (group_id, user_id) VALUES (1,1),(2,1),(3,1);",
-        )
-        .unwrap();
         let mut tx = SqliteTx { conn: &conn };
-        let groups = tx.user_groups(UserId(1)).unwrap();
+        let alice = tx
+            .create_user(&NewUser {
+                username: "alice".into(),
+                display_name: "Alice".into(),
+                password_hash: "h".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 1,
+            })
+            .unwrap();
+        let new_g = |name: &str| NewGroup {
+            name: name.into(),
+            description: String::new(),
+            created_at: 1,
+        };
+        let p = tx.create_group(&new_g("Platform")).unwrap();
+        let b = tx.create_group(&new_g("backend")).unwrap();
+        let old = tx.create_group(&new_g("Old")).unwrap();
+        for g in [p, b, old] {
+            tx.add_group_member(g, alice).unwrap();
+        }
+        tx.soft_delete_group(old, 50).unwrap();
+        let groups = tx.user_groups(alice).unwrap();
         let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["backend", "Platform"]);
+        let _ = GroupId(0);
     }
 }

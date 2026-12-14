@@ -1,7 +1,8 @@
 use crate::domain::{Error, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx, UserQuery, UserStatusFilter,
+    NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, Saved, Session, Tx, UserQuery,
+    UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -24,6 +25,7 @@ pub fn run(open: impl Fn() -> Db) {
         profile_password_and_other_sessions(&open).await;
         users_list_search_filter_cursor_and_summary(&open).await;
         site_admin_flag_and_delete_all_sessions(&open).await;
+        groups_membership_and_effective_roles(&open).await;
     });
 }
 
@@ -832,4 +834,241 @@ async fn site_admin_flag_and_delete_all_sessions(open: &impl Fn() -> Db) {
     assert!(db.read(|tx| tx.session(&[1; 32])).await.unwrap().is_none());
     assert!(db.read(|tx| tx.session(&[2; 32])).await.unwrap().is_none());
     assert!(db.read(|tx| tx.session(&[9; 32])).await.unwrap().is_some());
+}
+
+async fn groups_membership_and_effective_roles(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (_alice, eng) = seed_user_and_space(&db).await;
+    let (bob, cy, ops) = db
+        .write(|tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let cy = tx.create_user(&NewUser {
+                username: "cy".into(),
+                display_name: "Cy".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            Ok((bob, cy, ops))
+        })
+        .await
+        .unwrap();
+
+    // Create groups, enforce unique name ignoring case among live groups.
+    let (g_plat, g_leads) = db
+        .write(|tx| {
+            let p = tx.create_group(&NewGroup {
+                name: "Platform".into(),
+                description: "Core".into(),
+                created_at: 10,
+            })?;
+            let l = tx.create_group(&NewGroup {
+                name: "leads".into(),
+                description: String::new(),
+                created_at: 11,
+            })?;
+            Ok((p, l))
+        })
+        .await
+        .unwrap();
+
+    let dup = db
+        .write(|tx| {
+            tx.create_group(&NewGroup {
+                name: "PLATFORM".into(),
+                description: String::new(),
+                created_at: 12,
+            })
+        })
+        .await;
+    assert!(matches!(dup, Err(Error::Invalid(_))));
+    assert!(
+        db.read(|tx| tx.group_by_name("platform"))
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Rename: case-only rename works; collision with another live group fails.
+    assert!(
+        db.write(move |tx| tx.rename_group(g_leads, "Leads"))
+            .await
+            .unwrap()
+    );
+    let collision = db
+        .write(move |tx| tx.rename_group(g_leads, "platform"))
+        .await;
+    assert!(matches!(collision, Err(Error::Invalid(_))));
+
+    // Add & remove members (idempotent add, ordered by username).
+    let added = db
+        .write(move |tx| {
+            let a1 = tx.add_group_member(g_plat, bob)?;
+            let a2 = tx.add_group_member(g_plat, bob)?;
+            let a3 = tx.add_group_member(g_plat, cy)?;
+            let a4 = tx.add_group_member(g_leads, bob)?;
+            Ok((a1, a2, a3, a4))
+        })
+        .await
+        .unwrap();
+    assert_eq!(added, (true, false, true, true));
+
+    let members = db
+        .read(move |tx| tx.group_members(g_plat))
+        .await
+        .unwrap();
+    let names: Vec<_> = members.iter().map(|m| m.username.as_str()).collect();
+    assert_eq!(names, ["bob", "cy"]);
+
+    let list = db.read(|tx| tx.list_groups()).await.unwrap();
+    let summary: Vec<_> = list
+        .iter()
+        .map(|g| (g.group.name.as_str(), g.member_count))
+        .collect();
+    assert_eq!(summary, [("Leads", 1), ("Platform", 2)]);
+
+    // Effective role is the highest of direct role and every live group role.
+    db.write(move |tx| {
+        tx.set_user_role(eng, bob, Role::Viewer)?;
+        tx.set_group_role(eng, g_plat, Role::Editor)?;
+        tx.set_group_role(eng, g_leads, Role::Admin)?;
+        tx.set_group_role(ops, g_plat, Role::Viewer)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        db.read(move |tx| tx.group_role(eng, g_leads)).await.unwrap(),
+        Some(Role::Admin)
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_for(bob, false, "eng"))
+            .await
+            .unwrap()
+            .unwrap()
+            .role,
+        Role::Admin
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_admin_count(eng)).await.unwrap(),
+        1
+    );
+    let space_groups = db.read(move |tx| tx.space_groups(eng)).await.unwrap();
+    assert_eq!(
+        space_groups
+            .iter()
+            .map(|g| (g.name.as_str(), g.role))
+            .collect::<Vec<_>>(),
+        [("Leads", Role::Admin), ("Platform", Role::Editor)]
+    );
+    let g_spaces = db.read(move |tx| tx.group_spaces(g_plat)).await.unwrap();
+    assert_eq!(
+        g_spaces
+            .iter()
+            .map(|s| (s.space.key.as_str(), s.role))
+            .collect::<Vec<_>>(),
+        [("eng", Role::Editor), ("ops", Role::Viewer)]
+    );
+
+    // Removing a membership stops that group's role from counting immediately.
+    assert!(
+        db.write(move |tx| tx.remove_group_member(g_leads, bob))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.remove_group_member(g_leads, bob))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_for(bob, false, "eng"))
+            .await
+            .unwrap()
+            .unwrap()
+            .role,
+        Role::Editor
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_admin_count(eng)).await.unwrap(),
+        0
+    );
+
+    // Soft-deleting a group stops its roles from counting and allows reusing its name.
+    assert!(
+        db.write(move |tx| tx.soft_delete_group(g_plat, 500))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.soft_delete_group(g_plat, 501))
+            .await
+            .unwrap()
+    );
+    assert!(db.read(move |tx| tx.group(g_plat)).await.unwrap().is_none());
+    assert!(
+        db.read(|tx| tx.group_by_name("Platform"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_for(bob, false, "eng"))
+            .await
+            .unwrap()
+            .unwrap()
+            .role,
+        Role::Viewer
+    );
+    assert!(
+        db.read(move |tx| tx.space_for(bob, false, "ops"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db.read(move |tx| tx.space_for(cy, false, "eng"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(db.read(move |tx| tx.user_groups(bob)).await.unwrap().is_empty());
+
+    // Reusing deleted group's name works, and removing a group role reports whether one existed.
+    let reused = db
+        .write(|tx| {
+            tx.create_group(&NewGroup {
+                name: "Platform".into(),
+                description: String::new(),
+                created_at: 600,
+            })
+        })
+        .await
+        .unwrap();
+    assert_ne!(reused, g_plat);
+    assert!(
+        db.write(move |tx| tx.remove_group_role(eng, g_leads))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.remove_group_role(eng, g_leads))
+            .await
+            .unwrap()
+    );
 }

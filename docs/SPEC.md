@@ -524,7 +524,7 @@ An append-only record of security and administration events, separate from page 
 - **Phase 1 actions:**
   - auth: `auth.login`, `auth.login_failed`, `auth.locked`, `auth.logout`, `auth.password_changed`
   - users: `user.created`, `user.updated`, `user.password_reset`, `user.deactivated`, `user.reactivated`, `user.site_admin_granted`, `user.site_admin_revoked`
-  - groups: `group.created`, `group.updated`, `group.deleted`, `group.member_added`, `group.member_removed`
+  - groups: `group.created`, `group.renamed`, `group.deleted`, `group.member_added`, `group.member_removed`
   - spaces: `space.created`, `space.updated`, `space.deleted`, `space.restored`, `space.role_granted`, `space.role_changed`, `space.role_revoked`
   - pages: `page.moved`, `page.deleted`, `page.restored`, `page.purged` (page edits are in history, not here)
   - from M2: `token.created`, `token.revoked`, `token.client_seen` (written the first time a key connects with an MCP client name it has not used before, so a key named "Claude Code" being used from Cursor shows up)
@@ -630,6 +630,16 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - `PUT /api/admin/users/{username}/site-admin` (`{site_admin: bool}`): grants or revokes the site admin flag, audits `user.site_admin_granted` or `user.site_admin_revoked`, and returns `200` with `{user}` (or `422` when revoking your own flag or the last active site admin, or `404` when not found).
 
 **Space settings JSON (space admins; ticket 15):** `PATCH /api/spaces/{key}` (`{name, description}`; name rules as on create, description at most 500 characters; key never changes) answers the space, and writes `space.updated` with `before` and `after` of the fields that changed (nothing when nothing changed). `GET /api/spaces/{key}/members` lists active users with a direct or group role: `username`, `display_name`, effective `role`, `direct` role or null, and `groups` (`name`, `role`). `PUT /api/spaces/{key}/members/{username}` (`{role}`) gives the user a direct role or changes it (`space.role_granted` or `space.role_changed`, with `user`, `before`, `after`); an unknown or deactivated username is `422`. `DELETE` on the same path removes the direct role (`space.role_revoked`). Lowering or removing the last admin is `422` "This space needs at least one admin." and changes nothing. Audit events for these use `target_type` `space` and `target_id` the space id. Routes: `/s/{key}/settings` (Details) and `/s/{key}/settings/members`. Editors and viewers can open Details read-only; the Members tab and every edit control are not shown to them.
+
+**Groups and space group roles (ticket 16):** Site admin group endpoints answer `404` for non-admins and `401` when unauthenticated. Routes: `/admin/groups` and `/admin/groups/{id}`.
+- `GET /api/admin/groups`: returns `{groups: [{id, name, description, created_at, member_count}]}` ordered by `name` ignoring case (live groups only).
+- `POST /api/admin/groups` (`{name, description?}`): validates name (1 to 80 characters after trimming, unique ignoring case among live groups) and description (at most 500 characters), audits `group.created` (`target_type` `group`, `target_id` the group id), and returns `201` with `{group}`.
+- `GET /api/admin/groups/{id}`: returns `{group, members: [{id, username, display_name, status}], spaces: [{key, name, role}]}` or `404` when missing or deleted.
+- `PATCH /api/admin/groups/{id}` (`{name}`): validates name rules and uniqueness ignoring case among live groups, updates the name, audits `group.renamed` with `before` and `after` when changed (nothing when unchanged), and returns `200` with `{group}`.
+- `DELETE /api/admin/groups/{id}`: soft-deletes the group (`deleted_at` set) so its space roles stop counting on the next request, audits `group.deleted`, and returns `200` with `{ok: true}` (or `404` when missing or already deleted).
+- `PUT /api/admin/groups/{id}/members` (`{username}`): adds an active user to the group (`422` when unknown or deactivated), audits `group.member_added` when newly added, and returns `200` with `{ok: true}`.
+- `DELETE /api/admin/groups/{id}/members/{username}`: removes a member (`404` when group, user, or membership is missing), audits `group.member_removed`, and returns `200` with `{ok: true}`.
+- Space group roles (space admins, `require_role Admin`): `GET /api/spaces/{key}/groups` returns `{groups: [{id, name, description, role, member_count}], available_groups: [{id, name, description, member_count}]}`. `PUT /api/spaces/{key}/groups/{group_id}` (`{role}`) grants or changes the group's role (`space.role_granted` or `space.role_changed` with `group`, `group_id`, `before`, `after`, `space_id` set). `DELETE /api/spaces/{key}/groups/{group_id}` removes the group's role (`space.role_revoked` with `space_id` set). Lowering or removing the last admin role (direct or through a live group) is refused with `422` "This space needs at least one admin.".
 
 ## 16. Open items
 

@@ -1,3 +1,4 @@
+mod groups;
 pub mod migrate;
 mod pages;
 mod people;
@@ -7,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 
 use crate::domain::{Error, Result};
 use crate::store::Tx;
@@ -179,6 +180,15 @@ fn configure_reader(conn: &Connection) -> Result<()> {
 
 fn storage_err(err: rusqlite::Error) -> Error {
     Error::Storage(Box::new(err))
+}
+
+fn map_constraint(err: rusqlite::Error, msg: &'static str) -> Error {
+    if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
+        && sqlite_err.code == ErrorCode::ConstraintViolation
+    {
+        return Error::Invalid(msg);
+    }
+    storage_err(err)
 }
 
 #[cfg(test)]
