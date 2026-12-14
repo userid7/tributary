@@ -99,6 +99,8 @@
   --btn-h: 34px;
   --btn-h-mini: 28px;
   --touch-target: 44px;
+  --menu-min-w: 200px;
+  --popover-max-w: 320px;
 }
 
 [data-theme="dark"] {
