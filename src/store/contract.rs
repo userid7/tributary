@@ -1,7 +1,8 @@
 use crate::domain::{Error, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx, UserQuery, UserStatusFilter,
+    AuditQuery, NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx, UserQuery,
+    UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -24,6 +25,7 @@ pub fn run(open: impl Fn() -> Db) {
         profile_password_and_other_sessions(&open).await;
         users_list_search_filter_cursor_and_summary(&open).await;
         site_admin_flag_and_delete_all_sessions(&open).await;
+        audit_query_filters_and_cursor(&open).await;
     });
 }
 
@@ -829,7 +831,193 @@ async fn site_admin_flag_and_delete_all_sessions(open: &impl Fn() -> Db) {
 
     let ended = db.write(move |tx| tx.delete_sessions(bob)).await.unwrap();
     assert_eq!(ended, 2);
-    assert!(db.read(|tx| tx.session(&[1; 32])).await.unwrap().is_none());
-    assert!(db.read(|tx| tx.session(&[2; 32])).await.unwrap().is_none());
-    assert!(db.read(|tx| tx.session(&[9; 32])).await.unwrap().is_some());
+    assert!(db.read(move |tx| tx.session(&[1; 32])).await.unwrap().is_none());
+    assert!(db.read(move |tx| tx.session(&[2; 32])).await.unwrap().is_none());
+    assert!(db.read(move |tx| tx.session(&[9; 32])).await.unwrap().is_some());
+}
+
+async fn audit_query_filters_and_cursor(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (_bob, ops) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob Builder".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 100,
+                actor_id: None,
+                actor_via: Some("cli".into()),
+                space_id: None,
+                action: "user.created".into(),
+                target_type: Some("user".into()),
+                target_id: Some(bob.0),
+                detail: r#"{"username":"bob"}"#.into(),
+                ip: None,
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 200,
+                actor_id: Some(alice),
+                actor_via: Some("web".into()),
+                space_id: Some(eng),
+                action: "space.role_granted".into(),
+                target_type: Some("space".into()),
+                target_id: Some(eng.0),
+                detail: r#"{"user":"bob","before":null,"after":"viewer"}"#.into(),
+                ip: Some("198.51.100.1".into()),
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 300,
+                actor_id: Some(alice),
+                actor_via: Some("web".into()),
+                space_id: Some(ops),
+                action: "space.updated".into(),
+                target_type: Some("space".into()),
+                target_id: Some(ops.0),
+                detail: r#"{"key":"ops"}"#.into(),
+                ip: Some("198.51.100.2".into()),
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 400,
+                actor_id: Some(bob),
+                actor_via: Some("web".into()),
+                space_id: None,
+                action: "auth.login".into(),
+                target_type: Some("user".into()),
+                target_id: Some(bob.0),
+                detail: "{}".into(),
+                ip: Some("198.51.100.3".into()),
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 500,
+                actor_id: Some(bob),
+                actor_via: Some("web".into()),
+                space_id: None,
+                action: "auth.login_failed".into(),
+                target_type: Some("user".into()),
+                target_id: Some(bob.0),
+                detail: r#"{"username":"bob","reason":"wrong_password"}"#.into(),
+                ip: Some("198.51.100.3".into()),
+            })?;
+            Ok((bob, ops))
+        })
+        .await
+        .unwrap();
+
+    // Newest first by id and cursor paging.
+    let p1 = db
+        .read(|tx| {
+            tx.query_audit(&AuditQuery {
+                limit: 2,
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        p1.iter()
+            .map(|e| e.event.event.action.as_str())
+            .collect::<Vec<_>>(),
+        ["auth.login_failed", "auth.login"]
+    );
+    assert_eq!(p1[0].actor_username.as_deref(), Some("bob"));
+    assert_eq!(p1[0].actor_display_name.as_deref(), Some("Bob Builder"));
+    assert_eq!(p1[0].target_label.as_deref(), Some("bob"));
+
+    let p2 = db
+        .read({
+            let before = p1.last().unwrap().event.id;
+            move |tx| {
+                tx.query_audit(&AuditQuery {
+                    before_id: Some(before),
+                    limit: 2,
+                    ..Default::default()
+                })
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        p2.iter()
+            .map(|e| e.event.event.action.as_str())
+            .collect::<Vec<_>>(),
+        ["space.updated", "space.role_granted"]
+    );
+    assert_eq!(p2[0].space_key.as_deref(), Some("ops"));
+    assert_eq!(p2[1].space_key.as_deref(), Some("eng"));
+    assert_eq!(p2[1].target_label.as_deref(), Some("eng"));
+
+    // Exact action does not match prefix-overlapping action (`auth.login` != `auth.login_failed`).
+    let exact = db
+        .read(|tx| {
+            tx.query_audit(&AuditQuery {
+                action: Some("auth.login".into()),
+                limit: 10,
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(exact.len(), 1);
+    assert_eq!(exact[0].event.event.action, "auth.login");
+
+    // Prefix action matches the whole category.
+    let prefix = db
+        .read(|tx| {
+            tx.query_audit(&AuditQuery {
+                action: Some("auth.".into()),
+                limit: 10,
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(prefix.len(), 2);
+
+    // Combined actor + space + date range filters.
+    let combined = db
+        .read(move |tx| {
+            tx.query_audit(&AuditQuery {
+                action: Some("space".into()),
+                actor_id: Some(alice),
+                space_id: Some(eng),
+                from: Some(150),
+                to: Some(250),
+                limit: 10,
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].event.event.action, "space.role_granted");
+
+    // CLI actor_via filter.
+    let cli = db
+        .read(|tx| {
+            tx.query_audit(&AuditQuery {
+                actor_via: Some("cli".into()),
+                limit: 10,
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(cli.len(), 1);
+    assert_eq!(cli[0].event.event.action, "user.created");
+
+    // space_id_by_key resolves spaces (and unknown returns None).
+    assert_eq!(db.read(|tx| tx.space_id_by_key("eng")).await.unwrap(), Some(eng));
+    assert_eq!(db.read(|tx| tx.space_id_by_key("ops")).await.unwrap(), Some(ops));
+    assert_eq!(db.read(|tx| tx.space_id_by_key("nope")).await.unwrap(), None);
 }
