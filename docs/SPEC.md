@@ -452,6 +452,19 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - use `@mentions` only when a human must act
 - where to put agent session notes (a convention the team sets per space)
 
+### Connect an agent
+
+Setting up an agent must take one copy and one paste. A guided page under Profile, API keys:
+
+1. **Pick the agent:** Claude Code, Claude Desktop, Cursor, or "Other MCP client".
+2. **Name and create the key:** the name defaults to the agent's name and becomes the `via` label.
+3. **Copy one of two things,** both prefilled with this server's URL and the new key, shown once:
+   - the exact setup command or config snippet for that agent, or
+   - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
+4. **Check it:** the page waits for the key's first call (`last_used_at`) and says "Connected: Claude Code listed 3 spaces" or what to fix.
+
+The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left.
+
 ## 13. Security and operations
 
 ### Auth
@@ -568,6 +581,7 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 10. Space settings: details, members and roles, trash, the space's audit log
 11. Site admin: users, groups, spaces, audit log
 12. Quick switcher: a Ctrl+K overlay on every screen, jump to a page by title
+13. Connect an agent (M2): a guided page under Profile, API keys. See §12 "Connect an agent".
 
 ## 16. Open items
 
