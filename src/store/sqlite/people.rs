@@ -1,6 +1,6 @@
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::domain::{Error, Result, SpaceId, UserId};
+use crate::domain::{Result, SpaceId, UserId};
 use crate::store::{
     AuditEvent, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session, User, UserGroup,
     UserQuery, UserStatusFilter, UserSummary,
