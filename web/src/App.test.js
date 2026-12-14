@@ -1,0 +1,39 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/svelte'
+import { tick } from 'svelte'
+import App from './App.svelte'
+import { route, go } from './app/router.svelte.js'
+import { pushToast, clearToasts } from './ui/toast.svelte.js'
+
+describe('App', () => {
+  beforeEach(() => {
+    clearToasts()
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
+    history.replaceState(null, '', '/')
+    route.path = '/'
+  })
+
+  it('renders Page not found on unknown paths and mounts ToastHost', async () => {
+    render(App)
+    expect(screen.getByText('Page not found')).toBeTruthy()
+
+    pushToast({ message: 'Saved as v15.' })
+    await tick()
+    expect(screen.getByText('Saved as v15.')).toBeTruthy()
+  })
+
+  it('renders Showcase at /_showcase in dev and toggles theme', async () => {
+    render(App)
+    go('/_showcase')
+    await tick()
+
+    expect(screen.getByRole('heading', { name: 'Tributary UI Showcase' })).toBeTruthy()
+
+    const toggle = screen.getByRole('button', { name: /Switch to .* theme/ })
+    const initial = document.documentElement.getAttribute('data-theme') || 'light'
+    await fireEvent.click(toggle)
+    const next = document.documentElement.getAttribute('data-theme')
+    expect(next).not.toBe(initial)
+  })
+})

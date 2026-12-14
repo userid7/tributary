@@ -1,0 +1,254 @@
+<script>
+  import { theme, toggleTheme } from '../app/theme.svelte.js'
+  import Button from '../ui/Button.svelte'
+  import Input from '../ui/Input.svelte'
+  import Dialog from '../ui/Dialog.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
+
+  let textValue = $state('')
+  let slugValue = $state('Eng')
+  let dialogOpen = $state(false)
+  let dialogPageTitle = $state('')
+</script>
+
+<main class="showcase">
+  <header class="topbar">
+    <div>
+      <h1>Tributary UI Showcase</h1>
+      <p class="subtitle">
+        Theme: <strong>{theme.current}</strong>. Hover with a pointer and Tab for keyboard focus (2 px action outline).
+      </p>
+    </div>
+    <Button variant="secondary" onclick={toggleTheme}>
+      Switch to {theme.current === 'dark' ? 'light' : 'dark'} theme
+    </Button>
+  </header>
+
+  <section class="panel">
+    <h2>Button</h2>
+    <p class="note">
+      Variants: primary, secondary, ghost, destructive. Sizes: default (34 px) and mini (28 px).
+      Interactive states include hover, focus, active, disabled, loading, and link rendering via href.
+    </p>
+
+    <div class="group">
+      <h3>Variants (default size)</h3>
+      <div class="row">
+        <Button variant="primary">Save page</Button>
+        <Button variant="secondary">Post comment</Button>
+        <Button variant="ghost">History</Button>
+        <Button variant="destructive">Move to trash</Button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Mini size (28 px)</h3>
+      <div class="row">
+        <Button variant="primary" size="mini">Save</Button>
+        <Button variant="secondary" size="mini">Cancel</Button>
+        <Button variant="ghost" size="mini">Copy</Button>
+        <Button variant="destructive" size="mini">Remove</Button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Disabled and loading</h3>
+      <div class="row">
+        <Button variant="primary" disabled>Save page</Button>
+        <Button variant="secondary" disabled>Post comment</Button>
+        <Button variant="ghost" disabled>History</Button>
+        <Button variant="destructive" disabled>Move to trash</Button>
+        <Button variant="primary" loading>Saving...</Button>
+        <Button variant="secondary" loading>Posting...</Button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Link buttons (href)</h3>
+      <div class="row">
+        <Button variant="secondary" href="/_showcase">Link button</Button>
+        <Button variant="ghost" size="mini" href="/_showcase">Mini link</Button>
+        <Button variant="secondary" href="/_showcase" disabled>Disabled link</Button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Input</h2>
+    <p class="note">
+      Labels are always visible above fields. Hover, focus, hint, error (linked with aria-describedby), and disabled states.
+    </p>
+    <div class="grid">
+      <Input
+        label="Space name"
+        placeholder="Engineering"
+        bind:value={textValue}
+      />
+      <Input
+        label="Email address"
+        type="email"
+        placeholder="you@company.com"
+        hint="Used for notifications and login."
+      />
+      <Input
+        label="Space slug"
+        bind:value={slugValue}
+        hint="Shown in URLs."
+        error="Use 2 to 32 lowercase letters, numbers or dashes."
+      />
+      <Input
+        label="Read-only slug"
+        value="architecture"
+        disabled
+      />
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Dialog</h2>
+    <p class="note">
+      Traps Tab focus inside the modal, closes on Escape, and returns focus to the trigger button.
+    </p>
+    <div class="row">
+      <Button variant="secondary" onclick={() => (dialogOpen = true)}>Open dialog</Button>
+    </div>
+
+    <Dialog bind:open={dialogOpen} title="Create page">
+      <Input
+        label="Page title"
+        placeholder="Deployment guide"
+        bind:value={dialogPageTitle}
+        hint="You can rename the page later."
+      />
+      {#snippet footer()}
+        <Button variant="secondary" onclick={() => (dialogOpen = false)}>Cancel</Button>
+        <Button
+          variant="primary"
+          onclick={() => {
+            dialogOpen = false
+            pushToast({ message: `Created "${dialogPageTitle || 'Untitled page'}".` })
+            dialogPageTitle = ''
+          }}
+        >
+          Create page
+        </Button>
+      {/snippet}
+    </Dialog>
+  </section>
+
+  <section class="panel">
+    <h2>Toast and ToastHost</h2>
+    <p class="note">
+      Bottom-centre confirmation messages that remain until Dismiss is clicked.
+    </p>
+    <div class="row">
+      <Button
+        variant="secondary"
+        onclick={() => pushToast({ message: 'Link copied.' })}
+      >
+        Push plain toast
+      </Button>
+      <Button
+        variant="secondary"
+        onclick={() =>
+          pushToast({
+            message: 'Saved as v15. 2 watchers were notified.',
+            action: {
+              label: 'View version',
+              onclick: () => pushToast({ message: 'Opened v15.' }),
+            },
+          })}
+      >
+        Push toast with action
+      </Button>
+    </div>
+  </section>
+</main>
+
+<style>
+  .showcase {
+    max-width: var(--content-max);
+    margin: 0 auto;
+    padding: var(--s-6) var(--s-4) var(--s-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-4);
+    padding-bottom: var(--s-4);
+    border-bottom: 1px solid var(--line);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
+    font-weight: 700;
+  }
+
+  .subtitle {
+    margin: var(--s-1) 0 0;
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    color: var(--ink-muted);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    padding: var(--s-4);
+    background: var(--chrome);
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 600;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .note {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--s-4);
+  }
+</style>
