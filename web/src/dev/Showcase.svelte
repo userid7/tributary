@@ -5,6 +5,7 @@
   import Dialog from '../ui/Dialog.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import InteractionShowcase from './showcase/InteractionShowcase.svelte'
+  import FormsShowcase from './showcase/FormsShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -166,6 +167,8 @@
       </Button>
     </div>
   </section>
+
+  <FormsShowcase />
 </main>
 
 <style>

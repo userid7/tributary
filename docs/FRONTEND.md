@@ -94,7 +94,7 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `DataTable` | `columns` (`key`, `label`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row; each cell carries `data-label`; stacks under 640 px | §5.17 |
 | `InlineConfirm` | `message`, `confirmLabel`, `cancelLabel`, `onConfirm`, `onCancel`; focus lands on Cancel, Escape cancels | §5.18 |
 | `ConfirmDialog` | `open` (bindable), `title`, `message`, `confirmLabel`, `cancelLabel`, `typeToConfirm` (optional, exact match enables confirm), `typeLabel`, `onConfirm`; built on `Dialog` | §5.18 |
-| `Switch` | `checked`, `disabled`, `describedBy` | §5.21 |
+| `Switch` | `label` (required, visible), `checked`, `disabled`, `describedBy`, `onchange`, `onLabel` and `offLabel` (default On, Off) | §5.21 |
 | `ChoiceGroup` | `label`, `options`, `value`, `onchange` | §5.21 |
 
 ## 5. Tributary parts (`parts/`)
