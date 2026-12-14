@@ -5,6 +5,10 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
+  import Button from '../ui/Button.svelte'
+  import Switch from '../ui/Switch.svelte'
+  import FormAlert from '../ui/FormAlert.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
   import { roles } from '../app/strings/spaces.js'
@@ -12,8 +16,24 @@
 
   let { params } = $props()
 
+  const uid = $props.id()
+  const ownGuardId = `own-guard-${uid}`
+
   let status = $state('loading')
   let detail = $state(null)
+  let siteAdminChecked = $state(false)
+  let busyAction = $state(null)
+  let actionAlert = $state(undefined)
+  let needConfirm = $state(false)
+  let confirmKind = $state(null)
+  let confirmOpen = $state(false)
+  let needReveal = $state(false)
+  let resetSecret = $state(null)
+  let resetRevealOpen = $state(false)
+
+  let isSelf = $derived(
+    Boolean(detail && session.user && detail.user.username === session.user.username),
+  )
 
   const spaceColumns = [
     { key: 'name', label: t.spaceCol },
@@ -25,9 +45,15 @@
   async function load(username) {
     if (!session.user?.is_site_admin) return
     status = 'loading'
+    actionAlert = undefined
+    confirmOpen = false
+    confirmKind = null
+    resetSecret = null
+    resetRevealOpen = false
     const res = await api.get(`/api/admin/users/${encodeURIComponent(username)}`)
     if (res.ok) {
       detail = res.data
+      siteAdminChecked = res.data.user.is_site_admin
       status = 'ready'
     } else {
       status = res.status === 404 ? 'missing' : 'error'
@@ -38,6 +64,153 @@
     if (!unix) return t.neverLoggedIn
     return new Date(unix * 1000).toLocaleString()
   }
+
+  function openConfirm(kind) {
+    actionAlert = undefined
+    needConfirm = true
+    confirmKind = kind
+    confirmOpen = true
+  }
+
+  function onSiteAdminToggle(next) {
+    if (!detail || isSelf || busyAction !== null) {
+      siteAdminChecked = Boolean(detail?.user.is_site_admin)
+      return
+    }
+    if (!next) {
+      // Revert visual switch until the admin confirms revoking site admin access.
+      siteAdminChecked = detail.user.is_site_admin
+      openConfirm('revokeAdmin')
+      return
+    }
+    applySiteAdmin(true)
+  }
+
+  async function applySiteAdmin(next) {
+    if (!detail) return
+    actionAlert = undefined
+    busyAction = 'siteAdmin'
+    const res = await api.put(
+      `/api/admin/users/${encodeURIComponent(detail.user.username)}/site-admin`,
+      { site_admin: next },
+    )
+    busyAction = null
+    if (res.ok) {
+      detail = { ...detail, user: res.data.user }
+      siteAdminChecked = res.data.user.is_site_admin
+      pushToast({
+        message: next
+          ? t.grantedAdminToast(res.data.user.display_name)
+          : t.revokedAdminToast(res.data.user.display_name),
+      })
+    } else {
+      siteAdminChecked = detail.user.is_site_admin
+      actionAlert = {
+        title: t.actionFailTitle,
+        message: res.status === 422 ? res.message : t.actionFail,
+      }
+    }
+  }
+
+  async function runResetPassword() {
+    if (!detail) return
+    actionAlert = undefined
+    busyAction = 'reset'
+    const res = await api.post(
+      `/api/admin/users/${encodeURIComponent(detail.user.username)}/reset-password`,
+    )
+    busyAction = null
+    if (res.ok) {
+      detail = { ...detail, user: res.data.user }
+      resetSecret = res.data.temporary_password
+      needReveal = true
+      resetRevealOpen = true
+    } else {
+      actionAlert = {
+        title: t.actionFailTitle,
+        message: res.status === 422 ? res.message : t.actionFail,
+      }
+    }
+  }
+
+  async function runDeactivate() {
+    if (!detail) return
+    actionAlert = undefined
+    busyAction = 'deactivate'
+    const res = await api.post(
+      `/api/admin/users/${encodeURIComponent(detail.user.username)}/deactivate`,
+    )
+    busyAction = null
+    if (res.ok) {
+      detail = { ...detail, user: res.data.user }
+      pushToast({ message: t.deactivatedToast(res.data.user.display_name) })
+    } else {
+      actionAlert = {
+        title: t.actionFailTitle,
+        message: res.status === 422 ? res.message : t.actionFail,
+      }
+    }
+  }
+
+  async function runReactivate() {
+    if (!detail || busyAction !== null) return
+    actionAlert = undefined
+    busyAction = 'reactivate'
+    const res = await api.post(
+      `/api/admin/users/${encodeURIComponent(detail.user.username)}/reactivate`,
+    )
+    busyAction = null
+    if (res.ok) {
+      detail = { ...detail, user: res.data.user }
+      pushToast({ message: t.reactivatedToast(res.data.user.display_name) })
+    } else {
+      actionAlert = {
+        title: t.actionFailTitle,
+        message: res.status === 422 ? res.message : t.actionFail,
+      }
+    }
+  }
+
+  function handleConfirm() {
+    const kind = confirmKind
+    confirmKind = null
+    if (kind === 'reset') runResetPassword()
+    else if (kind === 'deactivate') runDeactivate()
+    else if (kind === 'revokeAdmin') applySiteAdmin(false)
+  }
+
+  let confirmSpec = $derived.by(() => {
+    if (!detail) return null
+    const name = detail.user.display_name
+    if (confirmKind === 'reset') {
+      return {
+        title: t.resetConfirmTitle,
+        message: t.resetConfirmMessage(name),
+        confirmLabel: t.resetConfirmAction,
+      }
+    }
+    if (confirmKind === 'deactivate') {
+      return {
+        title: t.deactivateConfirmTitle,
+        message: t.deactivateConfirmMessage(name),
+        confirmLabel: t.deactivateConfirmAction,
+      }
+    }
+    if (confirmKind === 'revokeAdmin') {
+      return {
+        title: t.revokeAdminTitle,
+        message: t.revokeAdminMessage(name),
+        confirmLabel: t.revokeAdminAction,
+      }
+    }
+    return null
+  })
+
+  $effect(() => {
+    if (!resetRevealOpen) {
+      resetSecret = null
+    }
+  })
 
   $effect(() => {
     load(params.username)
@@ -80,6 +253,55 @@
         </div>
       </section>
 
+      <section class="section" aria-labelledby="actions-heading">
+        <h2 id="actions-heading" class="subheading">{t.actionsHeading}</h2>
+        {#if actionAlert}
+          <FormAlert title={actionAlert.title} message={actionAlert.message} />
+        {/if}
+        <Switch
+          label={t.siteAdminSwitch}
+          bind:checked={siteAdminChecked}
+          disabled={isSelf || busyAction !== null}
+          describedBy={isSelf ? ownGuardId : undefined}
+          onLabel={t.siteAdminOn}
+          offLabel={t.siteAdminOff}
+          onchange={onSiteAdminToggle}
+        />
+        <div class="action-row">
+          <Button
+            variant="secondary"
+            loading={busyAction === 'reset'}
+            disabled={busyAction !== null && busyAction !== 'reset'}
+            onclick={() => openConfirm('reset')}
+          >
+            {busyAction === 'reset' ? t.resettingPassword : t.resetPassword}
+          </Button>
+          {#if detail.user.status === 'active'}
+            <Button
+              variant="destructive"
+              loading={busyAction === 'deactivate'}
+              disabled={isSelf || (busyAction !== null && busyAction !== 'deactivate')}
+              aria-describedby={isSelf ? ownGuardId : undefined}
+              onclick={() => openConfirm('deactivate')}
+            >
+              {busyAction === 'deactivate' ? t.deactivating : t.deactivate}
+            </Button>
+          {:else}
+            <Button
+              variant="secondary"
+              loading={busyAction === 'reactivate'}
+              disabled={busyAction !== null && busyAction !== 'reactivate'}
+              onclick={runReactivate}
+            >
+              {busyAction === 'reactivate' ? t.reactivating : t.reactivate}
+            </Button>
+          {/if}
+        </div>
+        {#if isSelf}
+          <p id={ownGuardId} class="guard-note">{t.selfGuardNote}</p>
+        {/if}
+      </section>
+
       <section class="section" aria-labelledby="spaces-heading">
         <h2 id="spaces-heading" class="subheading">{t.spacesHeading}</h2>
         {#if detail.spaces.length === 0}
@@ -109,6 +331,39 @@
     {/if}
   </div>
 </AdminShell>
+
+{#if needConfirm}
+  {#await import('../ui/ConfirmDialog.svelte') then { default: ConfirmDialog }}
+    <ConfirmDialog
+      bind:open={confirmOpen}
+      title={confirmSpec?.title ?? ''}
+      message={confirmSpec?.message ?? ''}
+      confirmLabel={confirmSpec?.confirmLabel ?? ''}
+      cancelLabel={t.cancel}
+      onConfirm={handleConfirm}
+    />
+  {/await}
+{/if}
+
+{#if needReveal}
+  {#await Promise.all([import('../ui/Dialog.svelte'), import('../parts/SecretReveal.svelte')]) then [{ default: Dialog }, { default: SecretReveal }]}
+    <Dialog bind:open={resetRevealOpen} title={t.resetDoneTitle} closeLabel={t.close}>
+      {#if resetSecret && detail}
+        <p class="summary">{t.resetDoneSummary(detail.user.display_name, detail.user.username)}</p>
+        <SecretReveal
+          label={t.tempPasswordLabel}
+          value={resetSecret}
+          copyLabel={t.copyPassword}
+          copiedLabel={t.copiedPassword}
+          notice={t.tempPasswordNotice}
+        />
+      {/if}
+      {#snippet footer()}
+        <Button variant="primary" onclick={() => (resetRevealOpen = false)}>{t.done}</Button>
+      {/snippet}
+    </Dialog>
+  {/await}
+{/if}
 
 <style>
   .page {
@@ -165,5 +420,25 @@
     font-family: var(--font-mono);
     font-size: var(--t-small);
     color: var(--ink-muted);
+  }
+
+  .action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+  }
+
+  .guard-note {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .summary {
+    margin: 0;
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    color: var(--ink);
   }
 </style>
