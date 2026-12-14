@@ -109,7 +109,8 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `Breadcrumbs` | page view, edit, history | §5.5 |
 | `ActorLine` | page title, versions, comments, inbox | §5.3 |
 | `PageActions` | page view title row | §5.5 |
-| `PageContent` | page view; renders server HTML, wires Mermaid, code Copy, anchors | §5.5, §5.7 |
+| `PageContent` | page view; props: `html`, `copyLabel`, `copiedLabel`, `diagramLabel`, `openDiagramLabel`, `loadingDiagramLabel`, `diagramErrorTitle`, `closeDialogLabel`; renders server HTML inside `.content`, swaps Mermaid blocks for `MermaidBlock`, adds `CopyButton` to other code blocks, preserves anchors | §5.5, §5.7 |
+| `MermaidBlock` | content and editor; props: `source`, `label`, `openLabel`, `loadingLabel`, `errorTitle`, `closeLabel`; renders one diagram via lazy `mermaid.js`, shows `Loading` after 300 ms, shows `ErrorState` with source kept visible on error, opens full-size `Dialog` | §5.5, §7 |
 | `Callout` | content and editor | §5.7 |
 | `CodeBlock`, `DiagramFigure` | content | §5.5 |
 | `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `AttachmentList`, `Watchers` | page view | §5.5, §5.13 |
@@ -208,10 +209,16 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens:** `--field-h-lg`, `--auth-w`, `--auth-top`.
 - **Showcase:** FormAlert (4 messages), Header (with and without a user), AuthLayout in its empty, field error, server error and busy states.
 
+### Built (`web/`, content view)
+
+- **Styles (`web/src/styles/`):** `content.css` (`.content`-scoped styles for headings and anchors, paragraphs, lists, task lists, tables, blockquotes, inline code and `.code-block` bars, `<mark>`, footnotes, `<hr>`, column-scaled images, five callout looks with folded `<details>`/`<summary>`, resolved and missing wiki links, and plain monospace `[data-math-style]` spans) imported globally in `main.js`; callout border tokens (`--add-line`, `--accent-line`, `--del-line`) added to `tokens.css` in light and dark themes.
+- **App (`web/src/app/`):** `mermaid.js` (`renderMermaid`) dynamically imports `mermaid` on first use, initializes with `startOnLoad: false`, `securityLevel: 'strict'`, `theme: 'base'`, and `themeVariables` read from computed CSS custom properties, re-renders on theme changes, and returns readable errors without throwing.
+- **Parts (`web/src/parts/`):** `MermaidBlock.svelte` (300 ms delayed `Loading`, `ErrorState` keeping source visible, bottom bar with `Open full size` `Dialog`, column-width scaling) and `PageContent.svelte` (mounts `MermaidBlock` and `CopyButton` over server HTML without building HTML from user text).
+- **Showcase:** `web/src/dev/showcase/ContentShowcase.svelte` rendered in `web/src/dev/Showcase.svelte`.
+
 ### Not yet built
 
 - **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
-- **Styles:** `src/styles/content.css`.
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
 - **Feature layers:** the rest of `parts/` and `screens/` (Choose a new password, real Home content), and `editor/`.
 
