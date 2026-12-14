@@ -325,7 +325,13 @@
         {#if detail.groups.length === 0}
           <EmptyState cause={t.noGroups} />
         {:else}
-          <DataTable columns={groupColumns} rows={detail.groups} rowKey="id" label={t.groupsHeading} />
+          <DataTable columns={groupColumns} rows={detail.groups} rowKey="id" label={t.groupsHeading}>
+            {#snippet cell(row, col)}
+              {#if col.key === 'name'}
+                <a class="space-link" href={`/admin/groups/${row.id}`}>{row.name}</a>
+              {/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </section>
     {/if}
