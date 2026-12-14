@@ -140,7 +140,6 @@ pub trait PageStore {
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserStatusFilter {
     All,
@@ -148,7 +147,6 @@ pub enum UserStatusFilter {
     Deactivated,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserQuery {
     pub search: Option<String>,
@@ -157,7 +155,6 @@ pub struct UserQuery {
     pub limit: u32,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserSummary {
     pub id: UserId,
@@ -171,7 +168,6 @@ pub struct UserSummary {
     pub last_login_at: Option<i64>,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserGroup {
     pub id: i64,

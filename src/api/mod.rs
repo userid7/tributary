@@ -1,5 +1,6 @@
 mod auth;
 mod spaces;
+mod users;
 
 pub use auth::now;
 
@@ -113,6 +114,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/me/password", post(auth::change_password))
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/spaces/{key}", get(spaces::get))
+        .route("/admin/users", get(users::list).post(users::create))
+        .route("/admin/users/{username}", get(users::detail))
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state);
@@ -727,5 +730,288 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // ---- admin users ----
+
+    #[tokio::test]
+    async fn admin_users_endpoints_hide_from_non_admins_and_unauthenticated() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1))
+            .await
+            .unwrap();
+        let bob = session_for(&app, "bob").await;
+
+        let create_body =
+            serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
+        for (method, path, body) in [
+            ("GET", "/api/admin/users", None),
+            ("GET", "/api/admin/users?status=bogus", None),
+            ("POST", "/api/admin/users", Some(create_body)),
+            ("GET", "/api/admin/users/alice", None),
+            ("GET", "/api/admin/users/nobody", None),
+        ] {
+            let unauth = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::HOST, "wiki.example.com")
+                        .header("sec-fetch-site", "same-origin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED, "{method} {path}");
+
+            let non_admin = app
+                .clone()
+                .oneshot(authed(method, path, &bob, body))
+                .await
+                .unwrap();
+            assert_eq!(
+                non_admin.status(),
+                StatusCode::NOT_FOUND,
+                "non-admin must see 404 on {method} {path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn admin_users_create_validates_returns_temp_password_once_and_forces_change() {
+        let (app, db) = app_with_alice(false).await;
+        let alice = session_for(&app, "alice").await;
+
+        let mut msgs = Vec::new();
+        for bad in ["a", "BadUser", "bad_user", "bad user"] {
+            let body = serde_json::json!({ "username": bad, "display_name": "Bad" });
+            let res = app
+                .clone()
+                .oneshot(authed("POST", "/api/admin/users", &alice, Some(body)))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "username={bad}");
+            msgs.push(json_body(res).await["message"].as_str().unwrap().to_string());
+        }
+        assert_ne!(msgs[0], msgs[1]);
+        assert_eq!(msgs[1], msgs[2]);
+        assert_eq!(msgs[2], msgs[3]);
+
+        // Duplicate username.
+        let dup = serde_json::json!({ "username": "alice", "display_name": "Dup" });
+        let res = app
+            .clone()
+            .oneshot(authed("POST", "/api/admin/users", &alice, Some(dup)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            json_body(res).await["message"]
+                .as_str()
+                .unwrap()
+                .contains("already taken")
+        );
+
+        // Valid create: returns temporary_password once, never again in list/detail/audit.
+        let ok_body =
+            serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
+        let res = app
+            .clone()
+            .oneshot(authed("POST", "/api/admin/users", &alice, Some(ok_body)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let created = json_body(res).await;
+        let temp_pw = created["temporary_password"].as_str().unwrap().to_string();
+        assert!(temp_pw.chars().count() >= 12);
+        assert_eq!(created["user"]["username"], "carol");
+        assert_eq!(created["user"]["must_change_password"], true);
+        assert_eq!(created["user"]["status"], "active");
+
+        // List and detail never contain the temporary password or password_hash.
+        let list_res = app
+            .clone()
+            .oneshot(authed("GET", "/api/admin/users", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(list_res.status(), StatusCode::OK);
+        let list_text = list_res.into_body().collect().await.unwrap().to_bytes();
+        let list_str = std::str::from_utf8(&list_text).unwrap();
+        assert!(!list_str.contains(&temp_pw));
+        assert!(!list_str.contains("password_hash"));
+        assert!(!list_str.contains("temporary_password"));
+
+        let detail_res = app
+            .clone()
+            .oneshot(authed("GET", "/api/admin/users/carol", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(detail_res.status(), StatusCode::OK);
+        let detail_text = detail_res.into_body().collect().await.unwrap().to_bytes();
+        let detail_str = std::str::from_utf8(&detail_text).unwrap();
+        assert!(!detail_str.contains(&temp_pw));
+        assert!(!detail_str.contains("password_hash"));
+        assert!(!detail_str.contains("temporary_password"));
+
+        // Audit log never contains the temporary password.
+        let events = db.read(|tx| tx.audit_events(20)).await.unwrap();
+        assert!(events.iter().any(|e| e.event.action == "user.created"));
+        for e in &events {
+            assert!(!e.event.detail.contains(&temp_pw));
+        }
+
+        // Carol logs in with the temporary password and hits password_change_required.
+        let login_res = app.clone().oneshot(login_req("carol", &temp_pw)).await.unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        let carol_cookie = cookie_pair(&login_res);
+        let me_res = app
+            .clone()
+            .oneshot(authed("GET", "/api/me", &carol_cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(me_res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(me_res).await["code"], "password_change_required");
+    }
+
+    #[tokio::test]
+    async fn admin_users_list_filters_paginates_and_detail_lists_spaces() {
+        let (app, db) = app_with_alice(false).await;
+        let alice = session_for(&app, "alice").await;
+
+        db.write(|tx| {
+            let bob = crate::domain::auth::create_user(tx, "bob", "Bob Smith", PW, false, 10)?;
+            crate::domain::auth::create_user(tx, "carol", "Carol Smith", PW, false, 11)?;
+            let dave = crate::domain::auth::create_user(tx, "dave", "Dave Jones", PW, false, 12)?;
+            tx.set_deactivated(dave, Some(99))?;
+            let eng = tx.create_space(&crate::store::NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 10,
+            })?;
+            tx.set_user_role(eng, bob, crate::domain::spaces::Role::Editor)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        // Search + status combined.
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "GET",
+                "/api/admin/users?q=smith&status=active",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = json_body(res).await;
+        let usernames: Vec<_> = body["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["username"].as_str().unwrap())
+            .collect();
+        assert_eq!(usernames, ["bob", "carol"]);
+        assert!(body["next_cursor"].is_null());
+
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "GET",
+                "/api/admin/users?q=dave&status=active",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(json_body(res).await["users"].as_array().unwrap().len(), 0);
+
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "GET",
+                "/api/admin/users?q=dave&status=deactivated",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        let body = json_body(res).await;
+        assert_eq!(body["users"][0]["username"], "dave");
+        assert_eq!(body["users"][0]["status"], "deactivated");
+
+        // Cursor pagination across pages with no gaps or repeats.
+        let p1 = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/admin/users?limit=2", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let cursor = p1["next_cursor"].as_str().unwrap().to_string();
+        assert_eq!(
+            p1["users"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|u| u["username"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["alice", "bob"]
+        );
+
+        let p2 = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/admin/users?limit=2&cursor={cursor}"),
+                    &alice,
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            p2["users"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|u| u["username"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["carol", "dave"]
+        );
+        assert!(p2["next_cursor"].is_null());
+
+        // Detail includes spaces with role, groups, and last_login_at.
+        let detail = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/admin/users/bob", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(detail["user"]["username"], "bob");
+        assert_eq!(detail["spaces"][0]["key"], "eng");
+        assert_eq!(detail["spaces"][0]["role"], "editor");
+        assert_eq!(detail["groups"], serde_json::json!([]));
+
+        let alice_detail = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/admin/users/alice", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(alice_detail["user"]["last_login_at"].is_i64());
+
+        let missing = app
+            .oneshot(authed("GET", "/api/admin/users/nobody", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }

@@ -17,21 +17,18 @@ pub const MAX_PAGE_SIZE: u32 = 100;
 const CURSOR_PREFIX: &str = "u1_";
 const TEMP_PASSWORD_ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserPage {
     pub users: Vec<UserSummary>,
     pub next_cursor: Option<String>,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedUser {
     pub user: UserSummary,
     pub temporary_password: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserDetail {
     pub user: UserSummary,
@@ -96,7 +93,6 @@ fn parse_status(status: Option<&str>) -> Result<UserStatusFilter> {
 }
 
 /// Site admins only. Lists users ordered by username with optional search, status filter and cursor.
-#[allow(dead_code)]
 pub fn list_users(
     tx: &mut dyn Tx,
     actor: &User,
@@ -130,7 +126,6 @@ pub fn list_users(
 }
 
 /// Site admins only. Creates a user with a one-time generated temporary password and audits `user.created`.
-#[allow(dead_code)]
 pub fn create_user_as_admin(
     tx: &mut dyn Tx,
     actor: &User,
@@ -192,7 +187,6 @@ pub fn create_user_as_admin(
 }
 
 /// Site admins only. Returns profile fields plus the spaces (with role) and groups the user belongs to.
-#[allow(dead_code)]
 pub fn user_detail(tx: &mut dyn Tx, actor: &User, username: &str) -> Result<UserDetail> {
     if !actor.is_site_admin {
         return Err(Error::Forbidden);
