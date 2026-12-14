@@ -314,13 +314,23 @@ mod tests {
         // Cy (viewer in eng) gets 403 on /api/spaces/eng/audit and 404 on /api/spaces/ops/audit.
         let res = app
             .clone()
-            .oneshot(req_with_peer("GET", "/api/spaces/eng/audit", Some(&cy), None))
+            .oneshot(req_with_peer(
+                "GET",
+                "/api/spaces/eng/audit",
+                Some(&cy),
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN);
         let res = app
             .clone()
-            .oneshot(req_with_peer("GET", "/api/spaces/ops/audit", Some(&cy), None))
+            .oneshot(req_with_peer(
+                "GET",
+                "/api/spaces/ops/audit",
+                Some(&cy),
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
@@ -328,7 +338,12 @@ mod tests {
         // Bob reads /api/spaces/eng/audit: sees only eng events with actor, space, target, detail, ip.
         let res = app
             .clone()
-            .oneshot(req_with_peer("GET", "/api/spaces/eng/audit", Some(&bob), None))
+            .oneshot(req_with_peer(
+                "GET",
+                "/api/spaces/eng/audit",
+                Some(&bob),
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
@@ -472,7 +487,12 @@ mod tests {
         let count_api = || async {
             let res = app
                 .clone()
-                .oneshot(req_with_peer("GET", "/api/spaces/eng/audit", Some(&alice), None))
+                .oneshot(req_with_peer(
+                    "GET",
+                    "/api/spaces/eng/audit",
+                    Some(&alice),
+                    None,
+                ))
                 .await
                 .unwrap();
             json_body(res).await["events"].as_array().unwrap().len()
@@ -495,7 +515,11 @@ mod tests {
         assert_eq!(count_api().await, baseline);
 
         // Domain write that writes an audit event and then fails rolls back with zero events left.
-        let alice_user = db.read(|tx| tx.user_by_name("alice")).await.unwrap().unwrap();
+        let alice_user = db
+            .read(|tx| tx.user_by_name("alice"))
+            .await
+            .unwrap()
+            .unwrap();
         let rollback_res = db
             .write(move |tx| {
                 set_member_role(
@@ -789,7 +813,10 @@ mod tests {
         assert_eq!(admin_res.status(), StatusCode::OK);
         let admin_text = text_body(admin_res).await;
         for secret in &secrets {
-            assert!(!admin_text.contains(secret), "secret leaked in /api/admin/audit");
+            assert!(
+                !admin_text.contains(secret),
+                "secret leaked in /api/admin/audit"
+            );
         }
         for expected in [
             "user.created",

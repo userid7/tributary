@@ -449,7 +449,8 @@ mod tests {
                 .write({
                     let a = alice.clone();
                     move |tx| {
-                        let eng = create_space(tx, &a, "eng", "Engineering", &Client::web(None), 5)?;
+                        let eng =
+                            create_space(tx, &a, "eng", "Engineering", &Client::web(None), 5)?;
                         let plat = create_group(
                             tx,
                             &a,
@@ -506,7 +507,10 @@ mod tests {
             assert_eq!(detail.members.len(), 1);
             assert_eq!(detail.members[0].username, "bob");
             assert_eq!(detail.spaces.len(), 1);
-            assert_eq!((detail.spaces[0].space.id, detail.spaces[0].role), (eng, Role::Editor));
+            assert_eq!(
+                (detail.spaces[0].space.id, detail.spaces[0].role),
+                (eng, Role::Editor)
+            );
 
             // Rename, remove member, re-add, then soft-delete: roles stop counting at once.
             db.write({

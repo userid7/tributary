@@ -13,7 +13,8 @@ mod tests {
     use std::path::Path;
 
     fn collect_files(dir: &Path, ext: &str, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        for entry in
+            std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
         {
             let path = entry.expect("dir entry").path();
             if path.is_dir() {
@@ -112,7 +113,10 @@ mod tests {
         let web_src = root.join("web/src");
         let mut svelte_files = Vec::new();
         collect_files(&web_src, "svelte", &mut svelte_files);
-        assert!(!svelte_files.is_empty(), "expected .svelte files under web/src");
+        assert!(
+            !svelte_files.is_empty(),
+            "expected .svelte files under web/src"
+        );
 
         for file in svelte_files {
             let content = std::fs::read_to_string(&file).expect("read svelte file");

@@ -58,7 +58,11 @@ pub async fn create(
         })
         .await;
     match made {
-        Ok(g) => (StatusCode::CREATED, Json(json!({ "group": group_json(&g) }))).into_response(),
+        Ok(g) => (
+            StatusCode::CREATED,
+            Json(json!({ "group": group_json(&g) })),
+        )
+            .into_response(),
         Err(e) => error_response(e),
     }
 }

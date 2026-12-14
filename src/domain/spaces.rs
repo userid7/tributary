@@ -5,7 +5,9 @@ use serde_json::json;
 
 use crate::domain::auth::Client;
 use crate::domain::{Error, GroupId, Result, SpaceId};
-use crate::store::{GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User};
+use crate::store::{
+    GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User,
+};
 
 pub const NAME_MAX_CHARS: usize = 80;
 pub const DESCRIPTION_MAX_CHARS: usize = 500;
@@ -688,7 +690,9 @@ mod tests {
             assert!(is_last(
                 db.write({
                     let c = cy.clone();
-                    move |tx| set_group_role(tx, &c, "eng", plat, Role::Editor, &Client::web(None), 4)
+                    move |tx| {
+                        set_group_role(tx, &c, "eng", plat, Role::Editor, &Client::web(None), 4)
+                    }
                 })
                 .await
             ));
@@ -748,7 +752,10 @@ mod tests {
             assert_eq!(e.action, "space.role_granted");
             assert_eq!(e.actor_id, Some(alice.id));
             assert_eq!(e.target_type.as_deref(), Some("space"));
-            assert!(e.space_id.is_some(), "space events carry their space for ticket 17");
+            assert!(
+                e.space_id.is_some(),
+                "space events carry their space for ticket 17"
+            );
             assert_eq!(e.space_id.map(|s| s.0), e.target_id);
             let d = json(e);
             assert_eq!(
@@ -907,7 +914,9 @@ mod tests {
             assert!(matches!(
                 db.write({
                     let b = bob.clone();
-                    move |tx| set_group_role(tx, &b, "eng", plat, Role::Viewer, &Client::web(None), 10)
+                    move |tx| {
+                        set_group_role(tx, &b, "eng", plat, Role::Viewer, &Client::web(None), 10)
+                    }
                 })
                 .await,
                 Err(Error::RoleTooLow)
@@ -927,7 +936,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(listed.groups.len(), 1);
-            assert_eq!((listed.groups[0].group_id, listed.groups[0].role), (plat, Role::Viewer));
+            assert_eq!(
+                (listed.groups[0].group_id, listed.groups[0].role),
+                (plat, Role::Viewer)
+            );
             assert_eq!(listed.available_groups.len(), 1);
             assert_eq!(listed.available_groups[0].group.id, ops_g);
 
@@ -939,7 +951,10 @@ mod tests {
             })
             .await
             .unwrap();
-            assert_eq!(db.read(|tx| tx.audit_events(50)).await.unwrap().len(), before);
+            assert_eq!(
+                db.read(|tx| tx.audit_events(50)).await.unwrap().len(),
+                before
+            );
 
             db.write({
                 let a = alice.clone();

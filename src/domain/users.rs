@@ -609,7 +609,12 @@ mod tests {
                 })
                 .expect("user.created audit event");
             assert_eq!(created_ev.event.ip.as_deref(), Some("198.51.100.2"));
-            assert!(!created_ev.event.detail.contains(&created_bob.temporary_password));
+            assert!(
+                !created_ev
+                    .event
+                    .detail
+                    .contains(&created_bob.temporary_password)
+            );
             assert!(created_ev.event.detail.contains("\"username\":\"bob\""));
         });
     }
@@ -621,8 +626,24 @@ mod tests {
             let alice = make_user(&db, "alice", true).await;
             let a = alice.clone();
             db.write(move |tx| {
-                let c1 = create_user_as_admin(tx, &a, "bob", "Bob Smith", false, &Client::web(None), 10)?;
-                create_user_as_admin(tx, &a, "carol", "Carol Smith", false, &Client::web(None), 11)?;
+                let c1 = create_user_as_admin(
+                    tx,
+                    &a,
+                    "bob",
+                    "Bob Smith",
+                    false,
+                    &Client::web(None),
+                    10,
+                )?;
+                create_user_as_admin(
+                    tx,
+                    &a,
+                    "carol",
+                    "Carol Smith",
+                    false,
+                    &Client::web(None),
+                    11,
+                )?;
                 create_user_as_admin(tx, &a, "dave", "Dave Jones", false, &Client::web(None), 12)?;
                 tx.set_deactivated(c1.user.id, Some(50))?;
                 Ok(())
@@ -649,7 +670,10 @@ mod tests {
             let cursor = p1.next_cursor.clone().expect("next cursor");
             assert_ne!(cursor, "bob", "cursor must be opaque");
             assert_eq!(
-                p1.users.iter().map(|u| u.username.as_str()).collect::<Vec<_>>(),
+                p1.users
+                    .iter()
+                    .map(|u| u.username.as_str())
+                    .collect::<Vec<_>>(),
                 ["alice", "bob"]
             );
 
@@ -661,7 +685,10 @@ mod tests {
                 .unwrap();
             assert!(p2.next_cursor.is_none());
             assert_eq!(
-                p2.users.iter().map(|u| u.username.as_str()).collect::<Vec<_>>(),
+                p2.users
+                    .iter()
+                    .map(|u| u.username.as_str())
+                    .collect::<Vec<_>>(),
                 ["carol", "dave"]
             );
 
@@ -703,7 +730,10 @@ mod tests {
                 .unwrap();
             assert_eq!(detail.user.username, "bob");
             assert_eq!(detail.spaces.len(), 1);
-            assert_eq!((detail.spaces[0].space.key.as_str(), detail.spaces[0].role), ("eng", Role::Editor));
+            assert_eq!(
+                (detail.spaces[0].space.key.as_str(), detail.spaces[0].role),
+                ("eng", Role::Editor)
+            );
             assert!(detail.groups.is_empty());
 
             assert!(matches!(
@@ -731,12 +761,16 @@ mod tests {
                 .await,
                 db.write({
                     let b = bob.clone();
-                    move |tx| deactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                    move |tx| {
+                        deactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                    }
                 })
                 .await,
                 db.write({
                     let b = bob.clone();
-                    move |tx| reactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                    move |tx| {
+                        reactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                    }
                 })
                 .await,
                 db.write({
@@ -798,7 +832,10 @@ mod tests {
 
             // New temporary password works and forces a password change.
             let temp = reset.temporary_password.clone();
-            let LoginOutcome::Success { user, token: new_tok } = db
+            let LoginOutcome::Success {
+                user,
+                token: new_tok,
+            } = db
                 .write(move |tx| login(tx, "bob", &temp, &Client::web(None), 23))
                 .await
                 .unwrap()
@@ -842,7 +879,8 @@ mod tests {
             let bob_id = bob.id;
             let page_id = db
                 .write(move |tx| {
-                    let eng = create_space(tx, &alice, "eng", "Engineering", &Client::web(None), 5)?;
+                    let eng =
+                        create_space(tx, &alice, "eng", "Engineering", &Client::web(None), 5)?;
                     tx.set_user_role(eng.space.id, bob_id, Role::Editor)?;
                     let saved = tx.save_page(&crate::store::PageWrite {
                         id: None,
@@ -871,7 +909,11 @@ mod tests {
                 panic!("bob login");
             };
 
-            let alice = db.read(|tx| tx.user_by_name("alice")).await.unwrap().unwrap();
+            let alice = db
+                .read(|tx| tx.user_by_name("alice"))
+                .await
+                .unwrap()
+                .unwrap();
             let deactivated = db
                 .write({
                     let a = alice.clone();
@@ -997,9 +1039,7 @@ mod tests {
             // Demoting bob succeeds and audits before/after.
             db.write({
                 let a = alice.clone();
-                move |tx| {
-                    set_site_admin(tx, Actor::User(&a), "bob", false, &Client::web(None), 13)
-                }
+                move |tx| set_site_admin(tx, Actor::User(&a), "bob", false, &Client::web(None), 13)
             })
             .await
             .unwrap();

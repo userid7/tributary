@@ -106,9 +106,7 @@ fn event(
 
 pub(crate) fn check_username(name: &str) -> Result<()> {
     if !(2..=32).contains(&name.len()) {
-        return Err(Error::Invalid(
-            "Username must be 2 to 32 characters long.",
-        ));
+        return Err(Error::Invalid("Username must be 2 to 32 characters long."));
     }
     if !name
         .bytes()

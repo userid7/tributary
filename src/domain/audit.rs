@@ -98,7 +98,12 @@ pub fn list_audit(
             if !actor.is_site_admin || actor.deactivated_at.is_some() {
                 return Err(Error::Forbidden);
             }
-            match filters.space.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            match filters
+                .space
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(key) => match tx.space_id_by_key(&key.to_lowercase())? {
                     Some(id) => Some(id),
                     None => return Ok(empty_page()),
@@ -108,7 +113,11 @@ pub fn list_audit(
         }
         AuditScope::Space(key) => {
             let view = spaces::require_role(tx, actor, key, Role::Admin)?;
-            if let Some(filter_key) = filters.space.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            if let Some(filter_key) = filters
+                .space
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 && filter_key.to_lowercase() != view.space.key
             {
                 return Ok(empty_page());
@@ -117,7 +126,12 @@ pub fn list_audit(
         }
     };
 
-    let (actor_id, actor_via) = match filters.actor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let (actor_id, actor_via) = match filters
+        .actor
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => {
             let lowered = raw.to_lowercase();
             match tx.user_by_name(&lowered)? {
@@ -138,7 +152,10 @@ pub fn list_audit(
         .filter(|s| !s.is_empty())
         .map(String::from);
 
-    let page_size = filters.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, MAX_PAGE_SIZE);
+    let page_size = filters
+        .limit
+        .unwrap_or(DEFAULT_PAGE_SIZE)
+        .clamp(1, MAX_PAGE_SIZE);
     let mut events = tx.query_audit(&AuditQuery {
         action,
         actor_id,
@@ -167,9 +184,11 @@ pub fn list_audit(
 mod tests {
     use super::*;
     use crate::domain::auth::{Client, create_user, login};
-    use crate::domain::spaces::{LAST_ADMIN, create_space, remove_member, set_member_role, update_space};
-    use crate::store::{NewAuditEvent, block_on};
+    use crate::domain::spaces::{
+        LAST_ADMIN, create_space, remove_member, set_member_role, update_space,
+    };
     use crate::store::sqlite::Db;
+    use crate::store::{NewAuditEvent, block_on};
 
     const PW: &str = "correct horse battery";
 
@@ -208,12 +227,26 @@ mod tests {
             // Site admin sees all events across spaces and global auth/user events.
             let a2 = alice.clone();
             let all = db
-                .read(move |tx| list_audit(tx, &a2, AuditScope::All, &AuditFilters::default(), None))
+                .read(move |tx| {
+                    list_audit(tx, &a2, AuditScope::All, &AuditFilters::default(), None)
+                })
                 .await
                 .unwrap();
-            assert!(all.events.iter().any(|e| e.event.event.action == "auth.login"));
-            assert!(all.events.iter().any(|e| e.space_key.as_deref() == Some("eng")));
-            assert!(all.events.iter().any(|e| e.space_key.as_deref() == Some("ops")));
+            assert!(
+                all.events
+                    .iter()
+                    .any(|e| e.event.event.action == "auth.login")
+            );
+            assert!(
+                all.events
+                    .iter()
+                    .any(|e| e.space_key.as_deref() == Some("eng"))
+            );
+            assert!(
+                all.events
+                    .iter()
+                    .any(|e| e.space_key.as_deref() == Some("ops"))
+            );
 
             // Space admin sees only eng events, never ops or auth.login.
             let b2 = bob.clone();
@@ -393,11 +426,13 @@ mod tests {
                 .unwrap();
 
             let count_events = |db: Db, a: User| async move {
-                db.read(move |tx| list_audit(tx, &a, AuditScope::All, &AuditFilters::default(), None))
-                    .await
-                    .unwrap()
-                    .events
-                    .len()
+                db.read(move |tx| {
+                    list_audit(tx, &a, AuditScope::All, &AuditFilters::default(), None)
+                })
+                .await
+                .unwrap()
+                .events
+                .len()
             };
             let baseline = count_events(db.clone(), alice.clone()).await;
 
@@ -421,7 +456,10 @@ mod tests {
                     Err::<(), _>(Error::Invalid("forced rollback"))
                 })
                 .await;
-            assert!(matches!(rolled_back, Err(Error::Invalid("forced rollback"))));
+            assert!(matches!(
+                rolled_back,
+                Err(Error::Invalid("forced rollback"))
+            ));
             assert_eq!(count_events(db.clone(), alice.clone()).await, baseline);
             // Bob also did not get the role.
             let b_role = db
