@@ -1,6 +1,6 @@
 <script>
-  // columns: [{ key, label }]. rows: objects. cell(row, column) renders custom cells. confirmRow(row) renders under the row whose `confirming` matches.
-  let { columns, rows, rowKey = 'id', cell = undefined, confirmRow = undefined, confirming = undefined, label = undefined } = $props()
+  // columns: [{ key, label }]. rows: objects. cell(row, column) renders custom cells. confirmRow(row) renders under the row whose `confirming` matches. detailRow(row) renders under rows whose key is in `expanded`.
+  let { columns, rows, rowKey = 'id', cell = undefined, confirmRow = undefined, confirming = undefined, detailRow = undefined, expanded = undefined, label = undefined } = $props()
 </script>
 
 <div class="box">
@@ -23,6 +23,9 @@
         </tr>
         {#if confirmRow && confirming !== undefined && confirming === row[rowKey]}
           <tr class="confirm"><td colspan={columns.length}>{@render confirmRow(row)}</td></tr>
+        {/if}
+        {#if detailRow && expanded?.includes?.(row[rowKey])}
+          <tr class="detail"><td colspan={columns.length}>{@render detailRow(row)}</td></tr>
         {/if}
       {/each}
     </tbody>
@@ -63,7 +66,8 @@
     border-top: 1px solid var(--line);
   }
 
-  tbody tr.confirm > td {
+  tbody tr.confirm > td,
+  tbody tr.detail > td {
     padding: 0;
     border-top: 0;
   }

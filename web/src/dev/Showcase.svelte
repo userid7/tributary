@@ -16,6 +16,7 @@
   import PrimitivesShowcase from './showcase/PrimitivesShowcase.svelte'
   import AdminShowcase from './showcase/AdminShowcase.svelte'
   import SpaceSettingsShowcase from './showcase/SpaceSettingsShowcase.svelte'
+  import AuditShowcase from './showcase/AuditShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -185,6 +186,7 @@
   <PrimitivesShowcase />
   <AdminShowcase />
   <SpaceSettingsShowcase />
+  <AuditShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>
