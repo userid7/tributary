@@ -61,7 +61,7 @@ Each one is a tie-breaker for a design argument.
 | Role | Name | Why |
 |---|---|---|
 | Core 1 | **Kingfisher blue** (`--action`) | The bright river blue of the kingfisher, the bird that lives on riverbanks. Used for everything you can act on: links, primary buttons, focus, selected tree item. Brighter and fresher than a navy, and clearly not Confluence blue. |
-| Core 2 | **Silt** (warm neutrals) | Off-white paper and warm greys instead of cold blue-grey, so long reading sessions feel like paper, not a dashboard. |
+| Core 2 | **Slate** (cool neutrals) | White work surface with cool greys tuned toward the Kingfisher blue. Crisp and calm for all-day use. Chosen over the warm "Silt" set (owner, 2026-12-14), which read as a notebook rather than a work tool. |
 | Accent | **Kingfisher orange** (`--accent`) | The bird's orange breast. Used only for "this is for you": the unread count, mentions of you, your unread inbox rows. Nowhere else. Blue and orange stay distinct for colour-blind readers. |
 
 **Semantic colours** (green and red) appear only in diffs and alert boxes. They are never decoration.
@@ -70,13 +70,15 @@ Each one is a tie-breaker for a design argument.
 
 | Token | Hex | Use |
 |---|---|---|
-| `--bg` | `#FBFAF7` | Page background |
-| `--surface` | `#FFFFFF` | Content column, inputs, menus |
-| `--sunken` | `#F3F1EC` | Sidebar, code blocks, table header |
-| `--line` | `#DEDAD2` | Dividers, stream lines, card edges (decorative only) |
-| `--line-strong` | `#878F95` | Input and button borders (3.28:1 on white, meets the 3:1 non-text rule) |
-| `--ink` | `#1C2326` | Body text, titles |
-| `--ink-muted` | `#59636A` | Metadata, timestamps, labels |
+| `--surface` | `#FFFFFF` | Content area, header, inputs, menus |
+| `--chrome` | `#F6F7F8` | Sidebar, search field, small tags |
+| `--sunken` | `#F0F2F4` | Code blocks, inline code, table header, avatars |
+| `--hover` | `#EEF1F3` | Hover and open state of rows, icon buttons, ghost buttons |
+| `--line` | `#E1E5E8` | Dividers, stream lines, card edges (decorative only) |
+| `--line-strong` | `#8A949C` | Input and button borders (3.09:1 on white, meets the 3:1 non-text rule) |
+| `--ink` | `#161B1F` | Body text, titles |
+| `--ink-muted` | `#57616A` | Metadata, timestamps, labels, icons at rest |
+| `--sel-bg` / `--sel-line` | `#E3F1F6` / `#BFDDE8` | Selected tree row, pressed toolbar button, NOTE alert |
 | `--action` | `#0A6A86` | Links, primary button background, focus ring, selected tree item |
 | `--action-hover` | `#08576E` | Hover on primary |
 | `--on-action` | `#FFFFFF` | Text on primary buttons |
@@ -90,13 +92,15 @@ Each one is a tie-breaker for a design argument.
 
 | Token | Hex |
 |---|---|
-| `--bg` | `#121618` |
-| `--surface` | `#181D20` |
-| `--sunken` | `#0E1214` |
-| `--line` | `#2A3236` |
-| `--line-strong` | `#66727A` (3.44:1 on surface) |
-| `--ink` | `#E6E9EA` |
-| `--ink-muted` | `#9AA5AB` |
+| `--surface` | `#151A1E` |
+| `--chrome` | `#0F1316` |
+| `--sunken` | `#0F1316` |
+| `--hover` | `#1E252A` |
+| `--line` | `#262E34` |
+| `--line-strong` | `#65717A` (3.50:1 on surface) |
+| `--ink` | `#E5E9EC` |
+| `--ink-muted` | `#98A3AB` |
+| `--sel-bg` / `--sel-line` | `#12313B` / `#1D4756` |
 | `--action` | `#4FB8D6` |
 | `--action-hover` | `#74C8E0` |
 | `--on-action` | `#06222B` |
@@ -106,23 +110,7 @@ Each one is a tie-breaker for a design argument.
 | `--add-bg` / `--add-ink` | `#17311D` / `#9FD8A8` |
 | `--del-bg` / `--del-ink` | `#3A1A1A` / `#F2A7A7` |
 
-#### Neutrals: Slate (proposed) vs Silt (v0.1) `[DECIDE]`
-
-The 2026-12-14 design review found the warm Silt neutrals (cream paper, warm greys) read as a notebook, not as a work tool. **Slate** is a cool neutral set tuned toward the Kingfisher blue. The brand colours above stay the same. Both are switchable in the design mock (Tweaks › Neutrals). Slate is the proposal.
-
-| Token | Slate light | Slate dark | Use |
-|---|---|---|---|
-| `--surface` | `#FFFFFF` | `#151A1E` | Content area, header, inputs, menus |
-| `--chrome` | `#F6F7F8` | `#0F1316` | Sidebar, search field, small tags |
-| `--sunken` | `#F0F2F4` | `#0F1316` | Code blocks, inline code, avatars |
-| `--hover` | `#EEF1F3` | `#1E252A` | Hover and open state of rows, icon buttons, ghost buttons |
-| `--line` | `#E1E5E8` | `#262E34` | Dividers, stream lines, card edges |
-| `--line-strong` | `#8A949C` | `#65717A` | Button and input borders (3.09 and 3.50:1, non-text) |
-| `--ink` | `#161B1F` | `#E5E9EC` | Text |
-| `--ink-muted` | `#57616A` | `#98A3AB` | Metadata, labels, icons at rest |
-| `--sel-bg` / `--sel-line` | `#E3F1F6` / `#BFDDE8` | `#12313B` / `#1D4756` | Selected tree row, pressed toolbar button, NOTE alert |
-
-New tokens for both neutral sets: `--chrome`, `--hover`, `--sel-bg`, `--sel-line`. Silt values: chrome `#FBFAF7` / `#121618`, hover `#EEEBE4` / `#20272B`, sel as Slate.
+The old Silt values are in git history (before 2026-12-14) and on the canvas's "Neutrals: Slate or Silt" board.
 
 **Why dark is not the default:** Tributary is for reading and writing documents, and most of its users are not developers. The theme follows the operating system setting (`prefers-color-scheme`), and a toggle in the header overrides it, remembered per browser (R-21, R-34).
 
@@ -132,43 +120,38 @@ Checked with the antislop contrast tool on 2026-12-14.
 
 | Pair | Ratio | Result |
 |---|---|---|
-| ink on bg (light) | 15.27 | pass |
-| ink-muted on sunken (light) | 5.44 | pass |
-| ink-muted on surface (light) | 6.14 | pass |
-| action on bg (light) | 5.88 | pass |
+| ink on surface (light) | 17.35 | pass |
+| ink-muted on surface (light) | 6.32 | pass |
+| ink-muted on chrome (light) | 5.89 | pass |
+| ink-muted on sunken (light) | 5.63 | pass |
+| ink-muted on hover (light) | 5.57 | pass |
 | action on surface (light) | 6.14 | pass |
-| action on sunken (light) | 5.44 | pass |
+| action on chrome (light) | 5.73 | pass |
+| action on sunken (light) | 5.47 | pass |
+| action on sel-bg (light) | 5.32 | pass |
 | on-action on action (light) | 6.14 | pass |
 | on-action on action-hover (light) | 8.08 | pass |
 | on-accent on accent (light) | 4.59 | pass |
 | accent-ink on accent-tint (light) | 6.43 | pass |
 | add-ink on add-bg (light) | 7.04 | pass |
 | del-ink on del-bg (light) | 7.31 | pass |
-| line-strong on surface (light, non-text) | 3.28 | pass 3:1 |
-| ink on bg (dark) | 14.92 | pass |
-| ink-muted on surface (dark) | 6.75 | pass |
-| action on bg (dark) | 7.94 | pass |
-| action on surface (dark) | 7.41 | pass |
+| line-strong on surface (light, non-text) | 3.09 | pass 3:1 |
+| ink on surface (dark) | 14.35 | pass |
+| ink on chrome (dark) | 15.29 | pass |
+| ink-muted on surface (dark) | 6.81 | pass |
+| ink-muted on chrome (dark) | 7.25 | pass |
+| ink-muted on hover (dark) | 6.03 | pass |
+| action on surface (dark) | 7.64 | pass |
+| action on chrome (dark) | 8.14 | pass |
+| action on sel-bg (dark) | 5.99 | pass |
 | on-action on action (dark) | 7.20 | pass |
 | on-action on action-hover (dark) | 8.72 | pass |
-| accent on surface (dark) | 6.83 | pass |
+| accent on surface (dark) | 7.04 | pass |
 | on-accent on accent (dark) | 7.56 | pass |
 | accent-ink on accent-tint (dark) | 7.42 | pass |
 | add-ink on add-bg (dark) | 8.61 | pass |
 | del-ink on del-bg (dark) | 8.09 | pass |
-| line-strong on surface (dark, non-text) | 3.44 | pass 3:1 |
-| Slate: ink on surface (light) | 17.35 | pass |
-| Slate: ink-muted on chrome (light) | 5.89 | pass |
-| Slate: ink-muted on hover (light) | 5.57 | pass |
-| Slate: action on sel-bg (light) | 5.32 | pass |
-| Slate: line-strong on surface (light, non-text) | 3.09 | pass 3:1 |
-| Slate: ink on chrome (dark) | 15.29 | pass |
-| Slate: ink-muted on surface (dark) | 6.81 | pass |
-| Slate: ink-muted on chrome (dark) | 7.25 | pass |
-| Slate: ink-muted on hover (dark) | 6.03 | pass |
-| Slate: action on sel-bg (dark) | 5.99 | pass |
-| Slate: line-strong on surface (dark, non-text) | 3.50 | pass 3:1 |
-| Silt: ink-muted on hover (light) | 5.16 | pass |
+| line-strong on surface (dark, non-text) | 3.50 | pass 3:1 |
 
 Still to check in M0: Mermaid's theme colours.
 
@@ -469,8 +452,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 | Logo: replace the wordmark with a real mark (a stream joining a river would fit the motif) | `[DECIDE]` later. No logo is invented until then (R-23). |
 | Typography | Decided: Atkinson Hyperlegible (2026-12-14) |
 | Custom icons vs Phosphor stopgap | `[DECIDE]` before M1 |
-| Neutrals: Slate (proposed) vs Silt (v0.1), §4.1 | `[DECIDE]` before M1 slice 2 |
-| Colours | Decided: Kingfisher palette (2026-12-14). Chosen over Riverbed, Ink and vermilion, and Nightfall in the design mock. |
+| Colours | Decided: Kingfisher palette with Slate neutrals (2026-12-14). Kingfisher chosen over Riverbed, Ink and vermilion, and Nightfall; Slate over Silt. |
 
 ## 11. Delivery gate
 
