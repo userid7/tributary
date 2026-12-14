@@ -1,4 +1,5 @@
 mod auth;
+mod spaces;
 
 pub use auth::now;
 
@@ -101,6 +102,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/login", post(auth::login))
         .route("/logout", post(auth::logout))
         .route("/me", get(auth::me))
+        .route("/spaces", get(spaces::list).post(spaces::create))
+        .route("/spaces/{key}", get(spaces::get))
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state);
@@ -518,6 +521,101 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    // ---- spaces ----
+
+    async fn session_for(app: &Router, user: &str) -> String {
+        let res = app.clone().oneshot(login_req(user, PW)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        cookie_pair(&res)
+    }
+
+    fn authed(method: &str, path: &str, cookie: &str, body: Option<Value>) -> Request<Body> {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "wiki.example.com")
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("sec-fetch-site", "same-origin")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        req.extensions_mut().insert(axum::extract::ConnectInfo(
+            PEER.parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        req
+    }
+
+    #[tokio::test]
+    async fn spaces_api_creates_lists_and_hides_by_role() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1))
+            .await
+            .unwrap();
+        let alice = session_for(&app, "alice").await;
+        let bob = session_for(&app, "bob").await;
+
+        let body = serde_json::json!({ "key": "eng", "name": "Engineering" });
+        let res = app
+            .clone()
+            .oneshot(authed("POST", "/api/spaces", &bob, Some(body.clone())))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        let res = app
+            .clone()
+            .oneshot(authed("POST", "/api/spaces", &alice, Some(body.clone())))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        assert_eq!(json_body(res).await["space"]["role"], "admin");
+
+        let res = app
+            .clone()
+            .oneshot(authed("POST", "/api/spaces", &alice, Some(body)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            json_body(res).await["message"]
+                .as_str()
+                .unwrap()
+                .contains("already taken")
+        );
+
+        let res = app
+            .clone()
+            .oneshot(authed("GET", "/api/spaces", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(json_body(res).await["spaces"][0]["key"], "eng");
+        let res = app
+            .clone()
+            .oneshot(authed("GET", "/api/spaces", &bob, None))
+            .await
+            .unwrap();
+        assert_eq!(json_body(res).await["spaces"], serde_json::json!([]));
+
+        let res = app
+            .clone()
+            .oneshot(authed("GET", "/api/spaces/eng", &bob, None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let res = app
+            .clone()
+            .oneshot(authed("GET", "/api/spaces/eng", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(json_body(res).await["space"]["name"], "Engineering");
+
+        let res = app
+            .oneshot(Request::get("/api/spaces").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

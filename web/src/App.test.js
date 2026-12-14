@@ -15,7 +15,7 @@ describe('App', () => {
     route.path = '/'
     session.status = 'in'
     session.user = { username: 'alice', display_name: 'Alice', is_site_admin: true }
-    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ user: session.user }), { status: 200 }))
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ user: session.user, spaces: [] }), { status: 200 }))
   })
 
   it('renders Page not found on unknown paths and mounts ToastHost', async () => {
@@ -26,16 +26,13 @@ describe('App', () => {
     expect(screen.getByText('Page not found')).toBeTruthy()
 
     pushToast({ message: 'Saved as v15.' })
-    await tick()
-    expect(screen.getByText('Saved as v15.')).toBeTruthy()
+    expect(await screen.findByText('Saved as v15.')).toBeTruthy()
   })
 
   it('renders Showcase at /_showcase in dev and toggles theme', async () => {
     render(App)
     go('/_showcase')
-    await tick()
-
-    expect(screen.getByRole('heading', { name: 'Tributary UI Showcase' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Tributary UI Showcase' })).toBeTruthy()
 
     const toggle = screen.getByRole('button', { name: /Switch to .* theme/ })
     const initial = document.documentElement.getAttribute('data-theme') || 'light'

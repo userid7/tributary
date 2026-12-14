@@ -1,20 +1,32 @@
 <script>
   import { route, matchRoute, go } from './app/router.svelte.js'
   import { session, loadSession } from './app/session.svelte.js'
-  import ToastHost from './ui/ToastHost.svelte'
-  import Showcase from './dev/Showcase.svelte'
-  import Login from './screens/Login.svelte'
-  import Home from './screens/Home.svelte'
 
   const routes = [
-    { path: '/', component: Home },
-    { path: '/login', component: Login },
-    ...(import.meta.env.DEV ? [{ path: '/_showcase', component: Showcase }] : []),
+    { path: '/', load: () => import('./screens/Home.svelte') },
+    { path: '/login', load: () => import('./screens/Login.svelte') },
+    { path: '/s/:key', load: () => import('./screens/Space.svelte') },
+    ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
   ]
 
   const open = (path) => path === '/login' || path === '/_showcase'
 
   let match = $derived(matchRoute(routes, route.path))
+
+  // Lazy routes (the main chunk stays under 25 KB gzipped): load the screen on first visit.
+  let lazy = $state({ path: null, component: null })
+  $effect(() => {
+    const entry = routes.find((r) => r.load && matchRoute([r], route.path))
+    if (!entry) return
+    const path = route.path
+    entry.load().then((m) => {
+      if (route.path === path) lazy = { path, component: m.default }
+    })
+  })
+
+  // Loaded right after mount: toasts only appear after something happens.
+  let ToastHost = $state(null)
+  import('./ui/ToastHost.svelte').then((m) => (ToastHost = m.default))
 
   loadSession()
 
@@ -28,17 +40,17 @@
 </script>
 
 {#if open(route.path) || session.status === 'in'}
-  {#if match}
-    {@const Component = match.component}
+  {#if match && lazy.path === route.path}
+    {@const Component = lazy.component}
     <Component params={match.params} />
-  {:else}
+  {:else if !match}
     <main class="not-found">
       <p>Page not found</p>
     </main>
   {/if}
 {/if}
 
-<ToastHost />
+{#if ToastHost}<ToastHost />{/if}
 
 <style>
   .not-found {

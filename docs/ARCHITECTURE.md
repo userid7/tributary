@@ -41,6 +41,7 @@ src/
   api/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
+    spaces.rs          [exists] GET/POST /api/spaces, GET /api/spaces/{key}. Parse, call domain::spaces, serialise.
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
   cli/
@@ -49,6 +50,7 @@ src/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
     auth.rs            [exists] create_user, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     pages.rs           [planned] create, update, move, restore, delete (soft)
+    spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (hidden space is NotFound, never Forbidden)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
@@ -87,11 +89,11 @@ The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). 
 
 The port is a few traits grouped by aggregate, not one repository per table. Methods are named for what the domain means, and return domain types. No SQL types, no rows, no `rusqlite::Error` cross it.
 
-Today `Tx` requires `PageStore + PeopleStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
+Today `Tx` requires `PageStore + PeopleStore + SpaceStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
 
 ```rust
 // src/store/mod.rs
-pub trait Tx: PageStore + PeopleStore {} // + TalkStore + FileStore [planned]
+pub trait Tx: PageStore + PeopleStore + SpaceStore {} // + TalkStore + FileStore [planned]
 
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;                          // [implemented]
@@ -109,6 +111,14 @@ pub trait PageStore {
     fn search(&mut self, q: &SearchQuery) -> Result<Vec<Hit>>;                     // [planned]
     fn recent(&mut self, spaces: &[SpaceId], limit: u32) -> Result<Vec<Change>>;   // [planned]
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>; // [planned]
+}
+
+pub trait SpaceStore {
+    fn space_key_taken(&mut self, key: &str) -> Result<bool>;                      // [implemented] includes deleted spaces
+    fn set_user_role(&mut self, space: SpaceId, user: UserId, role: Role) -> Result<()>; // [implemented] upsert of the direct role
+    /// Live spaces the user has a role in. Highest of direct and live-group roles, site admin is admin. Filtered in SQL.
+    fn spaces_for(&mut self, user: UserId, site_admin: bool) -> Result<Vec<SpaceView>>; // [implemented]
+    fn space_for(&mut self, user: UserId, site_admin: bool, key: &str) -> Result<Option<SpaceView>>; // [implemented]
 }
 
 pub trait PeopleStore {

@@ -17,10 +17,3 @@ export const login = {
   networkTitle: 'Not logged in.',
   network: "Couldn't reach the server. Check your connection, or check that the server is running, then try again.",
 }
-
-export const home = {
-  heading: 'Your spaces',
-  emptyAdmin: 'No spaces yet. Create the first space so your team has somewhere to write.',
-  emptyMember: "You don't have any spaces yet. Ask a site admin for access.",
-  logout: 'Log out',
-}
