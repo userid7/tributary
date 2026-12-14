@@ -107,6 +107,13 @@ impl Db {
         migrate::apply(&mut writer)
     }
 
+    /// Test seeding for tables that have no store methods yet (groups, ticket 16).
+    #[cfg(test)]
+    pub fn exec_raw(&self, sql: &str) {
+        let conn = self.0.writer.lock().expect("writer lock");
+        conn.execute_batch(sql).expect("raw test SQL");
+    }
+
     #[allow(dead_code)]
     pub async fn write<T, F>(&self, f: F) -> Result<T>
     where

@@ -1,0 +1,130 @@
+<script>
+  import Header from '../parts/Header.svelte'
+  import SpaceDetails from '../parts/SpaceDetails.svelte'
+  import EmptyState from '../ui/EmptyState.svelte'
+  import ErrorState from '../ui/ErrorState.svelte'
+  import Loading from '../ui/Loading.svelte'
+  import Tabs from '../ui/Tabs.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
+  import { api } from '../app/api.js'
+  import { go, route } from '../app/router.svelte.js'
+  import { session, logOut } from '../app/session.svelte.js'
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
+  import { space as sp } from '../app/strings/spaces.js'
+  import { settings as t, details as dt } from '../app/strings/settings.js'
+
+  let { params } = $props()
+
+  let status = $state('loading')
+  let space = $state(null)
+  let Members = $state(null)
+
+  const base = $derived(`/s/${encodeURIComponent(params.key)}/settings`)
+  let isAdmin = $derived(space?.role === 'admin')
+  let tab = $derived(isAdmin && route.path.endsWith('/members') ? 'members' : 'details')
+  let items = $derived([
+    { id: 'details', label: t.details, href: base },
+    ...(isAdmin ? [{ id: 'members', label: t.members, href: `${base}/members` }] : []),
+  ])
+
+  async function loadSpace(key) {
+    const res = await api.get(`/api/spaces/${encodeURIComponent(key)}`)
+    if (res.ok) {
+      space = res.data.space
+      status = 'ready'
+    } else {
+      status = res.status === 404 ? 'missing' : 'error'
+    }
+  }
+
+  $effect(() => {
+    status = 'loading'
+    loadSpace(params.key)
+  })
+
+  // The members tab (code and data) is only fetched for admins who open it.
+  $effect(() => {
+    if (tab === 'members' && !Members) import('../parts/SpaceMembersPanel.svelte').then((m) => (Members = m.default))
+  })
+
+  async function saveDetails(name, description) {
+    const res = await api.patch(`/api/spaces/${encodeURIComponent(params.key)}`, { name, description })
+    if (res.ok) {
+      space = res.data.space
+      pushToast({ message: dt.saved })
+    }
+    return res
+  }
+
+  // Called after every member change: you may just have lowered your own role.
+  async function spaceChanged() {
+    await loadSpace(params.key)
+    const stillAdmin = space?.role === 'admin'
+    if (!stillAdmin) go(base, { replace: true })
+    return stillAdmin
+  }
+</script>
+
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  logoutLabel={sp.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? t.theme.toLight : t.theme.toDark}
+/>
+<main class="main">
+  {#if status === 'loading'}
+    <Loading variant="rows" label={t.loading} />
+  {:else if status === 'missing'}
+    <a class="back" href="/">{sp.back}</a>
+    <EmptyState title={sp.notFoundTitle} cause={sp.notFound} action={{ label: sp.home, href: '/' }} />
+  {:else if status === 'error'}
+    <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => loadSpace(params.key) }} />
+  {:else}
+    <a class="back" href={`/s/${encodeURIComponent(space.key)}`}>{t.back(space.name)}</a>
+    <h1 class="title">{t.heading}</h1>
+    <Tabs {items} current={tab} label={t.tabsLabel} />
+    {#if tab === 'members'}
+      {#if Members}
+        <Members spaceKey={space.key} spaceName={space.name} onchanged={spaceChanged} />
+      {:else}
+        <Loading variant="rows" label={t.loading} />
+      {/if}
+    {:else}
+      {#key space.name + space.description}
+        <SpaceDetails {space} canEdit={isAdmin} onsave={saveDetails} />
+      {/key}
+    {/if}
+  {/if}
+</main>
+
+<style>
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    padding: var(--main-pad-top) var(--main-pad-x);
+  }
+
+  .back {
+    align-self: flex-start;
+    font-size: var(--t-ui);
+    color: var(--action);
+  }
+
+  .title {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 700;
+  }
+
+  @media (max-width: 639px) {
+    .main {
+      padding-left: var(--main-pad-x-mobile);
+      padding-right: var(--main-pad-x-mobile);
+    }
+  }
+</style>

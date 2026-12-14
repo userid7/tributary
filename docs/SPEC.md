@@ -377,7 +377,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - An agent has exactly the permissions of the token owner, read at request time. Revoking a role takes effect on the next request.
 - `@mention` of a user who cannot see the space creates no notification, and the editor warns the author.
 
-**Implementation:** one function, `fn role(user, space_id) -> Option<Role>`, plus one SQL view (or CTE) for "visible space ids". Every domain function starts with a role check. Tests cover the full table above (§14).
+**Status codes:** no role in the space is `404` (the same body as a space that does not exist). A role that is too low for the action is `403` with code `forbidden`, because the space is already visible to that user. A deactivated user's session stops working at once (`401`).
+
+**Implementation:** one function computes the effective role on every request (`domain::spaces::get_space`, and `require_role` for the minimum a caller needs); nothing caches it across requests. It reads the direct role, the live group roles, the site admin flag and the deactivated state from the store, with the visibility filter in SQL. Every space-scoped domain function starts with it. Tests cover the full table above (§14): `src/api/permissions_test.rs` is one table of actions by actors. Actions that do not exist yet are `pending` rows in that table, and the ticket that builds the action turns its row live.
 
 ## 9. History, diff and restore
 
@@ -622,6 +624,8 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - `GET /api/admin/users`: query params `q` (search by username or display name), `status` (`all`, `active`, `deactivated`), `cursor` (opaque cursor, ordered by `username`), `limit` (1 to 100, default 50). Returns `{users: [{id, username, display_name, email, is_site_admin, must_change_password, status, created_at, deactivated_at, last_login_at}], next_cursor}`. `last_login_at` comes from the latest `auth.login` audit event.
 - `POST /api/admin/users` (`{username, display_name, is_site_admin?}`): validates username length (2 to 32), username characters (lowercase letters, numbers, dashes), uniqueness, and display name (1 to 80 characters), with one message per rule (`422`). Generates a one-time temporary password, sets `must_change_password`, audits `user.created` without the password, and returns `201` with `{user, temporary_password}` once.
 - `GET /api/admin/users/{username}`: returns `{user, spaces: [{key, name, role}], groups: [{id, name}]}` or `404` when not found. Never includes `password_hash` or temporary passwords.
+
+**Space settings JSON (space admins; ticket 15):** `PATCH /api/spaces/{key}` (`{name, description}`; name rules as on create, description at most 500 characters; key never changes) answers the space, and writes `space.updated` with `before` and `after` of the fields that changed (nothing when nothing changed). `GET /api/spaces/{key}/members` lists active users with a direct or group role: `username`, `display_name`, effective `role`, `direct` role or null, and `groups` (`name`, `role`). `PUT /api/spaces/{key}/members/{username}` (`{role}`) gives the user a direct role or changes it (`space.role_granted` or `space.role_changed`, with `user`, `before`, `after`); an unknown or deactivated username is `422`. `DELETE` on the same path removes the direct role (`space.role_revoked`). Lowering or removing the last admin is `422` "This space needs at least one admin." and changes nothing. Audit events for these use `target_type` `space` and `target_id` the space id. Routes: `/s/{key}/settings` (Details) and `/s/{key}/settings/members`. Editors and viewers can open Details read-only; the Members tab and every edit control are not shown to them.
 
 ## 16. Open items
 

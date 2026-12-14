@@ -121,6 +121,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
 | `SpaceHome` | space home | §5.22 |
+| `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles) | §5.16, §5.18, §5.19 |
 | `AuthLayout` | login, choose a new password (the `<main>` landmark belongs to the screen) | §5.14 |
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
@@ -147,7 +148,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
 9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk. Add the prop you need (`id`, `name`, `autocomplete`) instead.
 10. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
-11. **JS budget: the first load of any screen (the entry chunk plus that screen's chunks) stays under 35 KB gzipped.** Screens, dialogs and ToastHost load with `import()`. The entry chunk is about 25 KB of it and is almost all the Svelte runtime, which every screen shares. Changed on 2026-12-15 from "main chunk under 25 KB": after tickets 10, 11 and 14 the runtime alone reached 25 KB, and a first load was already about 30 KB (entry 25.2, Login screen with its parts about 4.5).
+11. **JS budget: `npm run budget` must pass.** It measures each screen's first load (the entry chunk plus every chunk that screen imports, gzipped) and fails over the limit: 35 KB for everyday screens (Login, Home, Space, Profile, page screens), 40 KB for admin and settings screens, which a few people open rarely. Screens, dialogs and ToastHost load with `import()`. Most of the entry chunk is the Svelte runtime the screens share. History: the main chunk was capped at 25 KB until 2026-12-15; after tickets 10 to 15 the shared runtime alone reached that, so the cap moved to the per-screen first load, measured one way by this script.
 
 ## 7. Showcase
 
@@ -225,6 +226,16 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `app/strings/spaces.js` (Home, create dialog, space home). The Home strings moved out of `login.js`.
 - **Create the first page:** shown disabled with a visible "Coming soon" next to it for editors until ticket 18 builds pages. Viewers get a plain line.
 - **Showcase:** `dev/showcase/SpacesShowcase.svelte`.
+
+### Built (`web/`, ticket 15: space settings)
+
+- **Routes:** `/s/:key/settings` (Details) and `/s/:key/settings/members`, both the `SpaceSettings` screen; the tabs are links, so each has its own URL. A "Space settings" button on the space page is shown to space admins only.
+- **Parts:** `SpaceDetails` (admin: name, description, read-only key; everyone else: the same facts as plain text and one line saying only admins can change them; no disabled controls), `SpaceMembers` (data table with effective role, the grants line "editor through group Platform, viewer directly", a role select for the direct role, Remove with the inline confirm that says what they keep or lose, and the add-by-username form), `SpaceMembersPanel` (loads and changes the list, then asks the screen to re-read the space in case you lowered your own role).
+- **Loading:** the Members tab (`SpaceMembersPanel` and `SpaceMembers`) is a dynamic import, fetched only for an admin who opens it; `FormAlert` in `SpaceDetails` is imported when a save first fails. The first load of the Details tab is the entry chunk plus the screen's chunks: about 34.8 KB gzipped (gzip -9, entry 25.5). Margin is small, so the next addition to this screen must be lazy too.
+- **Strings:** `app/strings/settings.js` (screen and Details, the small set the first load needs) and `app/strings/members.js` (members table, loaded with the Members tab). The settings screen carries its own two theme-switch labels so it does not pull in `account.js`.
+- **404:** an unseen space shows the same "This page doesn't exist, or you don't have access to it." as the space page, with no mention of admins, permissions or the key.
+- **Select in the table:** it is driven by `value` and `onchange`, not `bind:value`, so a failed change can be reset by re-keying the rows.
+- **Showcase:** `dev/showcase/SpaceSettingsShowcase.svelte`.
 
 ### Forced password change and Profile (tickets 10, 11)
 

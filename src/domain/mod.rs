@@ -19,6 +19,9 @@ pub struct PageId(pub i64);
 pub enum Error {
     NotFound,
     Forbidden,
+    /// The caller has a role in the space but not a high enough one: 403. Only used once
+    /// the space is visible to them, so it never reveals a space they cannot see.
+    RoleTooLow,
     /// No valid session. The API answers 401 so the client shows Login.
     Unauthenticated,
     /// Logged in with a temporary password: only change-my-password and log-out work.
@@ -37,6 +40,7 @@ impl fmt::Display for Error {
         match self {
             Error::NotFound => write!(f, "not found"),
             Error::Forbidden => write!(f, "forbidden"),
+            Error::RoleTooLow => write!(f, "your role does not allow this"),
             Error::Unauthenticated => write!(f, "not logged in"),
             Error::PasswordChangeRequired => write!(f, "password change required"),
             Error::Conflict { current } => write!(f, "conflict: current version is {current}"),

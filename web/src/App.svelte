@@ -9,6 +9,8 @@
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     { path: '/admin/users', load: () => import('./screens/AdminUsers.svelte') },
     { path: '/admin/users/:username', load: () => import('./screens/AdminUserDetail.svelte') },
+    { path: '/s/:key/settings', load: () => import('./screens/SpaceSettings.svelte') },
+    { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
   ]
 
