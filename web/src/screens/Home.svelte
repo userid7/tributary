@@ -9,6 +9,8 @@
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { home as t } from '../app/strings/spaces.js'
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
+  import { bar } from '../app/strings/account.js'
 
   let status = $state('loading')
   let spaces = $state([])
@@ -42,7 +44,14 @@
   )
 </script>
 
-<Header name={session.user?.display_name} logoutLabel={t.logout} onlogout={logOut} />
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  logoutLabel={t.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
+/>
 <main class="main">
   <div class="top">
     <h1 class="heading">{t.heading}</h1>

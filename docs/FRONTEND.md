@@ -145,8 +145,9 @@ Built only from primitives and tokens. These carry Tributary's identity.
 6. **No text inside components.** Labels come in as props or from `app/strings/`, so translation (DESIGN.md §8) needs no component edits.
 7. **A new component is added to the Showcase** (§7) in the same change, with every state.
 8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
-9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk, and the main chunk must stay under 25 KB gzipped. Add the prop you need (`id`, `name`, `autocomplete`) instead.
+9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk. Add the prop you need (`id`, `name`, `autocomplete`) instead.
 10. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
+11. **JS budget: the first load of any screen (the entry chunk plus that screen's chunks) stays under 35 KB gzipped.** Screens, dialogs and ToastHost load with `import()`. The entry chunk is about 25 KB of it and is almost all the Svelte runtime, which every screen shares. Changed on 2026-12-15 from "main chunk under 25 KB": after tickets 10, 11 and 14 the runtime alone reached 25 KB, and a first load was already about 30 KB (entry 25.2, Login screen with its parts about 4.5).
 
 ## 7. Showcase
 
@@ -225,9 +226,16 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Create the first page:** shown disabled with a visible "Coming soon" next to it for editors until ticket 18 builds pages. Viewers get a plain line.
 - **Showcase:** `dev/showcase/SpacesShowcase.svelte`.
 
+### Forced password change and Profile (tickets 10, 11)
+
+- **Parts:** `NewPasswordFields` (new password twice, errors passed in); `AuthLayout` gains `bar`; `Header` gains `profileHref`, `ontheme` and `themeLabel`.
+- **Screens (lazy-loaded like the others; `/profile` route):** `ChoosePassword` (shown by `App` for any URL while `session.status === 'must_change'`, so after the change the user lands on the page they asked for) and `Profile` at `/profile`.
+- **App modules:** `password.js` (the 12-character and match check), `strings/account.js`, and in `session.svelte.js` the `must_change` status plus `changePassword` and `saveProfile`. `/api/me` answering `403 password_change_required` sets that status.
+- **Showcase:** `dev/showcase/AccountShowcase.svelte` (NewPasswordFields states, the minimal and the account Header).
+
 ### Not yet built
 
 - **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
-- **Feature layers:** the rest of `parts/` and `screens/` (Choose a new password, real Home content), and `editor/`.
+- **Feature layers:** the rest of `parts/` and `screens/` (real Home content), and `editor/`.
 

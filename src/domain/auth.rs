@@ -212,8 +212,19 @@ pub fn login(
     Ok(LoginOutcome::Success { user, token })
 }
 
-/// The user behind a cookie token, or `Unauthenticated`.
+/// The user behind a cookie token, or `Unauthenticated`. The one guard every
+/// handler goes through: a user who still holds a temporary password gets
+/// `PasswordChangeRequired` (SPEC section 13, Temporary passwords).
 pub fn authenticate(tx: &mut dyn Tx, token: &str, now: i64) -> Result<User> {
+    let user = authenticate_any(tx, token, now)?;
+    if user.must_change_password {
+        return Err(Error::PasswordChangeRequired);
+    }
+    Ok(user)
+}
+
+/// Like `authenticate` but lets a forced-change user through. Only change-my-password uses it.
+pub fn authenticate_any(tx: &mut dyn Tx, token: &str, now: i64) -> Result<User> {
     let session = tx
         .session(&token_hash(token))?
         .filter(|s| s.expires_at > now)
@@ -237,6 +248,122 @@ pub fn logout(tx: &mut dyn Tx, token: &str, client: &Client, now: i64) -> Result
         ))?;
     }
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasswordOutcome {
+    /// `ended` is how many other sessions were ended.
+    Changed {
+        ended: u64,
+    },
+    /// A wrong current password counts as a failed login and locks like one.
+    WrongCurrent,
+    Locked {
+        until: i64,
+    },
+}
+
+/// Change your own password. The current one is required, except while the
+/// forced change is pending (the user just logged in with the temporary one).
+/// Every other session of the user ends; the one behind `keep_token` stays.
+pub fn change_password(
+    tx: &mut dyn Tx,
+    user_id: UserId,
+    current: Option<&str>,
+    new: &str,
+    keep_token: &str,
+    client: &Client,
+    now: i64,
+) -> Result<PasswordOutcome> {
+    let user = tx.user(user_id)?.ok_or(Error::Unauthenticated)?;
+    let forced = user.must_change_password;
+    if !forced {
+        if let Some(until) = user.locked_until.filter(|&t| t > now) {
+            return Ok(PasswordOutcome::Locked { until });
+        }
+        if !current.is_some_and(|c| verify(c, &user.password_hash)) {
+            let failures = user.failed_logins + 1;
+            let detail = json!({ "username": user.username, "reason": "wrong_current_password" });
+            tx.audit(&event(
+                now,
+                client,
+                Some(user_id),
+                "auth.login_failed",
+                detail,
+            ))?;
+            if failures >= MAX_FAILURES {
+                let until = now + LOCK_SECS;
+                tx.set_login_state(user_id, 0, Some(until))?;
+                let detail = json!({ "username": user.username, "until": until });
+                tx.audit(&event(now, client, Some(user_id), "auth.locked", detail))?;
+                return Ok(PasswordOutcome::Locked { until });
+            }
+            tx.set_login_state(user_id, failures, None)?;
+            return Ok(PasswordOutcome::WrongCurrent);
+        }
+    }
+    tx.set_password(user_id, &hash_password(new)?, false)?;
+    tx.set_login_state(user_id, 0, None)?;
+    let ended = tx.delete_other_sessions(user_id, &token_hash(keep_token))?;
+    tx.audit(&event(
+        now,
+        client,
+        Some(user_id),
+        "auth.password_changed",
+        json!({ "forced": forced, "sessions_ended": ended }),
+    ))?;
+    Ok(PasswordOutcome::Changed { ended })
+}
+
+fn valid_email(e: &str) -> bool {
+    let Some((local, domain)) = e.split_once('@') else {
+        return false;
+    };
+    e.len() <= 254
+        && !e.contains(char::is_whitespace)
+        && !local.is_empty()
+        && domain.contains('.')
+        && !domain.contains('@')
+}
+
+/// Change your own display name and email. An empty email clears it.
+/// Writes `user.updated` naming the fields that changed, never their values.
+pub fn update_profile(
+    tx: &mut dyn Tx,
+    user_id: UserId,
+    display_name: &str,
+    email: &str,
+    client: &Client,
+    now: i64,
+) -> Result<User> {
+    let name = display_name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err(Error::Invalid("display name must be 1 to 80 characters"));
+    }
+    let email = Some(email.trim()).filter(|e| !e.is_empty());
+    if email.is_some_and(|e| !valid_email(e)) {
+        return Err(Error::Invalid("enter an email like you@company.com"));
+    }
+    let user = tx.user(user_id)?.ok_or(Error::Unauthenticated)?;
+    let mut fields = Vec::new();
+    if user.display_name != name {
+        fields.push("display_name");
+    }
+    if user.email.as_deref() != email {
+        fields.push("email");
+    }
+    if fields.is_empty() {
+        return Ok(user);
+    }
+    tx.set_profile(user_id, name, email)?;
+    tx.audit(&event(
+        now,
+        client,
+        Some(user_id),
+        "user.updated",
+        json!({ "fields": fields }),
+    ))?;
+    tx.user(user_id)?.ok_or(Error::Unauthenticated)
 }
 
 #[cfg(test)]
@@ -515,6 +642,194 @@ mod tests {
             }
             // Failed logins record the username that was tried.
             assert!(all[1].event.detail.contains("nobody"));
+        });
+    }
+
+    async fn token_for(db: &Db, now: i64) -> String {
+        match try_login(db, "alice", PW, now).await {
+            LoginOutcome::Success { token, .. } => token,
+            _ => panic!("login"),
+        }
+    }
+
+    async fn change(
+        db: &Db,
+        id: UserId,
+        current: Option<&str>,
+        new: &str,
+        keep: &str,
+    ) -> Result<PasswordOutcome> {
+        let (current, new, keep) = (current.map(String::from), new.to_string(), keep.to_string());
+        db.write(move |tx| change_password(tx, id, current.as_deref(), &new, &keep, &WEB(), 500))
+            .await
+    }
+
+    const NEW_PW: &str = "a brand new passphrase";
+
+    #[test]
+    fn change_password_needs_the_current_one_and_ends_other_sessions() {
+        block_on(async {
+            let (db, id) = db_with_alice().await;
+            let (mine, other) = (token_for(&db, 1).await, token_for(&db, 2).await);
+
+            let bad = change(&db, id, Some("not the password"), NEW_PW, &mine).await;
+            assert_eq!(bad.unwrap(), PasswordOutcome::WrongCurrent);
+            assert!(
+                change(&db, id, None, NEW_PW, &mine).await.unwrap()
+                    == PasswordOutcome::WrongCurrent
+            );
+            let short = change(&db, id, Some(PW), "too short", &mine).await;
+            assert!(matches!(short, Err(Error::Invalid("password too short"))));
+
+            let ok = change(&db, id, Some(PW), NEW_PW, &mine).await.unwrap();
+            assert_eq!(ok, PasswordOutcome::Changed { ended: 1 });
+
+            let (m, o) = (mine.clone(), other.clone());
+            assert!(db.read(move |tx| authenticate(tx, &m, 3)).await.is_ok());
+            assert!(matches!(
+                db.read(move |tx| authenticate(tx, &o, 3)).await,
+                Err(Error::Unauthenticated)
+            ));
+            assert!(matches!(
+                try_login(&db, "alice", PW, 4).await,
+                LoginOutcome::BadCredentials
+            ));
+            assert!(matches!(
+                try_login(&db, "alice", NEW_PW, 5).await,
+                LoginOutcome::Success { .. }
+            ));
+
+            let all = events(&db).await;
+            let changed: Vec<_> = all
+                .iter()
+                .filter(|e| e.event.action == "auth.password_changed")
+                .collect();
+            assert_eq!(changed.len(), 1);
+            assert!(changed[0].event.detail.contains("\"sessions_ended\":1"));
+            for e in &all {
+                assert!(!e.event.detail.contains(PW) && !e.event.detail.contains(NEW_PW));
+            }
+        });
+    }
+
+    #[test]
+    fn wrong_current_password_counts_toward_the_login_lockout() {
+        block_on(async {
+            let (db, id) = db_with_alice().await;
+            let token = token_for(&db, 1).await;
+            for _ in 0..9 {
+                let r = change(&db, id, Some("nope nope nope"), NEW_PW, &token)
+                    .await
+                    .unwrap();
+                assert_eq!(r, PasswordOutcome::WrongCurrent);
+            }
+            let r = change(&db, id, Some("nope nope nope"), NEW_PW, &token)
+                .await
+                .unwrap();
+            assert!(matches!(r, PasswordOutcome::Locked { .. }));
+            // Even the right password is refused while locked.
+            let r = change(&db, id, Some(PW), NEW_PW, &token).await.unwrap();
+            assert!(matches!(r, PasswordOutcome::Locked { .. }));
+            let all = events(&db).await;
+            assert!(all.iter().any(|e| e.event.action == "auth.locked"));
+            assert_eq!(
+                all.iter()
+                    .filter(|e| e.event.action == "auth.login_failed")
+                    .count(),
+                10
+            );
+        });
+    }
+
+    #[test]
+    fn forced_change_skips_the_current_password_and_clears_the_flag() {
+        block_on(async {
+            let (db, id) = db_with_alice().await;
+            let token = token_for(&db, 1).await;
+            db.write(move |tx| tx.set_password(id, &hash_password(PW)?, true))
+                .await
+                .unwrap();
+
+            // The guard blocks everything else, but the change itself is reachable.
+            let t = token.clone();
+            assert!(matches!(
+                db.read(move |tx| authenticate(tx, &t, 2)).await,
+                Err(Error::PasswordChangeRequired)
+            ));
+            let t = token.clone();
+            assert_eq!(
+                db.read(move |tx| authenticate_any(tx, &t, 2))
+                    .await
+                    .unwrap()
+                    .id,
+                id
+            );
+
+            let out = change(&db, id, None, NEW_PW, &token).await.unwrap();
+            assert_eq!(out, PasswordOutcome::Changed { ended: 0 });
+            let t = token.clone();
+            assert!(db.read(move |tx| authenticate(tx, &t, 3)).await.is_ok());
+            assert!(matches!(
+                try_login(&db, "alice", PW, 4).await,
+                LoginOutcome::BadCredentials
+            ));
+            assert!(matches!(
+                try_login(&db, "alice", NEW_PW, 5).await,
+                LoginOutcome::Success { .. }
+            ));
+            let e = events(&db)
+                .await
+                .into_iter()
+                .find(|e| e.event.action == "auth.password_changed")
+                .unwrap();
+            assert!(e.event.detail.contains("\"forced\":true"));
+        });
+    }
+
+    #[test]
+    fn update_profile_validates_audits_changed_fields_and_skips_no_ops() {
+        block_on(async {
+            let (db, id) = db_with_alice().await;
+            let upd = |name: &'static str, email: &'static str| {
+                let db = db.clone();
+                async move {
+                    db.write(move |tx| update_profile(tx, id, name, email, &WEB(), 9))
+                        .await
+                }
+            };
+            assert!(matches!(upd("  ", "").await, Err(Error::Invalid(_))));
+            assert!(matches!(
+                upd("Alice", "not-an-email").await,
+                Err(Error::Invalid(_))
+            ));
+            assert!(matches!(
+                upd("Alice", "a b@c.com").await,
+                Err(Error::Invalid(_))
+            ));
+
+            let u = upd(" Alice B ", " alice@example.com ").await.unwrap();
+            assert_eq!(
+                (u.display_name.as_str(), u.email.as_deref()),
+                ("Alice B", Some("alice@example.com"))
+            );
+            // Same values again: no second event.
+            upd("Alice B", "alice@example.com").await.unwrap();
+            let u = upd("Alice B", "").await.unwrap();
+            assert_eq!(u.email, None);
+
+            let all = events(&db).await;
+            let updated: Vec<_> = all
+                .iter()
+                .filter(|e| e.event.action == "user.updated")
+                .map(|e| e.event.detail.as_str())
+                .collect();
+            assert_eq!(
+                updated,
+                [
+                    r#"{"fields":["email"]}"#,
+                    r#"{"fields":["display_name","email"]}"#
+                ]
+            );
         });
     }
 }

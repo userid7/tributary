@@ -27,9 +27,18 @@
   $effect(() => {
     load(params.key)
   })
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
+  import { bar } from '../app/strings/account.js'
 </script>
 
-<Header name={session.user?.display_name} logoutLabel={t.logout} onlogout={logOut} />
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  logoutLabel={t.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
+/>
 <main class="main">
   <a class="back" href="/">{t.back}</a>
   {#if status === 'loading'}

@@ -12,6 +12,7 @@
   import FormsShowcase from './showcase/FormsShowcase.svelte'
   import ContentShowcase from './showcase/ContentShowcase.svelte'
   import SpacesShowcase from './showcase/SpacesShowcase.svelte'
+  import AccountShowcase from './showcase/AccountShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -177,6 +178,7 @@
   <FormsShowcase />
   <ContentShowcase />
   <SpacesShowcase />
+  <AccountShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

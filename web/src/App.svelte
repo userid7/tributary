@@ -4,6 +4,7 @@
 
   const routes = [
     { path: '/', load: () => import('./screens/Home.svelte') },
+    { path: '/profile', load: () => import('./screens/Profile.svelte') },
     { path: '/login', load: () => import('./screens/Login.svelte') },
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
@@ -28,6 +29,13 @@
   let ToastHost = $state(null)
   import('./ui/ToastHost.svelte').then((m) => (ToastHost = m.default))
 
+  // Temporary password: only Choose a new password (and Log out) until it is changed.
+  let ChoosePassword = $state(null)
+  $effect(() => {
+    if (session.status === 'must_change' && !ChoosePassword)
+      import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default))
+  })
+
   loadSession()
 
   // Not logged in: send to Login and remember the page that was asked for.
@@ -39,7 +47,9 @@
   })
 </script>
 
-{#if open(route.path) || session.status === 'in'}
+{#if session.status === 'must_change'}
+  {#if ChoosePassword}<ChoosePassword />{/if}
+{:else if open(route.path) || session.status === 'in'}
   {#if match && lazy.path === route.path}
     {@const Component = lazy.component}
     <Component params={match.params} />

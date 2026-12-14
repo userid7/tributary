@@ -76,6 +76,37 @@ impl PeopleStore for SqliteTx<'_> {
         Ok(())
     }
 
+    fn set_profile(&mut self, id: UserId, display_name: &str, email: Option<&str>) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE users SET display_name = ?2, email = ?3 WHERE id = ?1",
+                params![id.0, display_name, email],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn set_password(&mut self, id: UserId, password_hash: &str, must_change: bool) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE users SET password_hash = ?2, must_change_password = ?3 WHERE id = ?1",
+                params![id.0, password_hash, must_change as i64],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn delete_other_sessions(&mut self, user: UserId, keep: &[u8; 32]) -> Result<u64> {
+        let n = self
+            .conn
+            .execute(
+                "DELETE FROM sessions WHERE user_id = ?1 AND id_hash != ?2",
+                params![user.0, &keep[..]],
+            )
+            .map_err(storage_err)?;
+        Ok(n as u64)
+    }
+
     fn create_session(&mut self, s: &Session) -> Result<()> {
         self.conn
             .execute(
@@ -161,7 +192,7 @@ impl PeopleStore for SqliteTx<'_> {
     }
 }
 
-const USER_SELECT: &str = "SELECT id, username, display_name, password_hash, is_site_admin,
+const USER_SELECT: &str = "SELECT id, username, display_name, email, password_hash, is_site_admin,
     failed_logins, locked_until, must_change_password, deactivated_at FROM users";
 
 fn read_user(r: &Row<'_>) -> rusqlite::Result<User> {
@@ -169,12 +200,13 @@ fn read_user(r: &Row<'_>) -> rusqlite::Result<User> {
         id: UserId(r.get(0)?),
         username: r.get(1)?,
         display_name: r.get(2)?,
-        password_hash: r.get(3)?,
-        is_site_admin: r.get::<_, i64>(4)? != 0,
-        failed_logins: r.get(5)?,
-        locked_until: r.get(6)?,
-        must_change_password: r.get::<_, i64>(7)? != 0,
-        deactivated_at: r.get(8)?,
+        email: r.get(3)?,
+        password_hash: r.get(4)?,
+        is_site_admin: r.get::<_, i64>(5)? != 0,
+        failed_logins: r.get(6)?,
+        locked_until: r.get(7)?,
+        must_change_password: r.get::<_, i64>(8)? != 0,
+        deactivated_at: r.get(9)?,
     })
 }
 
