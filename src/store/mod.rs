@@ -12,10 +12,11 @@ pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
         .block_on(f)
 }
 
+use crate::domain::spaces::Role;
 use crate::domain::{PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
-pub trait Tx: PageStore + PeopleStore {}
+pub trait Tx: PageStore + PeopleStore + SpaceStore {}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,4 +159,34 @@ pub trait PeopleStore {
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.
     fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Space {
+    pub id: SpaceId,
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub created_at: i64,
+}
+
+/// A space and the caller's effective role in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceView {
+    pub space: Space,
+    pub role: Role,
+}
+
+pub trait SpaceStore {
+    /// Includes deleted spaces: the key stays taken until it is purged.
+    fn space_key_taken(&mut self, key: &str) -> Result<bool>;
+    /// Sets or replaces the user's direct role.
+    fn set_user_role(&mut self, space: SpaceId, user: UserId, role: Role) -> Result<()>;
+    /// Live spaces the user has a role in, by name. The effective role is the highest of the
+    /// direct role and the roles of the user's live groups; a site admin is admin everywhere.
+    /// Filtering happens in SQL so a hidden space is never read.
+    fn spaces_for(&mut self, user: UserId, site_admin: bool) -> Result<Vec<SpaceView>>;
+    /// None when the space does not exist or the user has no role in it.
+    fn space_for(&mut self, user: UserId, site_admin: bool, key: &str)
+    -> Result<Option<SpaceView>>;
 }

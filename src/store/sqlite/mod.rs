@@ -1,6 +1,7 @@
 pub mod migrate;
 mod pages;
 mod people;
+mod spaces;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

@@ -17,6 +17,7 @@ pub fn run(open: impl Fn() -> Db) {
         set_deleted_hides_page_from_page_and_tree(&open).await;
         users_login_state_and_sessions(&open).await;
         audit_is_append_only_and_newest_first(&open).await;
+        spaces_roles_and_visibility(&open).await;
     });
 }
 
@@ -336,4 +337,86 @@ async fn audit_is_append_only_and_newest_first(open: &impl Fn() -> Db) {
         vec![b, a]
     );
     assert_eq!(db.read(|tx| tx.audit_events(1)).await.unwrap().len(), 1);
+}
+
+// ---- spaces: roles and visibility ----
+
+pub async fn spaces_roles_and_visibility(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let bob = db
+        .write(|tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                created_at: 100,
+            })?;
+            tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "operations".into(),
+                created_at: 100,
+            })?;
+            Ok(bob)
+        })
+        .await
+        .unwrap();
+
+    assert!(db.read(|tx| tx.space_key_taken("eng")).await.unwrap());
+    assert!(!db.read(|tx| tx.space_key_taken("nope")).await.unwrap());
+    let dup = db
+        .write(|tx| {
+            tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Again".into(),
+                created_at: 1,
+            })
+        })
+        .await;
+    assert!(matches!(dup, Err(Error::Invalid(_))), "key is unique");
+
+    // No roles yet: bob sees nothing, a site admin sees everything, ordered by name ignoring case.
+    assert!(
+        db.read(move |tx| tx.spaces_for(bob, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let all = db.read(move |tx| tx.spaces_for(alice, true)).await.unwrap();
+    let keys: Vec<_> = all.iter().map(|v| v.space.key.as_str()).collect();
+    assert_eq!(keys, ["eng", "ops"]);
+    assert!(all.iter().all(|v| v.role == Role::Admin));
+
+    // A direct role is replaced, not duplicated.
+    db.write(move |tx| {
+        tx.set_user_role(eng, bob, Role::Viewer)?;
+        tx.set_user_role(eng, bob, Role::Editor)
+    })
+    .await
+    .unwrap();
+    let mine = db.read(move |tx| tx.spaces_for(bob, false)).await.unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!((mine[0].space.id, mine[0].role), (eng, Role::Editor));
+
+    // space_for: role, hidden space and empty key.
+    let v = db
+        .read(move |tx| tx.space_for(bob, false, "eng"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(v.role, Role::Editor);
+    assert!(
+        db.read(move |tx| tx.space_for(bob, false, "ops"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db.read(move |tx| tx.space_for(bob, false, ""))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
