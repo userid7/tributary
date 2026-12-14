@@ -1,0 +1,401 @@
+use super::*;
+
+const OBSIDIAN: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/obsidian.md"
+));
+
+fn none(_: Option<&str>, _: &str) -> Option<String> {
+    None
+}
+
+fn pages(space: Option<&str>, title: &str) -> Option<String> {
+    match space {
+        None => Some(format!("/p/{}", title.replace(' ', "-"))),
+        Some("ops") => Some(format!("/ops/{}", title.replace(' ', "-"))),
+        Some(_) => None, // hidden space: indistinguishable from a missing page
+    }
+}
+
+fn link(title: &str) -> WikiLink {
+    WikiLink {
+        space_key: None,
+        title: title.into(),
+        heading: None,
+        block: None,
+        label: None,
+    }
+}
+
+// normalise
+
+#[test]
+fn normalise_undoes_escaped_callouts_and_links() {
+    assert_eq!(normalise("> \\[!NOTE]\n> hi\n"), "> [!NOTE]\n> hi\n");
+    assert_eq!(normalise("> \\[!NOTE\\]\n> hi\n"), "> [!NOTE]\n> hi\n");
+    assert_eq!(
+        normalise("> \\[!warning\\]- T\n> hi\n"),
+        "> [!warning]- T\n> hi\n"
+    );
+    assert_eq!(
+        normalise("see \\[\\[Other page\\]\\] now\n"),
+        "see [[Other page]] now\n"
+    );
+    assert_eq!(
+        normalise("see \\[\\[Other page]] now\n"),
+        "see [[Other page]] now\n"
+    );
+}
+
+#[test]
+fn normalise_undoes_escaped_kept_syntax() {
+    assert_eq!(
+        normalise("\\=\\=hi\\=\\= \\%\\%c\\%\\%\n"),
+        "==hi== %%c%%\n"
+    );
+    assert_eq!(normalise("\\$x\\$ and \\$\\$y\\$\\$\n"), "$x$ and $$y$$\n");
+    assert_eq!(normalise("text \\^blk-1\n"), "text ^blk-1\n");
+    assert_eq!(normalise("a \\^\\[note\\] b\n"), "a ^[note] b\n");
+    // a lone escaped dollar is a price, not math
+    assert_eq!(normalise("costs \\$5\n"), "costs \\$5\n");
+}
+
+#[test]
+fn normalise_collapses_blank_runs_outside_code_only() {
+    assert_eq!(
+        normalise("a\n\n\n\n| t |\n\n\nb\n\n\n"),
+        "a\n\n| t |\n\nb\n"
+    );
+    let code = "```\na\n\n\nb\n```\n";
+    assert_eq!(normalise(code), code);
+}
+
+#[test]
+fn normalise_leaves_code_and_front_matter_alone() {
+    let code = "```\n> \\[!NOTE]\n\\[\\[x]]\n```\n";
+    assert_eq!(normalise(code), code);
+    assert_eq!(
+        normalise("a `\\[\\[x]]` b \\[\\[y]]\n"),
+        "a `\\[\\[x]]` b [[y]]\n"
+    );
+    let fm = "---\nk: \\[\\[v]]\n\n\nz: 1\n---\n\nbody\n";
+    assert_eq!(normalise(fm), fm);
+}
+
+#[test]
+fn normalise_is_idempotent() {
+    for s in [
+        "> \\[!NOTE\\]\n\n\n\\[\\[a\\]\\] \\=\\=b\\=\\= \\^id\n",
+        "",
+        "\n\n",
+        "x",
+        "\\\\[\\[a]]\n",
+    ] {
+        let once = normalise(s);
+        assert_eq!(normalise(&once), once, "input {s:?}");
+    }
+}
+
+// wiki_links
+
+#[test]
+fn wiki_links_cover_every_form() {
+    let got = wiki_links("[[A]] [[A#H]] [[A#^b1]] [[A|lbl]] [[ops:A]] [[ops:A#H|lbl]] [[Re: x]]");
+    let expect = vec![
+        link("A"),
+        WikiLink {
+            heading: Some("H".into()),
+            ..link("A")
+        },
+        WikiLink {
+            block: Some("b1".into()),
+            ..link("A")
+        },
+        WikiLink {
+            label: Some("lbl".into()),
+            ..link("A")
+        },
+        WikiLink {
+            space_key: Some("ops".into()),
+            ..link("A")
+        },
+        WikiLink {
+            space_key: Some("ops".into()),
+            heading: Some("H".into()),
+            label: Some("lbl".into()),
+            ..link("A")
+        },
+        link("Re: x"),
+    ];
+    assert_eq!(got, expect);
+}
+
+#[test]
+fn wiki_links_skip_code_and_comments() {
+    let md = "`[[span]]`\n\n```\n[[fenced]]\n```\n\n~~~\n[[tilde]]\n~~~\n\n%% [[hidden]] %%\n\n[[real]]\n";
+    assert_eq!(wiki_links(md), vec![link("real")]);
+}
+
+// headings
+
+#[test]
+fn headings_have_levels_text_and_unique_anchors() {
+    let h =
+        headings("# Title ^t\n\n## Rollback plan\n\n### `code` and **bold**\n\n## Rollback plan\n");
+    let got: Vec<_> = h
+        .iter()
+        .map(|h| (h.level, h.text.as_str(), h.anchor.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (1, "Title", "title"),
+            (2, "Rollback plan", "rollback-plan"),
+            (3, "code and bold", "code-and-bold"),
+            (2, "Rollback plan", "rollback-plan-1"),
+        ]
+    );
+}
+
+#[test]
+fn heading_anchors_match_rendered_ids() {
+    let md = "# One\n\n## Two\n\n## Two\n\n> [!note]\n> ## In callout\n";
+    let html = render(md, &none);
+    for h in headings(md) {
+        assert!(
+            html.contains(&format!("id=\"{}\"", h.anchor)),
+            "{} in {html}",
+            h.anchor
+        );
+    }
+}
+
+// render
+
+#[test]
+fn render_drops_raw_html_and_front_matter() {
+    let html = render(
+        "---\nsecret: yes\n---\n\n<script>alert(1)</script>\n\nhi\n",
+        &none,
+    );
+    assert!(!html.contains("<script"), "{html}");
+    assert!(!html.contains("secret"), "{html}");
+    assert!(html.contains("hi"));
+}
+
+#[test]
+fn render_gfm_and_mermaid() {
+    let html = render(
+        "| a |\n|---|\n| 1 |\n\n- [x] done\n\n~~gone~~\n\n```mermaid\nA-->B\n```\n",
+        &none,
+    );
+    assert!(
+        html.contains("<table>") && html.contains("<del>") && html.contains("checkbox"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<pre><code class=\"language-mermaid\">"),
+        "{html}"
+    );
+}
+
+#[test]
+fn render_highlight_comment_block_id_and_math() {
+    let html = render(
+        "a ==hi== %%gone%% b ^blk\n\n$x$ and ^[inline note]\n",
+        &none,
+    );
+    assert!(html.contains("<mark>hi</mark>"), "{html}");
+    assert!(!html.contains("gone"), "{html}");
+    assert!(html.contains("id=\"^blk\""), "{html}");
+    assert!(
+        html.contains("$x$") || html.contains("data-math-style"),
+        "{html}"
+    );
+    assert!(html.contains("inline note"), "{html}");
+}
+
+#[test]
+fn render_heading_block_id_keeps_both_anchors() {
+    let html = render("## Steps ^s1\n", &none);
+    assert!(
+        html.contains("<h2 id=\"steps\"><a id=\"^s1\"></a>"),
+        "{html}"
+    );
+}
+
+#[test]
+fn render_callout_fold_states() {
+    let plain = render("> [!warning]\n> body\n", &none);
+    assert!(
+        plain.contains("<div class=\"callout callout-warning\" data-callout=\"warning\">"),
+        "{plain}"
+    );
+    assert!(
+        plain.contains(">Warning</div>") && !plain.contains("<details"),
+        "{plain}"
+    );
+
+    let closed = render("> [!warning]- Before you deploy\n> body\n", &none);
+    assert!(
+        closed.contains("<details class=\"callout callout-warning\" data-callout=\"warning\">"),
+        "{closed}"
+    );
+    assert!(
+        closed.contains("<summary class=\"callout-title\">Before you deploy</summary>"),
+        "{closed}"
+    );
+    assert!(!closed.contains(" open"), "{closed}");
+    assert!(closed.trim_end().ends_with("</details>"), "{closed}");
+
+    let open = render("> [!tip]+ Open one\n> body\n", &none);
+    assert!(
+        open.contains("<details class=\"callout callout-tip\" data-callout=\"tip\" open>"),
+        "{open}"
+    );
+
+    let folded_no_title = render("> [!note]-\n> body\n", &none);
+    assert!(
+        folded_no_title.contains("<summary class=\"callout-title\">Note</summary>"),
+        "{folded_no_title}"
+    );
+}
+
+#[test]
+fn render_callout_types_map_to_five_looks() {
+    for (t, look) in [
+        ("note", "note"),
+        ("info", "note"),
+        ("todo", "note"),
+        ("abstract", "note"),
+        ("quote", "note"),
+        ("tip", "tip"),
+        ("success", "tip"),
+        ("example", "tip"),
+        ("question", "important"),
+        ("important", "important"),
+        ("warning", "warning"),
+        ("danger", "caution"),
+        ("failure", "caution"),
+        ("bug", "caution"),
+        ("caution", "caution"),
+    ] {
+        let html = render(&format!("> [!{t}]\n> x\n"), &none);
+        assert!(
+            html.contains(&format!("callout callout-{look}\"")),
+            "{t}: {html}"
+        );
+    }
+}
+
+#[test]
+fn render_unknown_callout_is_a_note() {
+    let html = render("> [!whatever]\n> x\n", &none);
+    assert!(
+        html.contains("callout callout-note\" data-callout=\"note\""),
+        "{html}"
+    );
+    assert!(html.contains(">Note</div>"), "{html}");
+}
+
+#[test]
+fn render_wiki_links_resolve_with_anchors_and_labels() {
+    let html = render(
+        "[[Deploy guide]] [[Deploy guide#Rollback plan|go back]] [[Deploy guide#^b1]] [[ops:Rota]]",
+        &pages,
+    );
+    assert!(
+        html.contains("<a class=\"wikilink\" href=\"/p/Deploy-guide\">Deploy guide</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("href=\"/p/Deploy-guide#rollback-plan\">go back</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("href=\"/p/Deploy-guide#%5Eb1\">Deploy guide</a>"),
+        "{html}"
+    );
+    assert!(html.contains("href=\"/ops/Rota\">Rota</a>"), "{html}");
+}
+
+#[test]
+fn render_missing_link_is_a_span_not_an_error() {
+    let html = render("[[Nope]] and [[Deploy guide#Intro]]", &none);
+    assert!(
+        html.contains("<span class=\"wikilink wikilink-missing\" data-title=\"Nope\">Nope</span>"),
+        "{html}"
+    );
+    assert!(html.contains(">Deploy guide &gt; Intro</span>"), "{html}");
+}
+
+#[test]
+fn render_hidden_space_link_equals_missing_link() {
+    // "secret" exists for the resolver but is hidden: same output as a space that does not exist.
+    let hidden = render("[[secret:Plan]]", &pages);
+    let missing = render("[[nosuch:Plan]]", &pages);
+    assert_eq!(
+        hidden.replace("secret", "X"),
+        missing.replace("nosuch", "X")
+    );
+    assert!(
+        hidden.contains("wikilink-missing") && !hidden.contains("href"),
+        "{hidden}"
+    );
+}
+
+#[test]
+fn render_escapes_link_text() {
+    let html = render("[[A<b>|x<i>]]", &none);
+    assert!(!html.contains("<i>") && !html.contains("<b>"), "{html}");
+}
+
+// fixture round trip
+
+#[test]
+fn obsidian_fixture_survives_normalise_byte_for_byte() {
+    assert_eq!(normalise(OBSIDIAN), OBSIDIAN);
+    for kept in [
+        "---\ntitle: Release checklist",
+        "[[Deploy guide#^step-3]]",
+        "[[ops:On-call rota]]",
+        "> [!warning]- Before you deploy",
+        "==highlighted==",
+        "%% a hidden comment %%",
+        "$E = mc^2$",
+        "$$\n\\int_0^1",
+        "^para-1",
+        "^[kept as written]",
+        "> \\[!NOTE] and \\[\\[not a link]] stay inside code ==as is== ^x",
+    ] {
+        assert!(normalise(OBSIDIAN).contains(kept), "lost {kept:?}");
+    }
+}
+
+#[test]
+fn escaped_editor_output_normalises_to_the_fixture() {
+    let escaped = OBSIDIAN
+        .replace("[[", "\\[\\[")
+        .replace("]]", "\\]\\]")
+        .replace("> [!NOTE]\n> Run", "> \\[!NOTE\\]\n> Run")
+        .replace("==highlighted==", "\\=\\=highlighted\\=\\=")
+        .replace("%% a hidden comment %%", "\\%\\% a hidden comment \\%\\%")
+        .replace("block id. ^para-1", "block id. \\^para-1")
+        // the editor also pads blank lines around lists
+        .replace("## Steps\n", "## Steps\n\n\n")
+        // but code stays exactly as written
+        .replace("not a link\\]\\]", "not a link]]");
+    assert_eq!(normalise(&escaped), OBSIDIAN);
+    assert_eq!(normalise(&normalise(&escaped)), normalise(&escaped));
+}
+
+#[test]
+fn obsidian_fixture_renders_and_lists_its_links() {
+    let html = render(OBSIDIAN, &pages);
+    assert!(
+        !html.contains("hidden comment") && !html.contains("aliases"),
+        "{html}"
+    );
+    assert_eq!(wiki_links(OBSIDIAN).len(), 5);
+    assert_eq!(headings(OBSIDIAN).len(), 2);
+}

@@ -8,6 +8,7 @@ name = "trib"
 path = "src/main.rs"
 
 [dependencies]
+comrak = { version = "1.4", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rust-embed = { version = "8", features = ["mime-guess"] }

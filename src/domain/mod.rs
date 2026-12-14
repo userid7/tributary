@@ -1,3 +1,4 @@
+pub mod markdown;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
