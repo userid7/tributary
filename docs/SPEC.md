@@ -109,7 +109,7 @@ Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it
 | Layer | Choice |
 |---|---|
 | HTTP | axum 0.8.9 (minimal features), tokio 1.54 `current_thread`, `max_blocking_threads(8)` |
-| Middleware | tower-http 0.7.1 `fs` + `csrf` |
+| Middleware | tower-http 0.7.1 `fs` + `csrf` + `set-header` |
 | Frontend | Svelte 5 + Vite, no SvelteKit. Single-page app with a small History API router of our own (`web/src/router.ts`). Tiptap and Mermaid load with `import()` only on pages that need them. The built `web/dist/` is committed and embedded with rust-embed, so `cargo build` needs no Node. Node (or Bun) is needed only to change the frontend; CI rebuilds and fails if `web/dist/` differs. axum serves `index.html` for any path outside `/api`, `/mcp`, `/files`, `/assets`. |
 | API | JSON under `/api/*`. Handlers parse input, call the same domain functions as MCP, and serialise the result. Page bodies come back as Markdown plus comrak-rendered HTML (safe mode), which the client inserts with `{@html}`. |
 | Database | rusqlite 0.44 `bundled`, hand-rolled pool, `PRAGMA user_version` migrations |
@@ -533,10 +533,10 @@ An append-only record of security and administration events, separate from page 
 
 ### Security headers
 
-Every response has:
-- a CSP that allows only `'self'` scripts and styles (no inline scripts, so the Mermaid loader is a file, not inline)
+Every response (API JSON, embedded assets, the SPA fallback, errors) has:
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (no inline scripts or inline style attributes, so the Mermaid loader is a file, not inline)
 - `Referrer-Policy: same-origin`
-- `frame-ancestors 'none'`
+- `X-Content-Type-Options: nosniff`
 
 ### First user
 

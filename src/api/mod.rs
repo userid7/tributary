@@ -4,13 +4,14 @@ pub use auth::now;
 
 use std::sync::Arc;
 
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tower_http::csrf::{ConfigError, CsrfLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::assets;
 use crate::domain::Error;
@@ -79,6 +80,15 @@ async fn api_not_found() -> Response {
     error_response(Error::NotFound)
 }
 
+const SECURITY_HEADERS: [(header::HeaderName, &str); 3] = [
+    (
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    ),
+    (header::REFERRER_POLICY, "same-origin"),
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+];
+
 pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
     let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
     let state = AppState {
@@ -95,7 +105,13 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .layer(csrf)
         .with_state(state);
 
-    Ok(Router::new().nest("/api", api).fallback(assets::serve))
+    let app = Router::new().nest("/api", api).fallback(assets::serve);
+    Ok(SECURITY_HEADERS.into_iter().fold(app, |r, (name, value)| {
+        r.layer(SetResponseHeaderLayer::overriding(
+            name,
+            HeaderValue::from_static(value),
+        ))
+    }))
 }
 
 #[cfg(test)]
@@ -169,6 +185,108 @@ mod tests {
             let body = res.into_body().collect().await.unwrap().to_bytes();
             assert_eq!(std::str::from_utf8(&body).unwrap(), expected);
         }
+    }
+
+    fn assert_security_headers(res: &Response, label: &str) {
+        let headers = res.headers();
+        assert_eq!(
+            headers
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+            "CSP mismatch on {label}"
+        );
+        assert_eq!(
+            headers
+                .get(header::REFERRER_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some("same-origin"),
+            "Referrer-Policy mismatch on {label}"
+        );
+        assert_eq!(
+            headers
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff"),
+            "X-Content-Type-Options mismatch on {label}"
+        );
+    }
+
+    fn embedded_script_asset_path() -> String {
+        let html = include_str!("../../web/dist/index.html");
+        let marker = "src=\"/assets/";
+        let start = html.find(marker).expect("script asset in index.html") + "src=\"".len();
+        let rest = &html[start..];
+        let end = rest.find('"').expect("closing quote on asset src");
+        rest[..end].to_string()
+    }
+
+    #[tokio::test]
+    async fn every_response_carries_security_headers() {
+        let db = Db::open_in_memory().unwrap();
+        let app = router(db, ApiConfig::default()).unwrap();
+        let asset_path = embedded_script_asset_path();
+
+        let health_res = app
+            .clone()
+            .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(health_res.status(), StatusCode::OK);
+        assert_security_headers(&health_res, "GET /api/health");
+
+        let not_found_res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(not_found_res.status(), StatusCode::NOT_FOUND);
+        assert_security_headers(&not_found_res, "GET /api/does-not-exist");
+
+        let csrf_res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/login")
+                    .header(header::HOST, "127.0.0.1:8080")
+                    .header(header::ORIGIN, "https://evil.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(csrf_res.status(), StatusCode::FORBIDDEN);
+        assert_security_headers(&csrf_res, "POST /api/login csrf 403");
+
+        let spa_res = app
+            .clone()
+            .oneshot(Request::get("/login").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(spa_res.status(), StatusCode::OK);
+        assert_security_headers(&spa_res, "GET /login");
+
+        let asset_res = app
+            .clone()
+            .oneshot(Request::get(&asset_path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(asset_res.status(), StatusCode::OK);
+        let asset_ct = asset_res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            !asset_ct.starts_with("text/html"),
+            "expected static asset, got {asset_ct}"
+        );
+        assert_security_headers(&asset_res, &format!("GET {asset_path}"));
     }
 
     #[tokio::test]

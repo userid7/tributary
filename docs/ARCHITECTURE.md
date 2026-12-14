@@ -39,7 +39,7 @@ migrations/
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
-    mod.rs             [exists] axum router, CSRF layer, error_response(), /api/health, 404 fallback
+    mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
