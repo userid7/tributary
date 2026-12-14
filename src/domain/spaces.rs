@@ -94,6 +94,7 @@ pub fn create_space(
         action: "space.created".into(),
         target_type: Some("space".into()),
         target_id: Some(id.0),
+        space_id: Some(id),
         detail: json!({ "key": key, "name": name }).to_string(),
         ip: client.ip.clone(),
     })?;
@@ -145,6 +146,7 @@ fn audit_space(
         action: action.into(),
         target_type: Some("space".into()),
         target_id: Some(space.0),
+        space_id: Some(space),
         detail: detail.to_string(),
         ip: client.ip.clone(),
     })
@@ -617,6 +619,8 @@ mod tests {
             assert_eq!(e.action, "space.role_granted");
             assert_eq!(e.actor_id, Some(alice.id));
             assert_eq!(e.target_type.as_deref(), Some("space"));
+            assert!(e.space_id.is_some(), "space events carry their space for ticket 17");
+            assert_eq!(e.space_id.map(|s| s.0), e.target_id);
             let d = json(e);
             assert_eq!(
                 (

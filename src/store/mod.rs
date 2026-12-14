@@ -118,6 +118,8 @@ pub struct NewAuditEvent {
     pub actor_id: Option<UserId>,
     /// `cli` for the command line, `web` for the browser. None until the source is known.
     pub actor_via: Option<String>,
+    /// The space the event belongs to, so space admins can read their space's log (ticket 17).
+    pub space_id: Option<SpaceId>,
     pub action: String,
     pub target_type: Option<String>,
     pub target_id: Option<i64>,

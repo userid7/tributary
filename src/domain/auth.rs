@@ -92,6 +92,7 @@ fn event(
     detail: serde_json::Value,
 ) -> NewAuditEvent {
     NewAuditEvent {
+        space_id: None,
         at: now,
         actor_id: actor,
         actor_via: Some(if client.web { "web" } else { "cli" }.into()),

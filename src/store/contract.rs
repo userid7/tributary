@@ -318,6 +318,7 @@ async fn audit_is_append_only_and_newest_first(open: &impl Fn() -> Db) {
     let db = open();
     let (alice, _space) = seed_user_and_space(&db).await;
     let event = |at: i64, action: &str, actor: Option<UserId>, ip: Option<&str>| NewAuditEvent {
+        space_id: None,
         at,
         actor_id: actor,
         actor_via: actor.is_none().then(|| "cli".to_string()),
@@ -633,6 +634,7 @@ async fn users_list_search_filter_cursor_and_summary(open: &impl Fn() -> Db) {
             let bob = tx.create_user(&new("bob", "Bob Builder", false, true, 40))?;
             tx.set_deactivated(carol, Some(99))?;
             tx.audit(&NewAuditEvent {
+                space_id: None,
                 at: 200,
                 actor_id: Some(alice),
                 actor_via: Some("web".into()),
@@ -643,6 +645,7 @@ async fn users_list_search_filter_cursor_and_summary(open: &impl Fn() -> Db) {
                 ip: None,
             })?;
             tx.audit(&NewAuditEvent {
+                space_id: None,
                 at: 350,
                 actor_id: Some(alice),
                 actor_via: Some("web".into()),
@@ -653,6 +656,7 @@ async fn users_list_search_filter_cursor_and_summary(open: &impl Fn() -> Db) {
                 ip: None,
             })?;
             tx.audit(&NewAuditEvent {
+                space_id: None,
                 at: 500,
                 actor_id: Some(alice),
                 actor_via: Some("web".into()),

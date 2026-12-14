@@ -177,6 +177,7 @@ pub fn create_user_as_admin(
     })?;
 
     tx.audit(&NewAuditEvent {
+        space_id: None,
         at: now,
         actor_id: Some(actor.id),
         actor_via: Some(if client.web { "web" } else { "cli" }.into()),
@@ -245,6 +246,7 @@ fn audit_user_action(
     now: i64,
 ) -> Result<()> {
     tx.audit(&NewAuditEvent {
+        space_id: None,
         at: now,
         actor_id: actor_info.0,
         actor_via: Some(actor_info.1.into()),

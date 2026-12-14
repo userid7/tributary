@@ -154,7 +154,7 @@ pub trait PeopleStore {
     fn token(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;              // [planned]
     /// Append-only. Called by every domain function that changes users, groups, spaces,
     /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
-    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [implemented]
+    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [implemented] fills audit_events.space_id from NewAuditEvent.space_id (set for space events)
     fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first; filters (AuditQuery) arrive with the audit screen
 }
 

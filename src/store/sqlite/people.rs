@@ -244,8 +244,8 @@ impl PeopleStore for SqliteTx<'_> {
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()> {
         self.conn
             .execute(
-                "INSERT INTO audit_events (at, actor_id, actor_via, action, target_type, target_id, detail, ip)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO audit_events (at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     e.at,
                     e.actor_id.map(|u| u.0),
@@ -255,6 +255,7 @@ impl PeopleStore for SqliteTx<'_> {
                     e.target_id,
                     e.detail,
                     e.ip,
+                    e.space_id.map(|s| s.0),
                 ],
             )
             .map_err(storage_err)?;
@@ -265,7 +266,7 @@ impl PeopleStore for SqliteTx<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, at, actor_id, actor_via, action, target_type, target_id, detail, ip
+                "SELECT id, at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id
                  FROM audit_events ORDER BY id DESC LIMIT ?1",
             )
             .map_err(storage_err)?;
@@ -282,6 +283,7 @@ impl PeopleStore for SqliteTx<'_> {
                         target_id: r.get(6)?,
                         detail: r.get(7)?,
                         ip: r.get(8)?,
+                        space_id: r.get::<_, Option<i64>>(9)?.map(SpaceId),
                     },
                 })
             })
