@@ -158,6 +158,7 @@ CREATE TABLE audit_events (
   at INTEGER NOT NULL,
   actor_id INTEGER REFERENCES users(id),
   actor_via TEXT,
+  actor_client TEXT,
   action TEXT NOT NULL,
   space_id INTEGER REFERENCES spaces(id),
   target_type TEXT,

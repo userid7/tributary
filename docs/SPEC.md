@@ -288,6 +288,7 @@ CREATE TABLE audit_events (                -- append-only, never updated or dele
   at INTEGER NOT NULL,
   actor_id INTEGER REFERENCES users(id),   -- NULL: unknown user (failed login) or the CLI
   actor_via TEXT,                          -- API key name, or 'cli'
+  actor_client TEXT,                       -- MCP client name and version the agent announced, e.g. 'claude-code 2.1'; self-reported
   action TEXT NOT NULL,                    -- e.g. 'space.role_granted' (list in §13)
   space_id INTEGER REFERENCES spaces(id),  -- set when the event belongs to a space
   target_type TEXT,                        -- 'user', 'group', 'space', 'page', 'token'
@@ -417,7 +418,8 @@ Site admins also manage users, groups and API keys of others (revoke only).
 ## 12. MCP server
 
 - **Endpoint:** `POST {TRIB_BASE_URL}/mcp`, Streamable HTTP, stateless.
-- **Auth:** `Authorization: Bearer trib_...`. The key's name becomes the `via` label on everything the agent does.
+- **Auth:** `Authorization: Bearer trib_...`. The key's name becomes the `via` label on everything the agent does, visible to everyone who can see that content.
+- **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI.
 - **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`. Without that, rmcp rejects every non-localhost request.
 
 **Tools** (all go through the same domain functions as the UI, so permissions are identical):
@@ -457,7 +459,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 Setting up an agent must take one copy and one paste. A guided page under Profile, API keys:
 
 1. **Pick the agent:** Claude Code, Claude Desktop, Cursor, or "Other MCP client".
-2. **Name and create the key:** the name defaults to the agent's name and becomes the `via` label.
+2. **Name and create the key:** the name defaults to the agent's name and becomes the `via` label. The field says plainly that this name is your agent's identity and that **everyone who can see your edits sees it**, as "<your name> · via <key name>", in history, recent changes, diffs and notifications. Nothing private belongs in it.
 3. **Copy one of two things,** both prefilled with this server's URL and the new key, shown once:
    - the exact setup command or config snippet for that agent, or
    - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
@@ -492,7 +494,7 @@ An append-only record of security and administration events, separate from page 
   - groups: `group.created`, `group.updated`, `group.deleted`, `group.member_added`, `group.member_removed`
   - spaces: `space.created`, `space.updated`, `space.deleted`, `space.restored`, `space.role_granted`, `space.role_changed`, `space.role_revoked`
   - pages: `page.moved`, `page.deleted`, `page.restored`, `page.purged` (page edits are in history, not here)
-  - from M2: `token.created`, `token.revoked`
+  - from M2: `token.created`, `token.revoked`, `token.client_seen` (written the first time a key connects with an MCP client name it has not used before, so a key named "Claude Code" being used from Cursor shows up)
 - **Screen:** a filterable list (by action, actor, space, date) in Site admin, and the same list scoped to one space in Space settings.
 
 ### Content safety
