@@ -8,6 +8,9 @@
     block = false,
     href = undefined,
     onclick = undefined,
+    'aria-haspopup': haspopup = undefined,
+    'aria-expanded': expanded = undefined,
+    'aria-controls': controls = undefined,
     children,
   } = $props()
 
@@ -43,6 +46,9 @@
     {type}
     class="btn"
     disabled={inactive}
+    aria-haspopup={haspopup}
+    aria-expanded={expanded}
+    aria-controls={controls}
     data-variant={variant}
     data-size={size}
     data-block={block ? 'true' : undefined}
