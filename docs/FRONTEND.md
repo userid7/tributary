@@ -158,3 +158,25 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - No Storybook: the Showcase route does the job with zero dependencies.
 - No CSS-in-JS and no Tailwind: Svelte's scoped styles plus tokens are enough.
 - No design-token build pipeline (Style Dictionary): one hand-written `tokens.css` is the source of truth until a second consumer exists.
+
+## 11. Implementation status
+
+### Built (`web/`, ticket 08)
+
+- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (Atkinson Hyperlegible Next 400/500/600/700 and Mono 400 via `@fontsource`, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
+- **Styles (`web/src/styles/`):** `tokens.css` (light and dark colour tokens, typography, spacing, radii, shadows, motion, and layout grid from DESIGN.md §4), `base.css`, and `colours.test.js`.
+- **App (`web/src/app/`):** `router.svelte.js` (History API router with pattern matching, link interception, and `popstate`), `api.js` (JSON fetch wrapper with typed error results, `409` `current` field, network failure mapping, and `X-Requested-With: tributary` on non-GET), and `theme.svelte.js` (`prefers-color-scheme` default with `data-theme` + `localStorage` override).
+- **Primitives (`web/src/ui/`):**
+  - `Button.svelte`: `primary`, `secondary`, `ghost`, and `destructive` variants; `default` and `mini` sizes; `disabled`, `loading`, and `href` (`<a>`) support.
+  - `Input.svelte`: always-visible `label`, `hint`, `error` linked via `aria-describedby`, `aria-invalid`, and `disabled`.
+  - `Dialog.svelte`: `title`, modal focus trap (`Tab` / `Shift+Tab`), `Escape` close, and focus restoration to the trigger.
+  - `Toast.svelte`, `ToastHost.svelte`, and `toast.svelte.js`: bottom-centre toast stack with `message`, optional `action`, and `Dismiss`.
+- **Showcase (`web/src/dev/Showcase.svelte`):** served at `/_showcase` only when `import.meta.env.DEV` is true and excluded from the production bundle.
+
+### Not yet built
+
+- **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Menu` / `MenuItem`, `Popover`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
+- **Styles:** `src/styles/content.css`.
+- **App modules:** `session.svelte.js`, `shortcuts.js`, and `strings/`.
+- **Feature layers:** `parts/`, `screens/`, and `editor/`.
+
