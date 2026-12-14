@@ -129,6 +129,7 @@ pub fn create_user(
         display_name: display_name.into(),
         password_hash: hash_password(password)?,
         is_site_admin,
+        must_change_password: false,
         created_at: now,
     })?;
     let mut e = event(
