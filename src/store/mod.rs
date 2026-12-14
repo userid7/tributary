@@ -77,6 +77,48 @@ pub struct NewSpace {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct User {
+    pub id: UserId,
+    pub username: String,
+    pub display_name: String,
+    pub password_hash: String,
+    pub is_site_admin: bool,
+    pub failed_logins: i64,
+    pub locked_until: Option<i64>,
+    pub must_change_password: bool,
+    pub deactivated_at: Option<i64>,
+}
+
+/// Sessions are keyed by the sha256 of the cookie token, never the token itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id_hash: [u8; 32],
+    pub user_id: UserId,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAuditEvent {
+    pub at: i64,
+    pub actor_id: Option<UserId>,
+    /// `cli` for the command line, `web` for the browser. None until the source is known.
+    pub actor_via: Option<String>,
+    pub action: String,
+    pub target_type: Option<String>,
+    pub target_id: Option<i64>,
+    /// JSON text. Never holds a secret (SPEC section 13, Audit log).
+    pub detail: String,
+    pub ip: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEvent {
+    pub id: i64,
+    pub event: NewAuditEvent,
+}
+
 #[allow(dead_code)]
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;
@@ -89,4 +131,20 @@ pub trait PageStore {
 pub trait PeopleStore {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId>;
     fn create_space(&mut self, s: &NewSpace) -> Result<SpaceId>;
+    fn user(&mut self, id: UserId) -> Result<Option<User>>;
+    /// Exact match on the stored (lowercase) username.
+    fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;
+    fn set_login_state(
+        &mut self,
+        id: UserId,
+        failed_logins: i64,
+        locked_until: Option<i64>,
+    ) -> Result<()>;
+    fn create_session(&mut self, s: &Session) -> Result<()>;
+    fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
+    fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()>;
+    /// Append-only (SPEC section 13, Audit log).
+    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
+    /// Newest first.
+    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;
 }
