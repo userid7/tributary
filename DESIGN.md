@@ -255,6 +255,8 @@ All spacing comes from the 4 px scale in §4.3. Rows in the sidebar are 30 px ta
 
 ## 5. Components
 
+Each component here maps to one Svelte component; the names and props are in [docs/FRONTEND.md](docs/FRONTEND.md) §4 and §5.
+
 Every component below has written states. "Default, hover, focus, active, disabled" apply to every interactive element. Focus is always a **2 px `--action` outline with 2 px offset**, and is never removed (R-32).
 
 ### 5.1 Buttons
@@ -439,7 +441,8 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 
 ## 9. Implementation notes
 
-- **One stylesheet,** `assets/v1/tributary.css`. Tokens are CSS custom properties on `:root`, and a dark block on `[data-theme="dark"]` plus `@media (prefers-color-scheme: dark)` when no override is set.
+- **Component-based** (owner, 2026-12-14). Every component in §5 is a Svelte component; screens only compose them. Structure, rules and the component catalogue: [docs/FRONTEND.md](docs/FRONTEND.md).
+- **Tokens** are CSS custom properties in `web/src/styles/tokens.css`, the only file with colour values: `:root` for light, a dark block on `[data-theme="dark"]`, plus `@media (prefers-color-scheme: dark)` when no override is set. Component styles are scoped inside each `.svelte` file.
 - **Theme toggle:** sets `data-theme` on `<html>` and stores it in `localStorage`. A tiny script in `<head>` (a file, not inline, because of the CSP) applies it before first paint, so there is no flash.
 - **Editor styles:** Tiptap is headless. Style its content with the same CSS as the page view, so the editor and the rendered page cannot drift.
 - **Mermaid theme:** use `theme: 'base'` with `themeVariables` taken from the tokens. Pass the light or dark values when the theme changes.

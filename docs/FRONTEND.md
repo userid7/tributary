@@ -1,0 +1,160 @@
+# Tributary frontend: component architecture
+
+How the Svelte app in `web/` is split into components, so the design direction can change with a small, local diff. Read [DESIGN.md](../DESIGN.md) for what things look like. This file covers how the code is built. The backend side is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Decided by the owner on 2026-12-14: **component-based UI development**, so a later change of design direction touches tokens and a few components, not every screen.
+
+## 1. Goal
+
+| Change | What it should touch |
+|---|---|
+| New colours, fonts, radii, spacing or shadows | `tokens.css` only |
+| New look for buttons, inputs, menus, callouts | The one component that draws it |
+| New layout for a screen | That screen's file |
+| New screen | A new screen file built from existing components |
+
+If a design change needs edits in many screens, a component is missing. Add the component and replace the copies.
+
+## 2. Layers
+
+```
+web/src/
+  styles/        tokens and base styles. The only place with colour values.
+     │
+  ui/            primitives: Button, Input, Menu... Know nothing about Tributary.
+     │
+  parts/         Tributary building blocks: ActorLine, PageTree, Callout... Built from ui/.
+     │
+  screens/       one file per screen from SPEC §15. Layout plus data loading. Built from parts/ and ui/.
+     │
+  app/           router, API client, session, theme, shortcuts. No visual markup.
+```
+
+Imports point down only: a `ui/` component never imports from `parts/` or `screens/`, and `parts/` never imports from `screens/`.
+
+## 3. Folder layout
+
+```
+web/
+  index.html
+  vite.config.js
+  src/
+    main.js                  mounts App
+    App.svelte               shell: Header, Sidebar slot, Main slot, ToastHost, QuickSwitcher
+    styles/
+      tokens.css             every design token, light and dark (DESIGN.md §4)
+      base.css               reset, body type, focus ring, reduced motion
+      content.css            Markdown content styles, shared by page view and editor
+    ui/                      primitives (see §4)
+    parts/                   Tributary parts (see §5)
+    screens/                 Login, Home, Space, PageView, PageEdit, History, Diff,
+                             Search, Inbox, Profile, SpaceSettings, SiteAdmin
+    app/
+      router.svelte.js       History API router
+      api.js                 fetch wrapper: JSON, errors to typed results, 409 handling
+      session.svelte.js      current user
+      theme.svelte.js        data-theme toggle, saved in localStorage
+      shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
+      strings/               UI text, one file per screen, ready for translation
+    editor/
+      extensions.js          Tiptap nodes: wiki links, callouts, footnotes, kept syntax
+      Editor.svelte          the editor part, lazy-loaded
+    dev/
+      Showcase.svelte        every component in every state, both themes (see §7)
+  dist/                      committed build output
+```
+
+## 4. Primitives (`ui/`)
+
+Generic, reusable, styled only with tokens. Each one implements its DESIGN.md states: default, hover, focus, active, disabled, plus loading or error where it has them.
+
+| Component | Props (main ones) | DESIGN.md |
+|---|---|---|
+| `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini; `icon`; `loading`; `href` (renders `<a>`) | §5.1 |
+| `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `pressed`, `expanded` | §5.1 |
+| `Icon` | `name` from the icon set, `size` 12, 14, 16 or 18 | §4.5 |
+| `Input`, `Textarea` | `label` (required, always visible), `error`, `hint` | §5.10 |
+| `SearchField` | `shortcut` hint (`/`) | §5.2 |
+| `Avatar` | `name` (initials derived), `size` 24 or 30 | §5.2 |
+| `AvatarStack` | `names`, `max` | §5.5 |
+| `Tag` | `mono` | §5.3 via tag |
+| `Kbd` | key text | §5.2 |
+| `Menu`, `MenuItem` | `danger` on item; Escape and outside click close | §5.5 |
+| `Popover` | anchor, Escape closes, focus returns to the trigger | §5.9 |
+| `Dialog` | `title`, focus trap, Escape closes | §5.12 |
+| `Toast`, `ToastHost` | message, optional action, Dismiss | §5.5 |
+| `Toolbar`, `ToolbarButton` | `pressed`, roving tab index | §5.6 |
+| `Tree`, `TreeItem` | ARIA tree pattern, arrow keys, `selected`, `expanded` | §5.4 |
+| `EmptyState`, `ErrorState`, `Loading` | cause, next action, delay 300 ms | §6 |
+
+## 5. Tributary parts (`parts/`)
+
+Built only from primitives and tokens. These carry Tributary's identity.
+
+| Component | Used on | DESIGN.md |
+|---|---|---|
+| `Header` | every screen | §5.2 |
+| `SpaceSwitcher` | sidebar | §5.2 |
+| `PageTree` | sidebar | §5.4, stream lines §3 |
+| `Breadcrumbs` | page view, edit, history | §5.5 |
+| `ActorLine` | page title, versions, comments, inbox | §5.3 |
+| `PageActions` | page view title row | §5.5 |
+| `PageContent` | page view; renders server HTML, wires Mermaid, code Copy, anchors | §5.5, §5.7 |
+| `Callout` | content and editor | §5.7 |
+| `CodeBlock`, `DiagramFigure` | content | §5.5 |
+| `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `AttachmentList`, `Watchers` | page view | §5.5, §5.13 |
+| `CommentThread`, `CommentItem`, `CommentComposer` | page view | §5.5 |
+| `SaveBar` | editor | §5.6 |
+| `VersionTimeline`, `DiffView` | history, diff | §3, §5.8 |
+| `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
+| `MentionChip` | content | §5.9 |
+| `QuickSwitcher` | global | §5.12 |
+| `ApiKeyReveal` | profile | §5.11 |
+
+## 6. Rules
+
+1. **Colour, size, radius, shadow and font values live only in `styles/tokens.css`.** Components use `var(--token)`. CI check: `! grep -rnE '#[0-9a-fA-F]{3,8}\b|rgb\(' web/src --include=*.svelte`.
+2. **Screens do not style raw elements.** A screen's `<style>` may only lay out: grid, flex, gap, width and order. Anything with colour, border, radius or type goes in a component.
+3. **One component per file,** PascalCase name, styles scoped inside the `.svelte` file. Global CSS is only `tokens.css`, `base.css` and `content.css`.
+4. **Props are the interface.** A component takes data and callbacks, never fetches. Data loading lives in screens and `app/api.js`.
+5. **Every interactive component is keyboard-complete and labelled** (R-32): real `<button>` and `<a>`, visible focus, Escape closes anything that floats.
+6. **No text inside components.** Labels come in as props or from `app/strings/`, so translation (DESIGN.md §8) needs no component edits.
+7. **A new component is added to the Showcase** (§7) in the same change, with every state.
+8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
+9. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
+
+## 7. Showcase
+
+`dev/Showcase.svelte` renders every primitive and part in every state, in light and dark, at desktop and phone widths. It is served at `/_showcase` in development builds only (`import.meta.env.DEV`), so it adds nothing to the shipped bundle.
+
+It is our Storybook without the dependency. Use it to:
+- review a design change in one place before touching screens
+- run the antislop Delivery Gate click-through (R-35)
+- spot a missing state
+
+## 8. Changing the design direction later
+
+| Change | Recipe |
+|---|---|
+| New palette | Edit `tokens.css` (both themes), re-run the contrast table in DESIGN.md §4.1, check the Showcase |
+| New font | `tokens.css` font tokens and the embedded font files. Nothing else. |
+| Rounder or sharper | `--r-1` to `--r-3` in `tokens.css` |
+| Denser or roomier | Spacing tokens `--s-1` to `--s-8` and the size tokens for rows and buttons |
+| New button style | `ui/Button.svelte` and `ui/IconButton.svelte` |
+| New page layout | `screens/PageView.svelte` (layout only) and `parts/RightRail.svelte` |
+| New icon set | `ui/Icon.svelte` and its SVG map |
+
+Always update DESIGN.md first (CLAUDE.md rule), then the code.
+
+## 9. Testing
+
+- **Primitives:** one Vitest + `@testing-library/svelte` test per interactive behaviour (Escape closes Menu, Tree arrow keys, Dialog focus trap). Dev dependency only.
+- **Editor:** the M0 round-trip test (`roundtrip.mjs`) becomes a Vitest suite over a folder of Markdown fixtures, including an Obsidian vault sample.
+- **Screens:** a few Playwright flows for M1's exit (log in, open a page, edit, save, see history). Added when CI exists (M4).
+
+## 10. Not done, on purpose
+
+- No component library (shadcn, Skeleton, Flowbite): their look would fight DESIGN.md, and they add weight.
+- No Storybook: the Showcase route does the job with zero dependencies.
+- No CSS-in-JS and no Tailwind: Svelte's scoped styles plus tokens are enough.
+- No design-token build pipeline (Style Dictionary): one hand-written `tokens.css` is the source of truth until a second consumer exists.

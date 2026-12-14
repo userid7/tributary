@@ -33,7 +33,7 @@ Dependencies point down only. `domain` knows the port. It never knows the adapte
 ## 3. Module layout
 
 ```
-web/                   Svelte 5 + Vite app. src/ is the code, dist/ is the committed build.
+web/                   Svelte 5 + Vite app. src/ is the code, dist/ is the committed build. Layout: FRONTEND.md.
 src/
   main.rs              config, wiring, runtime
   api/                 axum JSON handlers for the Svelte app. Parse input, call domain, serialise.
