@@ -41,6 +41,7 @@ src/
   api/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
+    audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise.
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}. Parse, call domain::spaces, serialise.
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
     permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
@@ -50,6 +51,7 @@ src/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
+    audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     pages.rs           [planned] create, update, move, restore, delete (soft)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member (space admins; audited with before and after; the last-admin rule is checked after the write and rolled back by returning an error)
@@ -155,7 +157,9 @@ pub trait PeopleStore {
     /// Append-only. Called by every domain function that changes users, groups, spaces,
     /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [implemented] fills audit_events.space_id from NewAuditEvent.space_id (set for space events)
-    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first; filters (AuditQuery) arrive with the audit screen
+    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first
+    fn query_audit(&mut self, q: &AuditQuery) -> Result<Vec<AuditEntry>>;          // [implemented] dynamic WHERE on audit_space / audit_actor / audit_at, newest first by id < before_id
+    fn space_id_by_key(&mut self, key: &str) -> Result<Option<SpaceId>>;           // [implemented] includes deleted spaces for audit filtering
 }
 
 // [planned]

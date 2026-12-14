@@ -91,7 +91,7 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `Select` | `label` (required), `options`, `error` | §5.10 |
 | `Tabs` | `items` (`id`, `label`, `href`), `current`, `label`, `onchange`, `panel` snippet (panels mode), `mode`: `links` (default, `aria-current="page"`) or `panels` (`role="tablist"`, roving tab index, arrow keys, Home and End) | §5.16, §5.23 |
 | `CopyButton` | `text`, `label`, `copiedLabel` ("Copied", 1.5 s), `variant` | §5.5, §5.23 |
-| `DataTable` | `columns` (`key`, `label`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row; each cell carries `data-label`; stacks under 640 px | §5.17 |
+| `DataTable` | `columns` (`key`, `label`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row, `expanded` (row keys) with `detailRow(row)` snippet; each cell carries `data-label`; stacks under 640 px | §5.17 |
 | `InlineConfirm` | `message`, `confirmLabel`, `cancelLabel`, `onConfirm`, `onCancel`; focus lands on Cancel, Escape cancels | §5.18 |
 | `ConfirmDialog` | `open` (bindable), `title`, `message`, `confirmLabel`, `cancelLabel`, `typeToConfirm` (optional, exact match enables confirm), `typeLabel`, `onConfirm`; built on `Dialog` | §5.18 |
 | `Switch` | `label` (required, visible), `checked`, `disabled`, `describedBy`, `onchange`, `onLabel` and `offLabel` (default On, Off) | §5.21 |
@@ -130,7 +130,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `AdminNav` | site admin | §5.16 |
 | `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
 | `TrashList` | space settings | §5.17 |
-| `AuditFilters`, `AuditTable` (`showSpace`, expandable rows) | space settings, site admin | §5.20 |
+| `AuditFilters`, `AuditTable` (`showSpace`, expandable rows), `AuditLogPanel` | space settings, site admin | §5.20 |
 | `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
 | `MentionChip` | content | §5.9 |
 | `QuickSwitcher` | global | §5.12 |
@@ -263,6 +263,14 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 - **User detail (`AdminUserDetail.svelte`):** adds the Access and actions section: `Switch` for the site admin flag (confirming revoke via `ConfirmDialog`), Reset password (`ConfirmDialog` then a one-time `SecretReveal` inside `Dialog`), and Deactivate user (`ConfirmDialog`) / Reactivate user, updating user status and fields in place with `FormAlert` for errors and toasts for confirmations. When viewing your own account, the Site admin switch and Deactivate button are disabled with `aria-describedby` pointing to the guard note. `ConfirmDialog`, `Dialog`, and `SecretReveal` load lazily on demand so the screen's first load stays under the 35 KB gzipped budget.
 - **Primitives (`ui/`):** `Button` gains explicit `aria-describedby`. Removed the remaining `{...rest}` attribute spreads from `ChoiceGroup` and `Textarea` (Rule 9), leaving zero `{...rest}` spreads across `web/src/`.
+
+### Audit log (ticket 17)
+
+- **Routes (lazy-loaded):** `/admin/audit` (`AdminAudit.svelte`) and `/s/:key/settings/audit` (`SpaceSettings.svelte`, dynamically importing `AuditLogPanel.svelte` so the Details tab stays under budget).
+- **Parts:** `AuditFilters` (event action/prefix select, actor text input, space select when `showSpace` is true, from/to dates, ghost Clear filters), `AuditTable` (`DataTable` with `detailRow` / `expanded` for expandable before/after rows using `<del>` and `<ins>`, `data-label` mobile stacking, "Command line" / "Unknown" muted actors, "Local" IP for CLI), and `AuditLogPanel` (shared fetching, debounced actor search, cursor "Load older events", loading/empty/error states).
+- **Navigation:** `AdminShell` adds the "Audit log" entry to `AdminNav`; `SpaceSettings` adds the "Audit log" tab for space admins only.
+- **Strings:** `app/strings/audit.js` plus nav labels in `app/strings/admin.js` and `app/strings/settings.js`.
+- **Showcase:** `dev/showcase/AuditShowcase.svelte` rendered in `dev/Showcase.svelte`.
 
 ### Not yet built
 
