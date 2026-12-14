@@ -86,6 +86,15 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `Toolbar`, `ToolbarButton` | `pressed`, roving tab index | §5.6 |
 | `Tree`, `TreeItem` | ARIA tree pattern, arrow keys, `selected`, `expanded` | §5.4 |
 | `EmptyState`, `ErrorState`, `Loading` | cause, next action, delay 300 ms | §6 |
+| `FormAlert` | `title`, `message`; renders `role="alert"` | §5.10 |
+| `ReadonlyField` | `label`, `value`, `hint`, `mono` | §5.10 |
+| `Select` | `label` (required), `options`, `error` | §5.10 |
+| `Tabs` | `items` (label, href), `current`; links with `aria-current="page"` | §5.16 |
+| `DataTable` | `columns`, rows slot, `confirmRow` slot; stacks under 640 px | §5.17 |
+| `InlineConfirm` | `message`, `confirmLabel`, `onConfirm`, `onCancel` | §5.18 |
+| `ConfirmDialog` | `title`, `message`, `confirmLabel`, `typeToConfirm` (optional) | §5.18 |
+| `Switch` | `checked`, `disabled`, `describedBy` | §5.21 |
+| `ChoiceGroup` | `label`, `options`, `value`, `onchange` | §5.21 |
 
 ## 5. Tributary parts (`parts/`)
 
@@ -105,11 +114,22 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `AttachmentList`, `Watchers` | page view | §5.5, §5.13 |
 | `CommentThread`, `CommentItem`, `CommentComposer` | page view | §5.5 |
 | `SaveBar` | editor | §5.6 |
-| `VersionTimeline`, `DiffView` | history, diff | §3, §5.8 |
+| `VersionTimeline` (with two-version selection), `DiffView`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
+| `SaveConflict` | editor | §5.22 |
+| `MoveDialog`, `TreePicker` | page actions | §5.22 |
+| `SearchResults`, `SearchResult` | search | §5.22 |
+| `SpaceHome` | space home | §5.22 |
+| `AuthLayout` | login, choose a new password | §5.14 |
+| `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
+| `AccountNav` | profile, change password | §5.16 |
+| `AdminNav` | site admin | §5.16 |
+| `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
+| `TrashList` | space settings | §5.17 |
+| `AuditFilters`, `AuditTable` (`showSpace`, expandable rows) | space settings, site admin | §5.20 |
 | `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
 | `MentionChip` | content | §5.9 |
 | `QuickSwitcher` | global | §5.12 |
-| `ApiKeyReveal` | profile | §5.11 |
+| `SecretReveal` (`label`, `value`, `copyLabel`) | profile API keys, site admin temporary passwords | §5.11 |
 
 ## 6. Rules
 

@@ -20,7 +20,7 @@ CREATE TABLE groups (
   created_at INTEGER NOT NULL,
   deleted_at INTEGER
 );
-CREATE UNIQUE INDEX groups_name ON groups(name) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX groups_name ON groups(name COLLATE NOCASE) WHERE deleted_at IS NULL;
 
 CREATE TABLE group_members (
   group_id INTEGER NOT NULL REFERENCES groups(id),

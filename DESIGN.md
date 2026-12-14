@@ -366,6 +366,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
 - **Raw view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
+- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:".
 
 ### 5.9 Mention chip and notifications
 
@@ -382,11 +383,16 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - Labels above fields, always visible. A placeholder never stands in for a label.
 - Errors appear under the field in `--del-ink` with what to fix ("Use 2 to 32 lowercase letters, numbers or dashes").
 - Example values are honest placeholders (`eng`, `you@company.com`), never fake people (R-38).
+- An invalid field gets a `--del-ink` border and `aria-invalid`; its message is linked by `aria-describedby`. A failed check moves focus to the first field that needs fixing.
+- A form-level failure ("Not saved") sits by the primary button in `--del-ink` with `role="alert"` and keeps everything typed. A failure that blocks the whole form uses the **form alert**: the CAUTION look (`--del-bg`, `--del-ink`, `--r-2`, warning icon) at the top of the form, a title word and one sentence naming the next step.
+- A value the user can't change (a username, a space key) is plain text in Atkinson Mono under its label, with a hint that says why. Never a disabled input.
+- Each form has its own save button. A setting that applies at once (theme) has none and says so.
+- Busy buttons say what they are doing ("Saving…", "Resetting…") and ignore further clicks.
 
-### 5.11 API key reveal
+### 5.11 Secret reveal (API keys, temporary passwords)
 
-- Atkinson Mono on `--sunken`, with a "Copy key" button.
-- The text "Copy it now. You won't see this key again." in `--ink`, not hidden in muted grey.
+- Atkinson Mono on `--sunken`, with a "Copy key" or "Copy password" button.
+- The text "Copy it now. You won't see this key again." (or "this password") in `--ink`, not hidden in muted grey.
 
 ### 5.12 Quick switcher
 
@@ -398,6 +404,62 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 ### 5.13 Mentioned in
 
 Under "Linked from" in the right rail: pages that contain this page's title as plain text without linking to it. Each row has a ghost **Link it** button that turns the first mention into `[[Title]]` as a new version by you.
+
+### 5.14 Sign-in pages
+
+Login and "Choose a new password". The layout direction is being chosen on the canvas (design ticket 01); this section is filled in when the owner picks it. Fixed already:
+- Login shows the wordmark and one line: "Your team's wiki. Log in with the account a site admin made for you." No sign-up, no "keep me signed in" (sessions last 30 days).
+- One message for a wrong username or password. Lockout names the time it ends. "Forgot your password? Ask a site admin to reset it." is always shown.
+- "Choose a new password" never asks for the current one, and only Log out and the theme toggle are reachable from it.
+
+### 5.15 Home
+
+Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 px apart; on phone they stack, spaces first. No sidebar.
+- Space row: the 28 px space tile, name (600), key in Mono `--ink-muted`, and on the right your role and the page count. The whole row is a link.
+- Change row: 24 px initials avatar, page title as an `--action` link with "in <space>" muted, then the actor line (§5.3). Grouped under day labels, "Show older changes" at the end.
+- A site admin's **Create space** is secondary. The only primary on Home is **Create the first space** on an empty site.
+
+### 5.16 Settings tabs and admin shell
+
+- **Space settings:** tabs across the top of the main column (Details, Members and roles, Trash, Audit log), each its own URL. Selected tab: `--action` text, weight 600, 2 px `--action` bottom border. On narrow screens the tab row scrolls in its own box. The sidebar keeps the page tree and gains a "Space settings" row, shown only to space admins.
+- **Site admin:** its own sidebar (Users, Groups, Spaces, Audit log, then "Back to <last space>"), reached from "Site admin" in the avatar menu, shown only to site admins. Under 860 px it becomes a row of 44 px tabs under the header.
+- **Your account:** Profile and Change password are rows under "Your account" in the sidebar (later API keys and notifications), a row of links at phone width.
+
+### 5.17 Data table
+
+A box with a 1 px `--line` border. Header row `--sunken`, 13 px, weight 600, `--ink-muted`. Rows have 12 px padding and `--line` dividers, no row hover (only the links and buttons inside react). Row actions sit on the right. Under 640 px the header hides and each row stacks, with each cell's column name above its value. Used by members, trash, users, groups, spaces and both audit logs.
+
+### 5.18 Confirming destructive actions
+
+- **Inline confirm:** removing a role or a member opens a `--del-bg` / `--del-ink` strip under the row that states the consequence ("They keep editor through group Platform.", "They lose access to Engineering at once.") with Cancel and the destructive button.
+- **Confirm dialog:** purge ("This can't be undone.") and revoking another user's site admin.
+- **Typed confirm:** deleting a space asks for its key to be typed.
+- **Last admin rules:** your own site admin switch and Deactivate are disabled on your own account, with a NOTE saying why. Removing the last admin role of a space is refused with "This space needs at least one admin."
+
+### 5.19 Members and roles
+
+One row per person, then one per group (with a Mono "group" tag). The effective role in weight 600, then every grant on one muted line, highest first ("editor through group Platform, viewer directly"). The role select edits only the role given here; a row with group access only says "None. Change it on the group's row."
+
+### 5.20 Audit log
+
+- **Filters:** Event, Actor (text), Space (site-wide only), From and To dates, and a ghost "Clear filters".
+- **Columns:** When (exact time, never relative); Actor (initials, name, via tag; "Unknown" and "Command line" muted with no avatar); Event (a plain label over the action code in Mono); Space (site-wide only); Target; Change (one-line summary); IP address (Mono, "Local" for the CLI).
+- The event label is a disclosure that opens a panel across the row: exact time, IP, made through (web app, API key or command line), and a Field / Before / After grid using `<del>` and `<ins>`. Same in Site admin and Space settings.
+- Newest first, "Load older events" below, "That's every event since …" at the end. Read-only, no row actions.
+
+### 5.21 Switch and choice group
+
+- **Switch:** a `role="switch"` button, 40 × 24 track (`--r-1`), square thumb; on: `--action` track, `--on-action` thumb; a visible On or Off word beside it. When a rule blocks it, it is disabled and `aria-describedby` points to the NOTE that explains why.
+- **Choice group:** a few mutually exclusive options shown together (theme: System, Light, Dark) as toggle buttons with `aria-pressed` in a `role="group"` named by its heading. Toolbar-button look, 30 px (44 px on touch), pressed `--sel-bg` with `--action` text, inside a 1 px `--line` frame with `--r-2`. Not pill-shaped.
+
+### 5.22 Search, history and space home
+
+- **Search results:** its own screen, results update as you type, title matches first. Each result: title link, space and path in muted 13 px, a snippet of about 150 characters, the actor line. Matched words are bold on `--sel-bg` with `--ink`, so the match does not rely on colour. One Space select beside the result count.
+- **History:** versions on the stream line. Tick two versions and press one primary "Compare vA and vB"; a third tick drops the oldest. The version number opens that version's own change. "Show older versions" at the end.
+- **Diff header:** From and To selects, each with its actor line. Restore (editors only) restores the From version and says "Restore saves the text of vN as a new version".
+- **Save conflict:** when a save is refused because someone saved first, the editor body is replaced (not a dialog) by a warning "Changed by <name> while you were editing", the diff with a switch between "Their changes" and "Your changes", and a bar with Copy my text, Take their version (asks "Drop your edits?" first) and **Keep my text** (primary). Nothing is saved or dropped until the user chooses.
+- **Move to:** a dialog with a radio list of the space's tree and a Position select, with a "New place:" preview. The page itself and its children are listed but disabled, with the reason beside them.
+- **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers.
 
 ## 6. States (R-27)
 
@@ -413,6 +475,18 @@ Every list and every data view has three states written out. Each one names the 
 | Backlinks | Section hidden when empty | n/a | n/a |
 | Space you can't see | 404: "This page doesn't exist, or you don't have access to it." | n/a | n/a |
 | Editor save | n/a | "Saving…" | "Not saved. Your changes are still here. Check your connection and save again." |
+| Login | n/a (the empty form) | "Logging in…" on the button | "Wrong username or password. Check both and try again." / locked until <time> / deactivated / "Couldn't reach the server." |
+| Choose a new password | n/a | "Saving…" | Field errors for length and match; "Password not changed. Your temporary password still works, so try again." |
+| Home | Site admin: "No spaces yet" + **Create the first space**. Member: "You don't have any spaces yet. Ask a site admin for access." | Static placeholder rows after 300 ms | "Couldn't load your spaces. Check your connection, or check that the server is running, then try again." + Try again |
+| Profile | Email empty with placeholder | "Loading your profile…" | "Couldn't load your profile. Reload the page, or check that the server is running." + Load profile again |
+| Change password | n/a | "Changing password…" | Wrong current password, mismatch and too short under their fields; "Password not changed. Check your connection and try again." |
+| Members | "Nobody has a role in this space yet, so only site admins can open it. Add a user or group above to let them in." | "Loading members…" | "Couldn't load members. Reload the page, or check that the server is running." + Try again |
+| Trash | "The trash is empty. Pages deleted in this space show up here until an admin restores or purges them." | "Loading the trash…" | as above |
+| Users | "No users match *x*. Check the spelling, or clear the search and the status filter." + Clear search and filter | "Loading users…" | as above |
+| Groups | "No groups yet. A group gives a space role to several people at once." + Create the first group | "Loading groups…" | as above |
+| Spaces (site admin) | "No spaces yet. Create the first space so your team has somewhere to write." + Create the first space | "Loading spaces…" | as above |
+| Audit log | "No events yet. Logins and every change to users, groups, spaces, roles and the page tree show up here." Filtered: "No events match these filters." + Clear filters | "Loading events…" | as above |
+| History | "This page has one version so far, v1." | "Loading versions…" | as above |
 
 Tributary is a single-page app, so every data view needs its own loading state. Show it only after 300 ms, so fast loads never flash.
 

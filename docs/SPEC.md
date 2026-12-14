@@ -66,7 +66,7 @@ Each of these is a later decision, not a "maybe this sprint".
 | **Watch** | A user follows a page and gets notified about its edits and comments. |
 | **Mention** | `@username` in a page or comment. It notifies that user. |
 | **Backlink** | Page B has a backlink from page A when A contains `[[B]]`. |
-| **Trash** | Soft-deleted pages, comments and attachments. Nothing is ever hard-deleted from the UI. |
+| **Trash** | Soft-deleted pages, comments and attachments. The only hard delete in the UI is a space admin's **Purge** of a page already in the trash, behind a confirm step and recorded as `page.purged`. |
 
 ## 4. Phase 1 scope and milestones
 
@@ -150,7 +150,7 @@ CREATE TABLE groups (
   created_at INTEGER NOT NULL,
   deleted_at INTEGER                       -- soft delete; its space roles stop counting
 );
-CREATE UNIQUE INDEX groups_name ON groups(name) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX groups_name ON groups(name COLLATE NOCASE) WHERE deleted_at IS NULL;
 CREATE TABLE group_members (
   group_id INTEGER NOT NULL REFERENCES groups(id),
   user_id  INTEGER NOT NULL REFERENCES users(id),
@@ -353,7 +353,11 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 **Who creates spaces:** site admins, in phase 1. The new space has no members until roles are given; site admins are admin everywhere anyway. Opening space creation to everyone is a later decision.
 
-**Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident.
+**Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident. Revoking another user's site admin asks for confirmation first.
+
+**Last space admin:** a space must always keep at least one admin role (direct or through a group). Removing or lowering the last one is refused with "This space needs at least one admin." Site admins can still manage the space.
+
+**Groups:** names are unique among live groups, ignoring case.
 
 **Rules that prevent leaks:**
 - A space you have no role in **does not exist for you**: it returns 404, not 403, in both the UI and MCP.
@@ -453,6 +457,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 ### Auth
 
 - **Passwords:** argon2id, one hash at a time (semaphore). After 10 failures, lock for 15 minutes.
+- **Password rule:** at least 12 characters, no other composition rules. The same rule applies to the forced change, Profile and the CLI.
 - **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
 - **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. Not on `/mcp`, which uses Bearer tokens.
 - **API keys:** shown once at creation, stored as sha256, revocable, with `last_used_at` shown.
@@ -467,7 +472,7 @@ An append-only record of security and administration events, separate from page 
 - **Never updated or deleted**, kept forever. At about 200 bytes an event it stays small.
 - **Who sees it:** site admins see every event. Space admins see the events of their spaces (`space_id`). Nobody else.
 - **No secrets** in `detail`: never passwords, tokens or session ids. Failed logins record the username that was tried.
-- **IP:** the peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
+- **IP:** the peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`. Events from the `trib` CLI store no IP and show "Local".
 - **Phase 1 actions:**
   - auth: `auth.login`, `auth.login_failed`, `auth.locked`, `auth.logout`, `auth.password_changed`
   - users: `user.created`, `user.updated`, `user.password_reset`, `user.deactivated`, `user.reactivated`, `user.site_admin_granted`, `user.site_admin_revoked`
