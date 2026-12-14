@@ -48,6 +48,9 @@ export async function api(path, options = {}) {
   if (parsed && parsed.current !== undefined) {
     error.current = parsed.current
   }
+  if (parsed && parsed.until !== undefined) {
+    error.until = parsed.until
+  }
   return error
 }
 

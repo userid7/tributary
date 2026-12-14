@@ -3,6 +3,10 @@
   import Button from '../ui/Button.svelte'
   import Input from '../ui/Input.svelte'
   import Dialog from '../ui/Dialog.svelte'
+  import FormAlert from '../ui/FormAlert.svelte'
+  import AuthLayout from '../parts/AuthLayout.svelte'
+  import Header from '../parts/Header.svelte'
+  import { login as loginText } from '../app/strings/login.js'
   import { pushToast } from '../ui/toast.svelte.js'
 
   let textValue = $state('')
@@ -161,6 +165,50 @@
       >
         Push toast with action
       </Button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>FormAlert</h2>
+    <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>
+    <div class="grid">
+      <FormAlert title={loginText.badCredentialsTitle} message={loginText.badCredentials} />
+      <FormAlert title={loginText.lockedTitle} message={loginText.locked('14:32')} />
+      <FormAlert title={loginText.deactivatedTitle} message={loginText.deactivated} />
+      <FormAlert title={loginText.networkTitle} message={loginText.network} />
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Header (app bar)</h2>
+    <Header name="Sample User" onlogout={() => pushToast({ message: 'Log out clicked.' })} />
+    <Header />
+  </section>
+
+  <section class="panel">
+    <h2>AuthLayout and the Login states</h2>
+    <p class="note">Option A, column (DESIGN.md 5.14). Large field and large full-width button are 44 px. Left to right: empty, field errors, server error, busy.</p>
+    <div class="grid">
+      <AuthLayout title={loginText.heading} tagline={loginText.tagline} help={loginText.help}>
+        <Input large label={loginText.username} />
+        <Input large label={loginText.password} type="password" />
+        <Button variant="primary" size="large" block>{loginText.submit}</Button>
+      </AuthLayout>
+      <AuthLayout title={loginText.heading} help={loginText.help}>
+        <Input large label={loginText.username} error={loginText.usernameMissing} />
+        <Input large label={loginText.password} type="password" error={loginText.passwordMissing} />
+        <Button variant="primary" size="large" block>{loginText.submit}</Button>
+      </AuthLayout>
+      <AuthLayout title={loginText.heading} help={loginText.help}>
+        <FormAlert title={loginText.lockedTitle} message={loginText.locked('14:32')} />
+        <Input large label={loginText.username} value="alice" />
+        <Input large label={loginText.password} type="password" />
+        <Button variant="primary" size="large" block>{loginText.submit}</Button>
+      </AuthLayout>
+      <AuthLayout title={loginText.heading} help={loginText.help}>
+        <Input large label={loginText.username} value="alice" />
+        <Input large label={loginText.password} type="password" />
+        <Button variant="primary" size="large" block loading>{loginText.busy}</Button>
+      </AuthLayout>
     </div>
   </section>
 </main>

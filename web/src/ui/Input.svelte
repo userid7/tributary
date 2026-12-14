@@ -10,10 +10,10 @@
     error = undefined,
     disabled = false,
     required = false,
+    large = false,
     autocomplete = undefined,
     oninput = undefined,
     onchange = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
@@ -25,10 +25,9 @@
   )
 </script>
 
-<div class="field" data-error={error ? 'true' : undefined}>
+<div class="field" data-error={error ? 'true' : undefined} data-large={large ? 'true' : undefined}>
   <label class="label" for={inputId}>{label}</label>
   <input
-    {...rest}
     id={inputId}
     {name}
     {type}
@@ -82,6 +81,15 @@
     color: var(--ink-muted);
   }
 
+  .field[data-large="true"] .control {
+    height: var(--field-h-lg);
+    font-size: var(--t-body);
+  }
+
+  .control:hover:not(:disabled) {
+    border-color: var(--ink-muted);
+  }
+
   .control:focus-visible {
     outline: 2px solid var(--action);
     outline-offset: 2px;
@@ -89,6 +97,7 @@
 
   .field[data-error="true"] .control {
     border-color: var(--del-ink);
+    border-width: 2px;
   }
 
   .control:disabled {

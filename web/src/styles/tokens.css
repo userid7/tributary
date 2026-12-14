@@ -99,6 +99,9 @@
   --btn-h: 34px;
   --btn-h-mini: 28px;
   --touch-target: 44px;
+  --field-h-lg: 44px;
+  --auth-w: 360px;
+  --auth-top: 96px;
 }
 
 [data-theme="dark"] {
