@@ -1,3 +1,5 @@
+mod api;
+mod assets;
 mod domain;
 mod store;
 
