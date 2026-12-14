@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible-mono": "^5.3.1",
-    "@fontsource/atkinson-hyperlegible-next": "^5.3.1"
+    "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
+    "mermaid": "12.4.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
