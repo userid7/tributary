@@ -1,0 +1,1 @@
+import{W as e}from"./index-C-NKAddp.js";var t=1,n=e([]);function r({message:e,action:r=void 0}){let i=t++;return n.push({id:i,message:e,action:r}),i}function i(e){let t=n.findIndex(t=>t.id===e);t!==-1&&n.splice(t,1)}export{r as n,n as r,i as t};
