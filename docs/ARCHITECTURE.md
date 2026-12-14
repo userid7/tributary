@@ -42,15 +42,17 @@ src/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET /api/spaces/{key}. Parse, call domain::spaces, serialise.
+    users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}. Site admins only.
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
   cli/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
-    auth.rs            [exists] create_user, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
+    auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     pages.rs           [planned] create, update, move, restore, delete (soft)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (hidden space is NotFound, never Forbidden)
+    users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
@@ -127,6 +129,9 @@ pub trait PeopleStore {
 
     fn user(&mut self, id: UserId) -> Result<Option<User>>;                        // [implemented]
     fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;            // [implemented]
+    fn list_users(&mut self, q: &UserQuery) -> Result<Vec<UserSummary>>;           // [implemented]
+    fn user_summary_by_name(&mut self, username: &str) -> Result<Option<UserSummary>>; // [implemented]
+    fn user_groups(&mut self, user: UserId) -> Result<Vec<UserGroup>>;             // [implemented]
     fn set_login_state(&mut self, id: UserId, failed: i64, locked_until: Option<i64>) -> Result<()>; // [implemented]
     fn set_deactivated(&mut self, id: UserId, at: Option<i64>) -> Result<()>;      // [implemented]
     fn create_session(&mut self, s: &Session) -> Result<()>;                       // [implemented]
