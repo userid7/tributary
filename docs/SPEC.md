@@ -534,7 +534,7 @@ An append-only record of security and administration events, separate from page 
 ### Security headers
 
 Every response (API JSON, embedded assets, the SPA fallback, errors) has:
-- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (no inline scripts or inline style attributes, so the Mermaid loader is a file, not inline)
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. Scripts: no inline scripts, so the Mermaid loader is a file. Styles allow `'unsafe-inline'` because Mermaid's SVG output carries its own `<style>` element and `style` attributes, which a strict `style-src` blocks (found while building the content view, 2026-12-14). The risk is limited to injected CSS, since comrak drops raw HTML from pages; our own components still use no inline styles, enforced by a test.
 - `Referrer-Policy: same-origin`
 - `X-Content-Type-Options: nosniff`
 
