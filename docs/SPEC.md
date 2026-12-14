@@ -476,7 +476,7 @@ The key is a secret: the page says so next to every copy button, and it is never
 | Claude Code | `claude mcp add --transport http --scope user trib <url>/mcp --header "Authorization: Bearer <key>"` |
 | Claude Desktop | Its config file runs local servers only, so it uses the `mcp-remote` bridge (`npx -y mcp-remote <url>/mcp --header Authorization:${TRIB_AUTH}`), which needs Node.js. Sign-in through Desktop's own connector settings needs OAuth: a later decision. |
 | Codex | `codex mcp add trib --url <url>/mcp --bearer-token-env-var TRIB_TOKEN`, or `[mcp_servers.trib]` with `url` and `bearer_token_env_var` in `~/.codex/config.toml`. The key lives in the `TRIB_TOKEN` environment variable, not in the file. |
-| Antigravity | `mcp_config.json` (global, or `.agents/mcp_config.json` in a workspace) with `serverUrl` and an `Authorization` header. |
+| Antigravity | `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agents/mcp_config.json`, with `serverUrl` and an `Authorization` header in `headers`; then Restart the server in its MCP Servers list. The CLI equivalent is `agy mcp add --type http -H "Authorization: Bearer <key>" trib <url>/mcp`. |
 | T3 Code | Runs other agents, so connect the agent you use inside it (Codex or Claude Code). Or add `mcp-remote` as a local server in its MCP Gateway (Labs), which shares it with every agent in T3 Code. |
 | Cursor | `~/.cursor/mcp.json` with `url` and an `Authorization` header. |
 | Other MCP client | Name, URL, Streamable HTTP transport, and the `Authorization: Bearer` header. |
