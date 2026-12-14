@@ -1,0 +1,144 @@
+<script>
+  import Header from '../parts/Header.svelte'
+  import Breadcrumbs from '../parts/Breadcrumbs.svelte'
+  import ActorLine from '../parts/ActorLine.svelte'
+  import PageContent from '../parts/PageContent.svelte'
+  import EmptyState from '../ui/EmptyState.svelte'
+  import ErrorState from '../ui/ErrorState.svelte'
+  import Button from '../ui/Button.svelte'
+  import Loading from '../ui/Loading.svelte'
+  import { api } from '../app/api.js'
+  import { go } from '../app/router.svelte.js'
+  import { session, logOut } from '../app/session.svelte.js'
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
+  import { bar } from '../app/strings/account.js'
+  import { space as sp } from '../app/strings/spaces.js'
+  import { pageView as t, actor, content as c } from '../app/strings/pages.js'
+
+  let { params } = $props()
+
+  let status = $state('loading')
+  let page = $state(null)
+
+  // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
+  let id = $derived(Number.parseInt(params.page, 10))
+  let base = $derived(`/s/${encodeURIComponent(params.key)}`)
+  let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
+  let crumbs = $derived(
+    page
+      ? [
+          { label: page.space_key, href: base },
+          ...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })),
+          { label: page.title },
+        ]
+      : [],
+  )
+
+  async function load(key, pageId) {
+    if (!Number.isInteger(pageId)) {
+      status = 'missing'
+      return
+    }
+    status = 'loading'
+    const res = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${pageId}`)
+    if (res.ok) {
+      page = res.data.page
+      status = 'ready'
+      const current = `${pageId}-${page.slug}`
+      if (params.page !== current) go(`${base}/p/${current}`, { replace: true })
+    } else {
+      status = res.status === 404 ? 'missing' : 'error'
+    }
+  }
+
+  $effect(() => {
+    load(params.key, id)
+  })
+</script>
+
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
+  adminLabel={bar.admin}
+  logoutLabel={sp.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
+/>
+<main class="main">
+  {#if status === 'loading'}
+    <Loading variant="rows" label={t.loading} />
+  {:else if status === 'missing'}
+    <EmptyState title={t.notFoundTitle} cause={t.notFound} action={{ label: t.backToSpace, href: base }} />
+  {:else if status === 'error'}
+    <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key, id) }} />
+  {:else}
+    <article class="page">
+      <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
+      <div class="title-row">
+        <h1 class="title">{page.title}</h1>
+        {#if canEdit}
+          <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
+        {/if}
+      </div>
+      <ActorLine
+        prefix={page.version === 1 ? actor.created : actor.edited}
+        name={page.updated_by}
+        viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
+        version={page.version}
+        at={page.updated_at}
+      />
+      <PageContent
+        html={page.html}
+        copyLabel={c.copy}
+        copiedLabel={c.copied}
+        diagramLabel={c.diagram}
+        openDiagramLabel={c.openDiagram}
+        loadingDiagramLabel={c.loadingDiagram}
+        diagramErrorTitle={c.diagramError}
+        closeDialogLabel={c.close}
+      />
+    </article>
+  {/if}
+</main>
+
+<style>
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    padding: var(--main-pad-top) var(--main-pad-x);
+  }
+
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    max-width: var(--content-max);
+  }
+
+  .title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-3);
+  }
+
+  .title {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 639px) {
+    .main {
+      padding-left: var(--main-pad-x-mobile);
+      padding-right: var(--main-pad-x-mobile);
+    }
+  }
+</style>

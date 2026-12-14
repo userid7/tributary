@@ -51,7 +51,7 @@ src/
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
-    pages.rs           [planned] create, update, move, restore, delete (soft)
+    pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, caller's role); planned: update, move, restore, delete (soft)]
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member (space admins; audited with before and after; the last-admin rule is checked after the write and rolled back by returning an error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>

@@ -168,7 +168,7 @@ It is our Storybook without the dependency. Use it to:
 | Rounder or sharper | `--r-1` to `--r-3` in `tokens.css` |
 | Denser or roomier | Spacing tokens `--s-1` to `--s-8` and the size tokens for rows and buttons |
 | New button style | `ui/Button.svelte` and `ui/IconButton.svelte` |
-| New page layout | `screens/PageView.svelte` (layout only) and `parts/RightRail.svelte` |
+| New page layout | `screens/Page.svelte` (layout only) and `parts/RightRail.svelte` |
 | New icon set | `ui/Icon.svelte` and its SVG map |
 
 Always update DESIGN.md first (CLAUDE.md rule), then the code.
@@ -269,3 +269,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
 - **Feature layers:** the rest of `parts/` and `screens/` (real Home content), and `editor/`.
 
+### Built (`web/`, ticket 18: create and view a page)
+
+- **Routes (lazy-loaded):** `/s/:key/p/:page` (`Page.svelte`; `:page` is `id-slug`, only the id is used, and a stale slug is replaced with `go(..., { replace: true })` once the page loads) and `/s/:key/new` (`NewPage.svelte`; `?parent=ID` creates under that page).
+- **Parts:** `ActorLine` (avatar, "Edited by" or "Created by" on version 1, optional via tag for agents, `vN`, relative time with the exact time in `title`; DESIGN 5.3) and `Breadcrumbs` (`nav` with an `ol`, last item is `aria-current="page"`).
+- **App modules:** `time.js` (`relativeTime`, `exactTime`) and `strings/pages.js`.
+- **Role handling:** the page response carries the caller's `role`; the New page button is shown to editors and admins only. `NewPage` shows "You can't create pages here" to viewers and the server answers `404` anyway. The empty space's "Create the first page" is now a real link to `/s/:key/new` (the "Coming soon" label is gone).
+- **States:** loading rows, 404 ("doesn't exist, or you don't have access"), server error with Try again; the create form keeps the text on failure and shows a title error under the field.
+- **Budget:** `Page` first load is 34.8 KB of 35 KB gzipped (it includes `PageContent`). The next addition to this screen must be lazy.
+- **Showcase:** `dev/showcase/PagesShowcase.svelte` (Breadcrumbs nested and top-level, ActorLine for a person and an agent).
