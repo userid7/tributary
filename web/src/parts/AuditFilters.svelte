@@ -33,7 +33,13 @@
     onchange?.()
   }
 
-  function handleDateChange() {
+  function handleFromChange(e) {
+    from = e.currentTarget.value
+    onchange?.()
+  }
+
+  function handleToChange(e) {
+    to = e.currentTarget.value
     onchange?.()
   }
 </script>
@@ -78,7 +84,7 @@
       name="audit-from"
       type="date"
       bind:value={from}
-      onchange={handleDateChange}
+      onchange={handleFromChange}
     />
   </div>
 
@@ -88,7 +94,7 @@
       name="audit-to"
       type="date"
       bind:value={to}
-      onchange={handleDateChange}
+      onchange={handleToChange}
     />
   </div>
 

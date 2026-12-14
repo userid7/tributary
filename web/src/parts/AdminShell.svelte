@@ -10,7 +10,10 @@
   let { current = 'users', children } = $props()
 
   let isAdmin = $derived(Boolean(session.user?.is_site_admin))
-  const items = [{ id: 'users', label: t.users, href: '/admin/users' }]
+  const items = [
+    { id: 'users', label: t.users, href: '/admin/users' },
+    { id: 'audit', label: t.audit, href: '/admin/audit' },
+  ]
 </script>
 
 <Header

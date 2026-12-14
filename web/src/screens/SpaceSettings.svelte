@@ -18,13 +18,25 @@
   let status = $state('loading')
   let space = $state(null)
   let Members = $state(null)
+  let Audit = $state(null)
 
   const base = $derived(`/s/${encodeURIComponent(params.key)}/settings`)
   let isAdmin = $derived(space?.role === 'admin')
-  let tab = $derived(isAdmin && route.path.endsWith('/members') ? 'members' : 'details')
+  let tab = $derived(
+    isAdmin && route.path.endsWith('/members')
+      ? 'members'
+      : isAdmin && route.path.endsWith('/audit')
+        ? 'audit'
+        : 'details',
+  )
   let items = $derived([
     { id: 'details', label: t.details, href: base },
-    ...(isAdmin ? [{ id: 'members', label: t.members, href: `${base}/members` }] : []),
+    ...(isAdmin
+      ? [
+          { id: 'members', label: t.members, href: `${base}/members` },
+          { id: 'audit', label: t.audit, href: `${base}/audit` },
+        ]
+      : []),
   ])
 
   async function loadSpace(key) {
@@ -42,9 +54,10 @@
     loadSpace(params.key)
   })
 
-  // The members tab (code and data) is only fetched for admins who open it.
+  // The members and audit tabs (code and data) are only fetched for admins who open them.
   $effect(() => {
     if (tab === 'members' && !Members) import('../parts/SpaceMembersPanel.svelte').then((m) => (Members = m.default))
+    if (tab === 'audit' && !Audit) import('../parts/AuditLogPanel.svelte').then((m) => (Audit = m.default))
   })
 
   async function saveDetails(name, description) {
@@ -88,6 +101,12 @@
     {#if tab === 'members'}
       {#if Members}
         <Members spaceKey={space.key} spaceName={space.name} onchanged={spaceChanged} />
+      {:else}
+        <Loading variant="rows" label={t.loading} />
+      {/if}
+    {:else if tab === 'audit'}
+      {#if Audit}
+        <Audit endpoint={`/api/spaces/${encodeURIComponent(space.key)}/audit`} showSpace={false} />
       {:else}
         <Loading variant="rows" label={t.loading} />
       {/if}
