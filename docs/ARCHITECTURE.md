@@ -52,7 +52,12 @@ src/
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
-    markdown.rs        [planned] normalise (alerts, [[links]]), extract links and @mentions
+    markdown/          [exists] pure functions over &str, no I/O
+      mod.rs           wiki_links(), headings(), shared comrak options; re-exports the interface below
+      normalise.rs     normalise(md): undo editor escaping, collapse blank runs (ported from M0)
+      render.rs        render(md, &dyn LinkResolver): comrak with a custom node formatter
+      tests.rs         unit tests plus the round trip over tests/fixtures/obsidian.md
+    mentions.rs        [planned] extract @mentions
   store/
     mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
     contract.rs        [exists] tests every adapter must pass
@@ -64,6 +69,19 @@ src/
       talk.rs files.rs [planned]
     blobs.rs           [planned] BlobStore trait + FsBlobs
 ```
+
+### Markdown module
+
+`domain::markdown` is four functions and one trait. Everything else is private.
+
+| Function | Purpose |
+|---|---|
+| `normalise(md) -> String` | Runs first on every save. Idempotent. Fenced code, inline code spans and front matter are copied verbatim. |
+| `render(md, &dyn LinkResolver) -> String` | Safe-mode HTML. `[[links]]` go through the resolver; `None` renders a `wikilink-missing` span. |
+| `wiki_links(md) -> Vec<WikiLink>` | Feeds the `page_links` rebuild. Ignores code and `%%` comments. |
+| `headings(md) -> Vec<Heading>` | "On this page". Anchors are the same ids `render` writes. |
+
+The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). The permission check lives in the caller's resolver: a page in a space the viewer cannot see resolves to `None`, so it renders exactly like a missing page and the markdown module never learns about permissions.
 
 ## 4. The port
 

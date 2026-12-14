@@ -113,7 +113,7 @@ Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it
 | Frontend | Svelte 5 + Vite, no SvelteKit. Single-page app with a small History API router of our own (`web/src/router.ts`). Tiptap and Mermaid load with `import()` only on pages that need them. The built `web/dist/` is committed and embedded with rust-embed, so `cargo build` needs no Node. Node (or Bun) is needed only to change the frontend; CI rebuilds and fails if `web/dist/` differs. axum serves `index.html` for any path outside `/api`, `/mcp`, `/files`, `/assets`. |
 | API | JSON under `/api/*`. Handlers parse input, call the same domain functions as MCP, and serialise the result. Page bodies come back as Markdown plus comrak-rendered HTML (safe mode), which the client inserts with `{@html}`. |
 | Database | rusqlite 0.44 `bundled`, hand-rolled pool, `PRAGMA user_version` migrations |
-| Markdown | comrak 1.4 safe mode (raw HTML dropped, no sanitizer needed) |
+| Markdown | comrak 1.4 safe mode (raw HTML dropped, no sanitizer needed), `default-features = false`. Extensions on: table, strikethrough, tasklist, autolink, footnotes, inline footnotes, highlight, math dollars, `ofm_callouts`, `ofm_comments`, `ofm_block_ids`, wikilinks (title after pipe), front matter. Module: `src/domain/markdown/`. |
 | Editor | Tiptap 3 + `@tiptap/markdown`, custom nodes for `[[links]]`, alerts and Mermaid; server normalises Markdown on save. Built assets embedded with rust-embed 8.14 |
 | Diagrams | mermaid 12.4.1 ESM, vendored, lazy-loaded, `securityLevel: 'strict'` |
 | Search | SQLite FTS5, `unicode61 remove_diacritics 2`, `prefix='2 3'` |
@@ -318,6 +318,16 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 - Mentions: `@username`. Only matched when the username exists, and never inside code.
 - Attachments and images: normal Markdown links to `/files/<sha256>/<filename>`
 - Raw HTML: not supported. comrak drops it.
+
+**Rendering decisions** (`src/domain/markdown/`):
+
+- Wiki link target syntax: a space prefix is recognised only when the text before the first `:` is a valid space key (`[a-z0-9-]{2,32}`) and no whitespace follows the colon, so `[[Re: plan]]` is a page title, not a space link. `#^id` is a block target, `#text` a heading target (anchored with the same slug as heading ids).
+- A resolved link renders `<a class="wikilink" href="...">`. An unresolved one renders `<span class="wikilink wikilink-missing" data-title data-space>`; the client turns it into the "create this page" link. The resolver returns `None` both for a missing page and for a space the viewer cannot see, so the two are byte-identical and reveal nothing.
+- Link text: the `|label`, else the title, else `Title > Heading` for a heading link.
+- Heading ids are comrak's GFM slug, unique per page (`rollback`, `rollback-1`). `# Title ^id` also emits an empty `<a id="^id">`. Other blocks get `id="^id"` directly, so `[[Page#^id]]` links to `#^id`.
+- Callouts: `<div class="callout callout-LOOK" data-callout="TYPE">` with a `.callout-title` and a `.callout-content`. `+` or `-` renders `<details>` (with `open` for `+`) and the title becomes `<summary>`. LOOK is one of note, tip, important, warning, caution (DESIGN.md 5.7 mapping). An unknown type gets the note look, `data-callout="note"` and the title "Note".
+- Math renders as comrak's `<span data-math-style>` wrappers around the unrendered source; a client renderer can come later.
+- `normalise` unescapes `\$` only when two or more appear on a line, so a lone `\$5` stays a price. A trailing `\^id` is unescaped only at the end of a line.
 
 **On every save** (web or MCP), the domain layer runs these steps in one transaction:
 
