@@ -458,14 +458,30 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 Setting up an agent must take one copy and one paste. A guided page under Profile, API keys:
 
-1. **Pick the agent:** Claude Code, Claude Desktop, Cursor, or "Other MCP client".
+1. **Pick the agent:** Claude Code, Claude Desktop, Codex, Antigravity, T3 Code, Cursor, or "Other MCP client" (supported clients below).
 2. **Name and create the key:** the name defaults to the agent's name and becomes the `via` label. The field says plainly that this name is your agent's identity and that **everyone who can see your edits sees it**, as "<your name> · via <key name>", in history, recent changes, diffs and notifications. Nothing private belongs in it.
 3. **Copy one of two things,** both prefilled with this server's URL and the new key, shown once:
    - the exact setup command or config snippet for that agent, or
    - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
-4. **Check it:** the page waits for the key's first call (`last_used_at`) and says "Connected: Claude Code listed 3 spaces" or what to fix.
+4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: claude-code 2.1 made its first call." (the client name it announced). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
 
-The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left.
+The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left. Key names are unique per person, ignoring case.
+
+`GET /SKILL.md` needs no key: it holds no secrets, and opening it in a browser is the quickest "can this machine reach the server?" check.
+
+**Supported clients** (setup text checked against each client's docs in December 2026; check again when M2 ships):
+
+| Client | How it connects |
+|---|---|
+| Claude Code | `claude mcp add --transport http --scope user trib <url>/mcp --header "Authorization: Bearer <key>"` |
+| Claude Desktop | Its config file runs local servers only, so it uses the `mcp-remote` bridge (`npx -y mcp-remote <url>/mcp --header Authorization:${TRIB_AUTH}`), which needs Node.js. Sign-in through Desktop's own connector settings needs OAuth: a later decision. |
+| Codex | `codex mcp add trib --url <url>/mcp --bearer-token-env-var TRIB_TOKEN`, or `[mcp_servers.trib]` with `url` and `bearer_token_env_var` in `~/.codex/config.toml`. The key lives in the `TRIB_TOKEN` environment variable, not in the file. |
+| Antigravity | `mcp_config.json` (global, or `.agents/mcp_config.json` in a workspace) with `serverUrl` and an `Authorization` header. |
+| T3 Code | Runs other agents, so connect the agent you use inside it (Codex or Claude Code). Or add `mcp-remote` as a local server in its MCP Gateway (Labs), which shares it with every agent in T3 Code. |
+| Cursor | `~/.cursor/mcp.json` with `url` and an `Authorization` header. |
+| Other MCP client | Name, URL, Streamable HTTP transport, and the `Authorization: Bearer` header. |
+
+Adding a client is one entry in the UI's strings for this page; nothing on the server changes.
 
 ## 13. Security and operations
 

@@ -432,7 +432,7 @@ Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 
 
 - **Space settings:** tabs across the top of the main column (Details, Members and roles, Trash, Audit log), each its own URL. Selected tab: `--action` text, weight 600, 2 px `--action` bottom border. On narrow screens the tab row scrolls in its own box. The sidebar keeps the page tree and gains a "Space settings" row, shown only to space admins.
 - **Site admin:** its own sidebar (Users, Groups, Spaces, Audit log, then "Back to <last space>"), reached from "Site admin" in the avatar menu, shown only to site admins. Under 860 px it becomes a row of 44 px tabs under the header.
-- **Your account:** Profile and Change password are rows under "Your account" in the sidebar (later API keys and notifications), a row of links at phone width.
+- **Your account:** Profile and Change password are rows under "Your account" in the sidebar API keys (M2), and notifications later; a row of links at phone width.
 
 ### 5.17 Data table
 
@@ -470,6 +470,16 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 - **Move to:** a dialog with a radio list of the space's tree and a Position select, with a "New place:" preview. The page itself and its children are listed but disabled, with the reason beside them.
 - **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers.
 
+### 5.23 API keys and Connect an agent (M2)
+
+- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used (with "Last seen as <client> <version>" or "No agent has used it yet"), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client name is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
+- **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" and "It can't", ending "Same permissions as you, never more."
+- **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
+  1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
+  2. Name the key: defaults to the agent's name. The visible hint (never a tooltip) says the name is the agent's identity and everyone who can see your edits sees it as "<your name> · via <key name>". After creation it becomes the secret reveal (§5.11) and repeats that sentence.
+  3. Connect it: in-page tabs (`role="tablist"`, arrow keys) for the setup command or config and for a prompt to paste into the agent. Snippets wrap instead of scrolling, so the key is never hidden. A primary Copy and "Copy it now. You won't see this key again." Clients that can't configure themselves get a note and "Show the config" instead of a prompt.
+  4. Check the connection: Waiting (static clock icon, no animation), Connected (TIP look, client name), No call after 2 minutes (IMPORTANT look, three causes with fixes), or Key revoked (CAUTION look, Start again).
+
 ## 6. States (R-27)
 
 Every list and every data view has three states written out. Each one names the cause and the next action.
@@ -496,6 +506,8 @@ Every list and every data view has three states written out. Each one names the 
 | Spaces (site admin) | "No spaces yet. Create the first space so your team has somewhere to write." + Create the first space | "Loading spaces…" | as above |
 | Audit log | "No events yet. Logins and every change to users, groups, spaces, roles and the page tree show up here." Filtered: "No events match these filters." + Clear filters | "Loading events…" | as above |
 | History | "This page has one version so far, v1." | "Loading versions…" | as above |
+| API keys | "No API keys yet. A key lets an agent like Claude Code or Codex search, read and edit this wiki for you, with exactly your permissions. Everything it changes is marked with the key's name, like 'via Claude Code'." + Connect an agent | "Loading your API keys…" | "Couldn't load your API keys. Reload the page, or check that the server is running." + Load keys again |
+| Create key | n/a | "Creating key…" | "Key not created. Your choices are kept. Check your connection and try again." |
 
 Tributary is a single-page app, so every data view needs its own loading state. Show it only after 300 ms, so fast loads never flash.
 
