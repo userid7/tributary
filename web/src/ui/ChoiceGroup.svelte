@@ -8,7 +8,6 @@
     error = undefined,
     id = undefined,
     onchange = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
@@ -85,7 +84,6 @@
 <div class="field" data-error={error ? 'true' : undefined}>
   <span id={labelId} class="label">{label}</span>
   <div
-    {...rest}
     id={groupId}
     class="group"
     role="radiogroup"

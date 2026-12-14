@@ -131,3 +131,93 @@ pub async fn detail(
         Err(e) => error_response(e),
     }
 }
+
+pub async fn reset_password(
+    State(st): State<AppState>,
+    AuthUser(actor): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(username): Path<String>,
+) -> Response {
+    let _one_hash_at_a_time = st.hash_gate.acquire().await;
+    let res = st
+        .db
+        .write(move |tx| {
+            users::reset_password(tx, users::Actor::User(&actor), &username, &client, now())
+        })
+        .await;
+    match res {
+        Ok(r) => Json(json!({
+            "user": user_summary_json(&r.user),
+            "temporary_password": r.temporary_password,
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn deactivate(
+    State(st): State<AppState>,
+    AuthUser(actor): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(username): Path<String>,
+) -> Response {
+    let res = st
+        .db
+        .write(move |tx| {
+            users::deactivate(tx, users::Actor::User(&actor), &username, &client, now())
+        })
+        .await;
+    match res {
+        Ok(u) => Json(json!({ "user": user_summary_json(&u) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn reactivate(
+    State(st): State<AppState>,
+    AuthUser(actor): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(username): Path<String>,
+) -> Response {
+    let res = st
+        .db
+        .write(move |tx| {
+            users::reactivate(tx, users::Actor::User(&actor), &username, &client, now())
+        })
+        .await;
+    match res {
+        Ok(u) => Json(json!({ "user": user_summary_json(&u) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SiteAdminBody {
+    site_admin: bool,
+}
+
+pub async fn set_site_admin(
+    State(st): State<AppState>,
+    AuthUser(actor): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(username): Path<String>,
+    Json(body): Json<SiteAdminBody>,
+) -> Response {
+    let res = st
+        .db
+        .write(move |tx| {
+            users::set_site_admin(
+                tx,
+                users::Actor::User(&actor),
+                &username,
+                body.site_admin,
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match res {
+        Ok(u) => Json(json!({ "user": user_summary_json(&u) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}

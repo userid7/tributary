@@ -248,4 +248,144 @@ describe('Admin User detail', () => {
     render(App)
     expect(await screen.findByText("This page doesn't exist, or you don't have access to it.")).toBeTruthy()
   })
+
+  it('resets password via ConfirmDialog and reveals temporary password once', async () => {
+    visit('/admin/users/bob')
+    const bobActive = { ...sampleUsers[1], status: 'active', deactivated_at: null, must_change_password: false }
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: bobActive, spaces: [], groups: [] })
+      }
+      if (url === '/api/admin/users/bob/reset-password' && init?.method === 'POST') {
+        return json(200, {
+          user: { ...bobActive, must_change_password: true },
+          temporary_password: 'reset-once-secret-abc',
+        })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Bob Builder' })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Reset password' })
+    expect(within(confirm).getByText(/End Bob Builder's open sessions/)).toBeTruthy()
+
+    await fireEvent.click(within(confirm).getByRole('button', { name: 'Reset password' }))
+    const reveal = await screen.findByRole('dialog', { name: 'Temporary password' })
+    expect(within(reveal).getByText('reset-once-secret-abc')).toBeTruthy()
+    expect(within(reveal).getByText("Copy it now. You won't see this password again.")).toBeTruthy()
+    expect(within(reveal).getByRole('button', { name: 'Copy password' })).toBeTruthy()
+
+    await fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('reset-once-secret-abc')).toBeNull()
+  })
+
+  it('deactivates with ConfirmDialog, reactivates, and toggles site admin with revoke confirm', async () => {
+    visit('/admin/users/bob')
+    let bobUser = { ...sampleUsers[1], status: 'active', deactivated_at: null, is_site_admin: false }
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: bobUser, spaces: [], groups: [] })
+      }
+      if (url === '/api/admin/users/bob/deactivate' && init?.method === 'POST') {
+        bobUser = { ...bobUser, status: 'deactivated', deactivated_at: 500 }
+        return json(200, { user: bobUser })
+      }
+      if (url === '/api/admin/users/bob/reactivate' && init?.method === 'POST') {
+        bobUser = { ...bobUser, status: 'active', deactivated_at: null }
+        return json(200, { user: bobUser })
+      }
+      if (url === '/api/admin/users/bob/site-admin' && init?.method === 'PUT') {
+        const body = JSON.parse(init.body)
+        bobUser = { ...bobUser, is_site_admin: body.site_admin }
+        return json(200, { user: bobUser })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Bob Builder' })
+
+    // Deactivate with ConfirmDialog updates status in place.
+    await fireEvent.click(screen.getByRole('button', { name: 'Deactivate user' }))
+    const deactDialog = await screen.findByRole('dialog', { name: 'Deactivate user' })
+    await fireEvent.click(within(deactDialog).getByRole('button', { name: 'Deactivate user' }))
+    expect(await screen.findByRole('button', { name: 'Reactivate user' })).toBeTruthy()
+    expect(screen.getByText('Deactivated')).toBeTruthy()
+
+    // Reactivate updates status back in place.
+    await fireEvent.click(screen.getByRole('button', { name: 'Reactivate user' }))
+    expect(await screen.findByRole('button', { name: 'Deactivate user' })).toBeTruthy()
+    expect(screen.getByText('Active')).toBeTruthy()
+
+    // Granting site admin applies immediately.
+    const adminSwitch = screen.getByRole('switch', { name: 'Site admin' })
+    expect(adminSwitch.getAttribute('aria-checked')).toBe('false')
+    await fireEvent.click(adminSwitch)
+    await waitFor(() => expect(adminSwitch.getAttribute('aria-checked')).toBe('true'))
+
+    // Revoking site admin asks for confirmation; Cancel keeps it On.
+    await fireEvent.click(adminSwitch)
+    const revokeDialog = await screen.findByRole('dialog', { name: 'Remove site admin access' })
+    await fireEvent.click(within(revokeDialog).getByRole('button', { name: 'Cancel' }))
+    expect(adminSwitch.getAttribute('aria-checked')).toBe('true')
+    expect(
+      globalThis.fetch.mock.calls.filter(([u, i]) => u.endsWith('/site-admin') && i?.method === 'PUT'),
+    ).toHaveLength(1)
+
+    // Confirming revoke turns it Off.
+    await fireEvent.click(adminSwitch)
+    const revokeAgain = await screen.findByRole('dialog', { name: 'Remove site admin access' })
+    await fireEvent.click(within(revokeAgain).getByRole('button', { name: 'Remove site admin' }))
+    await waitFor(() => expect(adminSwitch.getAttribute('aria-checked')).toBe('false'))
+  })
+
+  it('disables own site admin switch and deactivate button with aria-describedby pointing to guard note', async () => {
+    visit('/admin/users/alice')
+    as(admin, (url) => {
+      if (url === '/api/admin/users/alice') {
+        return json(200, { user: sampleUsers[0], spaces: [], groups: [] })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Alice Admin' })
+
+    const adminSwitch = screen.getByRole('switch', { name: 'Site admin' })
+    const deactivateBtn = screen.getByRole('button', { name: 'Deactivate user' })
+    expect(adminSwitch.disabled).toBe(true)
+    expect(deactivateBtn.disabled).toBe(true)
+
+    const switchDesc = adminSwitch.getAttribute('aria-describedby')
+    const btnDesc = deactivateBtn.getAttribute('aria-describedby')
+    expect(switchDesc).toBeTruthy()
+    expect(btnDesc).toBe(switchDesc)
+    expect(document.getElementById(switchDesc)?.textContent).toBe(
+      'You cannot remove your own site admin access or deactivate your own account.',
+    )
+  })
+
+  it('shows FormAlert when the server refuses an action with 422', async () => {
+    visit('/admin/users/bob')
+    const bobAdmin = { ...sampleUsers[1], status: 'active', deactivated_at: null, is_site_admin: true }
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: bobAdmin, spaces: [], groups: [] })
+      }
+      if (url === '/api/admin/users/bob/deactivate' && init?.method === 'POST') {
+        return json(422, { code: 'invalid', message: 'The site needs at least one active site admin.' })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Bob Builder' })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Deactivate user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Deactivate user' })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate user' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The site needs at least one active site admin.')
+    expect(screen.getByText('Active')).toBeTruthy()
+  })
 })

@@ -1,10 +1,11 @@
-//! Site admin user management: list, create with temporary password, and detail
+//! Site admin user management: list, create with temporary password, detail,
+//! password reset, deactivation, reactivation and site admin flag
 //! (SPEC sections 6, 8 and 13). Sync and I/O free: the caller passes `now`.
 
 use serde_json::json;
 
 use crate::domain::auth::{self, Client};
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, UserId};
 use crate::store::{
     NewAuditEvent, NewUser, SpaceView, Tx, User, UserGroup, UserQuery, UserStatusFilter,
     UserSummary,
@@ -27,6 +28,18 @@ pub struct UserPage {
 pub struct CreatedUser {
     pub user: UserSummary,
     pub temporary_password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResetPassword {
+    pub user: UserSummary,
+    pub temporary_password: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Actor<'a> {
+    User(&'a User),
+    Cli,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +213,207 @@ pub fn user_detail(tx: &mut dyn Tx, actor: &User, username: &str) -> Result<User
         spaces,
         groups,
     })
+}
+
+fn check_actor(
+    actor: Actor<'_>,
+    client: &Client,
+) -> Result<(Option<UserId>, &'static str, Option<String>)> {
+    match actor {
+        Actor::User(u) => {
+            if !u.is_site_admin || u.deactivated_at.is_some() {
+                return Err(Error::Forbidden);
+            }
+            let via = if client.web { "web" } else { "cli" };
+            Ok((Some(u.id), via, client.ip.clone()))
+        }
+        Actor::Cli => {
+            if client.web {
+                return Err(Error::Forbidden);
+            }
+            Ok((None, "cli", None))
+        }
+    }
+}
+
+fn audit_user_action(
+    tx: &mut dyn Tx,
+    actor_info: (Option<UserId>, &'static str, Option<String>),
+    target_id: UserId,
+    action: &str,
+    detail: serde_json::Value,
+    now: i64,
+) -> Result<()> {
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: actor_info.0,
+        actor_via: Some(actor_info.1.into()),
+        action: action.into(),
+        target_type: Some("user".into()),
+        target_id: Some(target_id.0),
+        detail: detail.to_string(),
+        ip: actor_info.2,
+    })
+}
+
+/// Site admins or CLI. Generates a new one-time temporary password, sets `must_change_password`,
+/// clears login lockout, ends all sessions for the user, and audits `user.password_reset`.
+pub fn reset_password(
+    tx: &mut dyn Tx,
+    actor: Actor<'_>,
+    username: &str,
+    client: &Client,
+    now: i64,
+) -> Result<ResetPassword> {
+    let actor_info = check_actor(actor, client)?;
+    let target = tx.user_by_name(username)?.ok_or(Error::NotFound)?;
+    let temporary_password = generate_temp_password()?;
+    let password_hash = auth::hash_password(&temporary_password)?;
+    tx.set_password(target.id, &password_hash, true)?;
+    tx.set_login_state(target.id, 0, None)?;
+    let sessions_ended = tx.delete_sessions(target.id)?;
+    audit_user_action(
+        tx,
+        actor_info,
+        target.id,
+        "user.password_reset",
+        json!({
+            "username": target.username,
+            "before": { "must_change_password": target.must_change_password },
+            "after": { "must_change_password": true },
+            "sessions_ended": sessions_ended,
+        }),
+        now,
+    )?;
+    let user = tx.user_summary_by_name(username)?.ok_or(Error::NotFound)?;
+    Ok(ResetPassword {
+        user,
+        temporary_password,
+    })
+}
+
+/// Site admins or CLI. Deactivates the user, ends all their sessions in the same transaction,
+/// and audits `user.deactivated`. Refuses self-deactivation and leaving zero active site admins.
+pub fn deactivate(
+    tx: &mut dyn Tx,
+    actor: Actor<'_>,
+    username: &str,
+    client: &Client,
+    now: i64,
+) -> Result<UserSummary> {
+    let actor_info = check_actor(actor, client)?;
+    let target = tx.user_by_name(username)?.ok_or(Error::NotFound)?;
+    if let Actor::User(u) = actor
+        && u.id == target.id
+    {
+        return Err(Error::Invalid("You cannot deactivate your own account."));
+    }
+    if target.deactivated_at.is_some() {
+        return tx.user_summary_by_name(username)?.ok_or(Error::NotFound);
+    }
+    if target.is_site_admin && tx.active_site_admin_count()? <= 1 {
+        return Err(Error::Invalid(
+            "The site needs at least one active site admin.",
+        ));
+    }
+    tx.set_deactivated(target.id, Some(now))?;
+    let sessions_ended = tx.delete_sessions(target.id)?;
+    audit_user_action(
+        tx,
+        actor_info,
+        target.id,
+        "user.deactivated",
+        json!({
+            "username": target.username,
+            "before": { "status": "active", "deactivated_at": serde_json::Value::Null },
+            "after": { "status": "deactivated", "deactivated_at": now },
+            "sessions_ended": sessions_ended,
+        }),
+        now,
+    )?;
+    tx.user_summary_by_name(username)?.ok_or(Error::NotFound)
+}
+
+/// Site admins or CLI. Clears deactivation so the same account regains access, and audits `user.reactivated`.
+pub fn reactivate(
+    tx: &mut dyn Tx,
+    actor: Actor<'_>,
+    username: &str,
+    client: &Client,
+    now: i64,
+) -> Result<UserSummary> {
+    let actor_info = check_actor(actor, client)?;
+    let target = tx.user_by_name(username)?.ok_or(Error::NotFound)?;
+    let Some(prev_deactivated_at) = target.deactivated_at else {
+        return tx.user_summary_by_name(username)?.ok_or(Error::NotFound);
+    };
+    tx.set_deactivated(target.id, None)?;
+    audit_user_action(
+        tx,
+        actor_info,
+        target.id,
+        "user.reactivated",
+        json!({
+            "username": target.username,
+            "before": { "status": "deactivated", "deactivated_at": prev_deactivated_at },
+            "after": { "status": "active", "deactivated_at": serde_json::Value::Null },
+        }),
+        now,
+    )?;
+    tx.user_summary_by_name(username)?.ok_or(Error::NotFound)
+}
+
+/// Site admins or CLI. Grants or revokes the site admin flag, and audits `user.site_admin_granted`
+/// or `user.site_admin_revoked`. Refuses self-revocation and leaving zero active site admins.
+pub fn set_site_admin(
+    tx: &mut dyn Tx,
+    actor: Actor<'_>,
+    username: &str,
+    site_admin: bool,
+    client: &Client,
+    now: i64,
+) -> Result<UserSummary> {
+    let actor_info = check_actor(actor, client)?;
+    let target = tx.user_by_name(username)?.ok_or(Error::NotFound)?;
+    if !site_admin
+        && let Actor::User(u) = actor
+        && u.id == target.id
+    {
+        return Err(Error::Invalid(
+            "You cannot remove your own site admin access.",
+        ));
+    }
+    if target.is_site_admin == site_admin {
+        return tx.user_summary_by_name(username)?.ok_or(Error::NotFound);
+    }
+    if !site_admin
+        && target.is_site_admin
+        && target.deactivated_at.is_none()
+        && tx.active_site_admin_count()? <= 1
+    {
+        return Err(Error::Invalid(
+            "The site needs at least one active site admin.",
+        ));
+    }
+    tx.set_site_admin(target.id, site_admin)?;
+    let action = if site_admin {
+        "user.site_admin_granted"
+    } else {
+        "user.site_admin_revoked"
+    };
+    audit_user_action(
+        tx,
+        actor_info,
+        target.id,
+        action,
+        json!({
+            "username": target.username,
+            "before": { "is_site_admin": target.is_site_admin },
+            "after": { "is_site_admin": site_admin },
+        }),
+        now,
+    )?;
+    tx.user_summary_by_name(username)?.ok_or(Error::NotFound)
 }
 
 #[cfg(test)]
@@ -493,6 +707,333 @@ mod tests {
             assert!(matches!(
                 db.read(move |tx| user_detail(tx, &alice, "nobody")).await,
                 Err(Error::NotFound)
+            ));
+        });
+    }
+
+    #[test]
+    fn non_admins_cannot_run_user_actions() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let _alice = make_user(&db, "alice", true).await;
+            let bob = make_user(&db, "bob", false).await;
+
+            for res in [
+                db.write({
+                    let b = bob.clone();
+                    move |tx| {
+                        reset_password(tx, Actor::User(&b), "alice", &Client::web(None), 10)
+                            .map(|_| ())
+                    }
+                })
+                .await,
+                db.write({
+                    let b = bob.clone();
+                    move |tx| deactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                })
+                .await,
+                db.write({
+                    let b = bob.clone();
+                    move |tx| reactivate(tx, Actor::User(&b), "alice", &Client::web(None), 10).map(|_| ())
+                })
+                .await,
+                db.write({
+                    let b = bob.clone();
+                    move |tx| {
+                        set_site_admin(tx, Actor::User(&b), "alice", false, &Client::web(None), 10)
+                            .map(|_| ())
+                    }
+                })
+                .await,
+            ] {
+                assert!(matches!(res, Err(Error::Forbidden)));
+            }
+        });
+    }
+
+    #[test]
+    fn reset_password_returns_temp_once_ends_sessions_and_audits_before_after() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let alice = make_user(&db, "alice", true).await;
+            let _bob = make_user(&db, "bob", false).await;
+
+            let LoginOutcome::Success { token, .. } = db
+                .write(|tx| login(tx, "bob", PW, &Client::web(None), 10))
+                .await
+                .unwrap()
+            else {
+                panic!("bob login");
+            };
+
+            let reset = db
+                .write(move |tx| {
+                    reset_password(
+                        tx,
+                        Actor::User(&alice),
+                        "bob",
+                        &Client::web(Some("198.51.100.3".into())),
+                        20,
+                    )
+                })
+                .await
+                .unwrap();
+            assert!(reset.temporary_password.chars().count() >= 12);
+            assert!(reset.user.must_change_password);
+
+            // Existing session ended and old password stopped working.
+            let t = token.clone();
+            assert!(matches!(
+                db.read(move |tx| authenticate(tx, &t, 21)).await,
+                Err(Error::Unauthenticated)
+            ));
+            assert!(matches!(
+                db.write(|tx| login(tx, "bob", PW, &Client::web(None), 22))
+                    .await
+                    .unwrap(),
+                LoginOutcome::BadCredentials
+            ));
+
+            // New temporary password works and forces a password change.
+            let temp = reset.temporary_password.clone();
+            let LoginOutcome::Success { user, token: new_tok } = db
+                .write(move |tx| login(tx, "bob", &temp, &Client::web(None), 23))
+                .await
+                .unwrap()
+            else {
+                panic!("login with reset password");
+            };
+            assert!(user.must_change_password);
+            assert!(matches!(
+                db.read(move |tx| authenticate(tx, &new_tok, 24)).await,
+                Err(Error::PasswordChangeRequired)
+            ));
+
+            // Audit carries before/after and never the temporary password.
+            let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            let ev = events
+                .iter()
+                .find(|e| e.event.action == "user.password_reset")
+                .expect("user.password_reset event");
+            assert_eq!(ev.event.ip.as_deref(), Some("198.51.100.3"));
+            assert!(!ev.event.detail.contains(&reset.temporary_password));
+            let detail: serde_json::Value = serde_json::from_str(&ev.event.detail).unwrap();
+            assert_eq!(detail["before"]["must_change_password"], false);
+            assert_eq!(detail["after"]["must_change_password"], true);
+            assert_eq!(detail["sessions_ended"], 1);
+        });
+    }
+
+    #[test]
+    fn deactivate_and_reactivate_preserve_account_history_and_display_name() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let alice = make_user(&db, "alice", true).await;
+            let bob = db
+                .write(|tx| {
+                    let id = create_user(tx, "bob", "Bob Author", PW, false, 1)?;
+                    Ok(tx.user(id)?.unwrap())
+                })
+                .await
+                .unwrap();
+
+            let bob_id = bob.id;
+            let page_id = db
+                .write(move |tx| {
+                    let eng = create_space(tx, &alice, "eng", "Engineering", &Client::web(None), 5)?;
+                    tx.set_user_role(eng.space.id, bob_id, Role::Editor)?;
+                    let saved = tx.save_page(&crate::store::PageWrite {
+                        id: None,
+                        space_id: eng.space.id,
+                        parent_id: None,
+                        position: 0,
+                        slug: "notes".into(),
+                        title: "Notes".into(),
+                        body: "Written by Bob".into(),
+                        base_version: None,
+                        actor_id: bob_id,
+                        via: None,
+                        summary: "initial".into(),
+                        now: 6,
+                    })?;
+                    Ok(saved.id)
+                })
+                .await
+                .unwrap();
+
+            let LoginOutcome::Success { token, .. } = db
+                .write(|tx| login(tx, "bob", PW, &Client::web(None), 10))
+                .await
+                .unwrap()
+            else {
+                panic!("bob login");
+            };
+
+            let alice = db.read(|tx| tx.user_by_name("alice")).await.unwrap().unwrap();
+            let deactivated = db
+                .write({
+                    let a = alice.clone();
+                    move |tx| deactivate(tx, Actor::User(&a), "bob", &Client::web(None), 30)
+                })
+                .await
+                .unwrap();
+            assert_eq!(deactivated.deactivated_at, Some(30));
+
+            // Session ended and login blocked with Deactivated.
+            let t = token.clone();
+            assert!(matches!(
+                db.read(move |tx| authenticate(tx, &t, 31)).await,
+                Err(Error::Unauthenticated)
+            ));
+            assert!(matches!(
+                db.write(|tx| login(tx, "bob", PW, &Client::web(None), 32))
+                    .await
+                    .unwrap(),
+                LoginOutcome::Deactivated
+            ));
+
+            // Name stays readable on pages and audit events after deactivation.
+            let (page, author, detail, events) = db
+                .read({
+                    let a = alice.clone();
+                    move |tx| {
+                        let page = tx.page(page_id)?.unwrap();
+                        let author = tx.user(page.created_by)?.unwrap();
+                        let detail = user_detail(tx, &a, "bob")?;
+                        let events = tx.audit_events(20)?;
+                        Ok((page, author, detail, events))
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(page.created_by, bob_id);
+            assert_eq!(author.display_name, "Bob Author");
+            assert_eq!(detail.user.display_name, "Bob Author");
+            assert_eq!(detail.spaces.len(), 1);
+            assert!(
+                events
+                    .iter()
+                    .any(|e| e.event.action == "auth.login" && e.event.actor_id == Some(bob_id))
+            );
+            let deact_ev = events
+                .iter()
+                .find(|e| e.event.action == "user.deactivated")
+                .expect("user.deactivated event");
+            let deact_detail: serde_json::Value =
+                serde_json::from_str(&deact_ev.event.detail).unwrap();
+            assert_eq!(deact_detail["before"]["status"], "active");
+            assert_eq!(deact_detail["after"]["status"], "deactivated");
+            assert_eq!(deact_detail["after"]["deactivated_at"], 30);
+
+            // Reactivating restores access with the same account.
+            let reactivated = db
+                .write(move |tx| reactivate(tx, Actor::User(&alice), "bob", &Client::web(None), 40))
+                .await
+                .unwrap();
+            assert_eq!(reactivated.deactivated_at, None);
+            assert_eq!(reactivated.id, bob_id);
+            assert!(matches!(
+                db.write(|tx| login(tx, "bob", PW, &Client::web(None), 41))
+                    .await
+                    .unwrap(),
+                LoginOutcome::Success { .. }
+            ));
+            let events = db.read(|tx| tx.audit_events(5)).await.unwrap();
+            let react_ev = events
+                .iter()
+                .find(|e| e.event.action == "user.reactivated")
+                .expect("user.reactivated event");
+            let react_detail: serde_json::Value =
+                serde_json::from_str(&react_ev.event.detail).unwrap();
+            assert_eq!(react_detail["before"]["status"], "deactivated");
+            assert_eq!(react_detail["before"]["deactivated_at"], 30);
+            assert_eq!(react_detail["after"]["status"], "active");
+        });
+    }
+
+    #[test]
+    fn site_admin_flag_guards_against_self_and_last_active_admin() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let alice = make_user(&db, "alice", true).await;
+            let _bob = make_user(&db, "bob", false).await;
+
+            // Cannot demote or deactivate yourself even when another admin exists.
+            let a1 = alice.clone();
+            db.write(move |tx| {
+                set_site_admin(tx, Actor::User(&a1), "bob", true, &Client::web(None), 10)
+            })
+            .await
+            .unwrap();
+
+            let self_revoke = db
+                .write({
+                    let a = alice.clone();
+                    move |tx| {
+                        set_site_admin(tx, Actor::User(&a), "alice", false, &Client::web(None), 11)
+                    }
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                self_revoke,
+                Error::Invalid("You cannot remove your own site admin access.")
+            ));
+
+            let self_deact = db
+                .write({
+                    let a = alice.clone();
+                    move |tx| deactivate(tx, Actor::User(&a), "alice", &Client::web(None), 12)
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                self_deact,
+                Error::Invalid("You cannot deactivate your own account.")
+            ));
+
+            // Demoting bob succeeds and audits before/after.
+            db.write({
+                let a = alice.clone();
+                move |tx| {
+                    set_site_admin(tx, Actor::User(&a), "bob", false, &Client::web(None), 13)
+                }
+            })
+            .await
+            .unwrap();
+
+            let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            let grant = events
+                .iter()
+                .find(|e| e.event.action == "user.site_admin_granted")
+                .unwrap();
+            let g_detail: serde_json::Value = serde_json::from_str(&grant.event.detail).unwrap();
+            assert_eq!(g_detail["before"]["is_site_admin"], false);
+            assert_eq!(g_detail["after"]["is_site_admin"], true);
+            let revoke = events
+                .iter()
+                .find(|e| e.event.action == "user.site_admin_revoked")
+                .unwrap();
+            let r_detail: serde_json::Value = serde_json::from_str(&revoke.event.detail).unwrap();
+            assert_eq!(r_detail["before"]["is_site_admin"], true);
+            assert_eq!(r_detail["after"]["is_site_admin"], false);
+
+            // Last active site admin cannot be deactivated or demoted via CLI either.
+            let last_deact = db
+                .write(|tx| deactivate(tx, Actor::Cli, "alice", &Client::default(), 20))
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                last_deact,
+                Error::Invalid("The site needs at least one active site admin.")
+            ));
+            let last_revoke = db
+                .write(|tx| set_site_admin(tx, Actor::Cli, "alice", false, &Client::default(), 21))
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                last_revoke,
+                Error::Invalid("The site needs at least one active site admin.")
             ));
         });
     }

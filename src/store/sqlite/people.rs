@@ -145,6 +145,28 @@ impl PeopleStore for SqliteTx<'_> {
         Ok(())
     }
 
+    fn set_site_admin(&mut self, id: UserId, is_site_admin: bool) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE users SET is_site_admin = ?2 WHERE id = ?1",
+                params![id.0, is_site_admin as i64],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn active_site_admin_count(&mut self) -> Result<u64> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM users WHERE is_site_admin = 1 AND deactivated_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage_err)?;
+        Ok(count as u64)
+    }
+
     fn set_profile(&mut self, id: UserId, display_name: &str, email: Option<&str>) -> Result<()> {
         self.conn
             .execute(
@@ -163,6 +185,14 @@ impl PeopleStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
         Ok(())
+    }
+
+    fn delete_sessions(&mut self, user: UserId) -> Result<u64> {
+        let n = self
+            .conn
+            .execute("DELETE FROM sessions WHERE user_id = ?1", [user.0])
+            .map_err(storage_err)?;
+        Ok(n as u64)
     }
 
     fn delete_other_sessions(&mut self, user: UserId, keep: &[u8; 32]) -> Result<u64> {

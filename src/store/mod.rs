@@ -194,9 +194,14 @@ pub trait PeopleStore {
         locked_until: Option<i64>,
     ) -> Result<()>;
     fn set_deactivated(&mut self, id: UserId, at: Option<i64>) -> Result<()>;
+    fn set_site_admin(&mut self, id: UserId, is_site_admin: bool) -> Result<()>;
+    /// Number of active (not deactivated) site admins.
+    fn active_site_admin_count(&mut self) -> Result<u64>;
     fn set_profile(&mut self, id: UserId, display_name: &str, email: Option<&str>) -> Result<()>;
     /// Stores a new hash and sets or clears `must_change_password`.
     fn set_password(&mut self, id: UserId, password_hash: &str, must_change: bool) -> Result<()>;
+    /// Ends every session of the user. Returns how many ended.
+    fn delete_sessions(&mut self, user: UserId) -> Result<u64>;
     /// Ends every session of the user except `keep`. Returns how many ended.
     fn delete_other_sessions(&mut self, user: UserId, keep: &[u8; 32]) -> Result<u64>;
     fn create_session(&mut self, s: &Session) -> Result<()>;

@@ -11,6 +11,7 @@
     'aria-haspopup': haspopup = undefined,
     'aria-expanded': expanded = undefined,
     'aria-controls': controls = undefined,
+    'aria-describedby': describedBy = undefined,
     children,
   } = $props()
 
@@ -49,6 +50,7 @@
     aria-haspopup={haspopup}
     aria-expanded={expanded}
     aria-controls={controls}
+    aria-describedby={describedBy}
     data-variant={variant}
     data-size={size}
     data-block={block ? 'true' : undefined}

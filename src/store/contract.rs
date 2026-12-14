@@ -23,6 +23,7 @@ pub fn run(open: impl Fn() -> Db) {
         space_members_admins_and_details(&open).await;
         profile_password_and_other_sessions(&open).await;
         users_list_search_filter_cursor_and_summary(&open).await;
+        site_admin_flag_and_delete_all_sessions(&open).await;
     });
 }
 
@@ -773,4 +774,58 @@ async fn users_list_search_filter_cursor_and_summary(open: &impl Fn() -> Db) {
     assert!(missing.is_none());
     assert!(groups.is_empty());
     let _ = (carol, dave);
+}
+
+async fn site_admin_flag_and_delete_all_sessions(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, _space) = seed_user_and_space(&db).await;
+    let bob = db
+        .write(|tx| {
+            tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(db.read(|tx| tx.active_site_admin_count()).await.unwrap(), 1);
+    db.write(move |tx| tx.set_site_admin(bob, true)).await.unwrap();
+    assert!(db.read(move |tx| tx.user(bob)).await.unwrap().unwrap().is_site_admin);
+    assert_eq!(db.read(|tx| tx.active_site_admin_count()).await.unwrap(), 2);
+
+    // Deactivated site admins are excluded from active_site_admin_count.
+    db.write(move |tx| tx.set_deactivated(bob, Some(200)))
+        .await
+        .unwrap();
+    assert_eq!(db.read(|tx| tx.active_site_admin_count()).await.unwrap(), 1);
+
+    db.write(move |tx| {
+        for n in 1..=2 {
+            tx.create_session(&Session {
+                id_hash: [n; 32],
+                user_id: bob,
+                created_at: 1,
+                expires_at: 1000,
+            })?;
+        }
+        tx.create_session(&Session {
+            id_hash: [9; 32],
+            user_id: alice,
+            created_at: 1,
+            expires_at: 1000,
+        })
+    })
+    .await
+    .unwrap();
+
+    let ended = db.write(move |tx| tx.delete_sessions(bob)).await.unwrap();
+    assert_eq!(ended, 2);
+    assert!(db.read(|tx| tx.session(&[1; 32])).await.unwrap().is_none());
+    assert!(db.read(|tx| tx.session(&[2; 32])).await.unwrap().is_none());
+    assert!(db.read(|tx| tx.session(&[9; 32])).await.unwrap().is_some());
 }
