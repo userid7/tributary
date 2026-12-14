@@ -1,0 +1,29 @@
+use rusqlite::{Connection, TransactionBehavior};
+
+use crate::domain::{Error, Result};
+
+const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("../../../migrations/0001_initial.sql"))];
+
+pub fn apply(conn: &mut Connection) -> Result<()> {
+    let current: u32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(storage_err)?;
+
+    for &(version, sql) in MIGRATIONS {
+        if current < version {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage_err)?;
+            tx.execute_batch(sql).map_err(storage_err)?;
+            tx.pragma_update(None, "user_version", version)
+                .map_err(storage_err)?;
+            tx.commit().map_err(storage_err)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn storage_err(err: rusqlite::Error) -> Error {
+    Error::Storage(Box::new(err))
+}
