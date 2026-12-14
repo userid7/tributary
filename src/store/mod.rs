@@ -134,6 +134,30 @@ pub struct AuditEvent {
     pub event: NewAuditEvent,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AuditQuery {
+    /// Exact action (`auth.login`) or prefix (`auth` / `auth.`).
+    pub action: Option<String>,
+    pub actor_id: Option<UserId>,
+    pub actor_via: Option<String>,
+    pub space_id: Option<SpaceId>,
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+    /// Stable cursor: strictly `id < before_id`, newest first.
+    pub before_id: Option<i64>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEntry {
+    pub event: AuditEvent,
+    pub actor_username: Option<String>,
+    pub actor_display_name: Option<String>,
+    pub space_key: Option<String>,
+    pub space_name: Option<String>,
+    pub target_label: Option<String>,
+}
+
 #[allow(dead_code)]
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;
@@ -213,6 +237,10 @@ pub trait PeopleStore {
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.
     fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;
+    /// Filtered audit log, newest first by `id`, strictly before `before_id`.
+    fn query_audit(&mut self, q: &AuditQuery) -> Result<Vec<AuditEntry>>;
+    /// Lookup a space id by key (including deleted spaces, for audit filtering).
+    fn space_id_by_key(&mut self, key: &str) -> Result<Option<SpaceId>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

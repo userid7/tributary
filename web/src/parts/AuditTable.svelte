@@ -1,0 +1,357 @@
+<script>
+  import Avatar from '../ui/Avatar.svelte'
+  import DataTable from '../ui/DataTable.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import Tag from '../ui/Tag.svelte'
+  import { actionLabel, diffRows, summarizeEvent, table as t } from '../app/strings/audit.js'
+
+  let { events = [], showSpace = true, label = t.label } = $props()
+
+  let expandedIds = $state([])
+
+  let columns = $derived([
+    { key: 'at', label: t.columns.at },
+    { key: 'actor', label: t.columns.actor },
+    { key: 'action', label: t.columns.action },
+    ...(showSpace ? [{ key: 'space', label: t.columns.space }] : []),
+    { key: 'target', label: t.columns.target },
+    { key: 'summary', label: t.columns.summary },
+    { key: 'ip', label: t.columns.ip },
+  ])
+
+  function toggle(id) {
+    if (expandedIds.includes(id)) {
+      expandedIds = expandedIds.filter((x) => x !== id)
+    } else {
+      expandedIds = [...expandedIds, id]
+    }
+  }
+
+  function formatTime(unix) {
+    if (!unix) return { iso: '', text: '' }
+    const d = new Date(unix * 1000)
+    return { iso: d.toISOString(), text: d.toLocaleString() }
+  }
+</script>
+
+<DataTable {columns} rows={events} rowKey="id" {label} expanded={expandedIds}>
+  {#snippet cell(row, col)}
+    {#if col.key === 'at'}
+      {@const when = formatTime(row.at)}
+      <time class="when" datetime={when.iso} title={when.iso}>{when.text}</time>
+    {:else if col.key === 'actor'}
+      {#if row.actor?.username}
+        <span class="actor">
+          <Avatar name={row.actor.display_name || row.actor.username} size={24} decorative />
+          <span class="actor-name">{row.actor.display_name || row.actor.username}</span>
+          {#if row.actor.via && row.actor.via !== 'web'}
+            <Tag text={row.actor.via} />
+          {/if}
+        </span>
+      {:else if row.actor?.via === 'cli'}
+        <span class="muted">{t.cliActor}</span>
+      {:else}
+        <span class="muted">{t.unknownActor}</span>
+      {/if}
+    {:else if col.key === 'action'}
+      {@const open = expandedIds.includes(row.id)}
+      <button
+        type="button"
+        class="event-btn"
+        aria-expanded={open}
+        aria-controls={`audit-detail-${row.id}`}
+        onclick={() => toggle(row.id)}
+      >
+        <span class="chev" data-open={open ? 'true' : undefined} aria-hidden="true">
+          <Icon name="chevron" size={12} />
+        </span>
+        <span class="event-copy">
+          <span class="event-label">{actionLabel(row.action)}</span>
+          <span class="mono">{row.action}</span>
+        </span>
+      </button>
+    {:else if col.key === 'space'}
+      {#if row.space}
+        <a class="space-link" href={`/s/${encodeURIComponent(row.space.key)}`}>{row.space.name || row.space.key}</a>
+        <span class="mono space-key">{row.space.key}</span>
+      {:else}
+        <span class="muted">{t.none}</span>
+      {/if}
+    {:else if col.key === 'target'}
+      {#if row.target}
+        <span class="target">
+          <span class="muted">{row.target.type}</span>
+          {#if row.target.label}
+            <span class="mono">{row.target.label}</span>
+          {/if}
+        </span>
+      {:else}
+        <span class="muted">{t.none}</span>
+      {/if}
+    {:else if col.key === 'summary'}
+      {@const line = summarizeEvent(row)}
+      {#if line}
+        <span class="summary">{line}</span>
+      {:else}
+        <span class="muted">{t.none}</span>
+      {/if}
+    {:else if col.key === 'ip'}
+      <span class="mono">{row.ip ?? t.none}</span>
+    {/if}
+  {/snippet}
+
+  {#snippet detailRow(row)}
+    {@const when = formatTime(row.at)}
+    {@const diffs = diffRows(row)}
+    <div class="detail-panel" id={`audit-detail-${row.id}`}>
+      <dl class="meta">
+        <div class="meta-item">
+          <dt>{t.detail.time}</dt>
+          <dd class="mono">{when.iso}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>{t.detail.ip}</dt>
+          <dd class="mono">{row.ip ?? t.none}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>{t.detail.through}</dt>
+          <dd>{t.viaLabel(row.actor?.via)}</dd>
+        </div>
+      </dl>
+
+      {#if diffs.length > 0}
+        <div class="diff-grid" role="table" aria-label={t.detail.changesLabel}>
+          <div class="diff-head" role="row">
+            <span role="columnheader">{t.detail.field}</span>
+            <span role="columnheader">{t.detail.before}</span>
+            <span role="columnheader">{t.detail.after}</span>
+          </div>
+          {#each diffs as item (item.field)}
+            <div class="diff-row" role="row">
+              <span class="diff-field mono" role="cell">{item.field}</span>
+              <span class="diff-val" role="cell">
+                {#if item.hasBefore}
+                  <del class="del"><span class="sr">{t.detail.removedPrefix} </span>{item.before}</del>
+                {:else}
+                  <span class="muted">{t.detail.emptyVal}</span>
+                {/if}
+              </span>
+              <span class="diff-val" role="cell">
+                {#if item.hasAfter}
+                  <ins class="ins"><span class="sr">{t.detail.addedPrefix} </span>{item.after}</ins>
+                {:else}
+                  <span class="muted">{t.detail.emptyVal}</span>
+                {/if}
+              </span>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="no-diff">{t.detail.none}</p>
+      {/if}
+    </div>
+  {/snippet}
+</DataTable>
+
+<style>
+  .when {
+    white-space: nowrap;
+    font-size: var(--t-small);
+  }
+
+  .actor {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .actor-name {
+    font-weight: 500;
+  }
+
+  .event-btn {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--s-2);
+    padding: var(--s-1) 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .event-btn:hover .event-label {
+    color: var(--action);
+  }
+
+  .event-btn:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+    border-radius: var(--r-1);
+  }
+
+  .chev {
+    display: inline-flex;
+    margin-top: var(--s-1);
+    color: var(--ink-muted);
+    transition: transform var(--motion-fast);
+  }
+
+  .chev[data-open='true'] {
+    transform: rotate(90deg);
+  }
+
+  .event-copy {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .event-label {
+    font-weight: 600;
+  }
+
+  .space-link {
+    display: block;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .space-link:hover {
+    text-decoration: underline;
+  }
+
+  .space-key {
+    display: block;
+  }
+
+  .target {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--s-2);
+  }
+
+  .summary {
+    font-size: var(--t-small);
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+  }
+
+  .muted {
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+  }
+
+  .detail-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    padding: var(--s-3) var(--s-4);
+    background: var(--sunken);
+    border-top: 1px solid var(--line);
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-4);
+    margin: 0;
+  }
+
+  .meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+
+  .meta-item dt {
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .meta-item dd {
+    margin: 0;
+    font-size: var(--t-small);
+  }
+
+  .diff-grid {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: var(--r-1);
+    background: var(--surface);
+  }
+
+  .diff-head,
+  .diff-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) minmax(140px, 2fr) minmax(140px, 2fr);
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-3);
+    align-items: baseline;
+  }
+
+  .diff-head {
+    background: var(--chrome);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .diff-row + .diff-row {
+    border-top: 1px solid var(--line);
+  }
+
+  .diff-val {
+    overflow-wrap: anywhere;
+    font-size: var(--t-small);
+  }
+
+  .del {
+    padding: 0 var(--s-1);
+    background: var(--del-bg);
+    color: var(--del-ink);
+    border-radius: var(--r-1);
+    text-decoration: line-through;
+  }
+
+  .ins {
+    padding: 0 var(--s-1);
+    background: var(--add-bg);
+    color: var(--add-ink);
+    border-radius: var(--r-1);
+    text-decoration: underline;
+  }
+
+  .no-diff {
+    margin: 0;
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  @media (max-width: 639px) {
+    .diff-head {
+      display: none;
+    }
+
+    .diff-row {
+      grid-template-columns: 1fr;
+      gap: var(--s-1);
+    }
+  }
+</style>

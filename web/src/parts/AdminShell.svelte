@@ -13,6 +13,7 @@
   const items = [
     { id: 'users', label: t.users, href: '/admin/users' },
     { id: 'groups', label: t.groups, href: '/admin/groups' },
+    { id: 'audit', label: t.audit, href: '/admin/audit' },
   ]
 </script>
 

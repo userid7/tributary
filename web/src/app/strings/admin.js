@@ -2,6 +2,7 @@ export const nav = {
   label: 'Site administration',
   users: 'Users',
   groups: 'Groups',
+  audit: 'Audit log',
   back: 'Back to Home',
   notFoundTitle: 'Not found',
   notFound: "This page doesn't exist, or you don't have access to it.",

@@ -42,6 +42,7 @@ src/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
+    audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise.
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
     groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
     permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
@@ -51,6 +52,7 @@ src/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId, GroupId); Ctx planned
+    audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
     pages.rs           [planned] create, update, move, restore, delete (soft)
@@ -176,7 +178,9 @@ pub trait PeopleStore {
     /// Append-only. Called by every domain function that changes users, groups, spaces,
     /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [implemented] fills audit_events.space_id from NewAuditEvent.space_id (set for space events)
-    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first; filters (AuditQuery) arrive with the audit screen
+    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first
+    fn query_audit(&mut self, q: &AuditQuery) -> Result<Vec<AuditEntry>>;          // [implemented] dynamic WHERE on audit_space / audit_actor / audit_at, newest first by id < before_id
+    fn space_id_by_key(&mut self, key: &str) -> Result<Option<SpaceId>>;           // [implemented] includes deleted spaces for audit filtering
 }
 
 // [planned]

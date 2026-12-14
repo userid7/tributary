@@ -1,3 +1,4 @@
+mod audit;
 mod auth;
 mod groups;
 mod spaces;
@@ -124,6 +125,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/spaces/{key}", get(spaces::get).patch(spaces::update))
         .route("/spaces/{key}/members", get(spaces::members))
+        .route("/spaces/{key}/audit", get(audit::space_list))
         .route(
             "/spaces/{key}/members/{username}",
             put(spaces::set_member).delete(spaces::remove_member),
@@ -145,14 +147,21 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
             "/admin/groups/{id}/members/{username}",
             axum::routing::delete(groups::remove_member),
         )
+        .route("/admin/audit", get(audit::admin_list))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(
             "/admin/users/{username}/reset-password",
             post(users::reset_password),
         )
-        .route("/admin/users/{username}/deactivate", post(users::deactivate))
-        .route("/admin/users/{username}/reactivate", post(users::reactivate))
+        .route(
+            "/admin/users/{username}/deactivate",
+            post(users::deactivate),
+        )
+        .route(
+            "/admin/users/{username}/reactivate",
+            post(users::reactivate),
+        )
         .route(
             "/admin/users/{username}/site-admin",
             put(users::set_site_admin),
@@ -786,8 +795,7 @@ mod tests {
             .unwrap();
         let bob = session_for(&app, "bob").await;
 
-        let create_body =
-            serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
+        let create_body = serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
         let site_admin_body = serde_json::json!({ "site_admin": true });
         for (method, path, body) in [
             ("GET", "/api/admin/users", None),
@@ -798,7 +806,11 @@ mod tests {
             ("POST", "/api/admin/users/alice/reset-password", None),
             ("POST", "/api/admin/users/alice/deactivate", None),
             ("POST", "/api/admin/users/alice/reactivate", None),
-            ("PUT", "/api/admin/users/alice/site-admin", Some(site_admin_body)),
+            (
+                "PUT",
+                "/api/admin/users/alice/site-admin",
+                Some(site_admin_body),
+            ),
         ] {
             let unauth = app
                 .clone()
@@ -809,7 +821,10 @@ mod tests {
                         .header(header::HOST, "wiki.example.com")
                         .header("sec-fetch-site", "same-origin")
                         .header(header::CONTENT_TYPE, "application/json")
-                        .body(body.clone().map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                        .body(
+                            body.clone()
+                                .map_or_else(Body::empty, |b| Body::from(b.to_string())),
+                        )
                         .unwrap(),
                 )
                 .await
@@ -842,8 +857,17 @@ mod tests {
                 .oneshot(authed("POST", "/api/admin/users", &alice, Some(body)))
                 .await
                 .unwrap();
-            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "username={bad}");
-            msgs.push(json_body(res).await["message"].as_str().unwrap().to_string());
+            assert_eq!(
+                res.status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "username={bad}"
+            );
+            msgs.push(
+                json_body(res).await["message"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+            );
         }
         assert_ne!(msgs[0], msgs[1]);
         assert_eq!(msgs[1], msgs[2]);
@@ -865,8 +889,7 @@ mod tests {
         );
 
         // Valid create: returns temporary_password once, never again in list/detail/audit.
-        let ok_body =
-            serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
+        let ok_body = serde_json::json!({ "username": "carol", "display_name": "Carol", "is_site_admin": false });
         let res = app
             .clone()
             .oneshot(authed("POST", "/api/admin/users", &alice, Some(ok_body)))
@@ -913,7 +936,11 @@ mod tests {
         }
 
         // Carol logs in with the temporary password and hits password_change_required.
-        let login_res = app.clone().oneshot(login_req("carol", &temp_pw)).await.unwrap();
+        let login_res = app
+            .clone()
+            .oneshot(login_req("carol", &temp_pw))
+            .await
+            .unwrap();
         assert_eq!(login_res.status(), StatusCode::OK);
         let carol_cookie = cookie_pair(&login_res);
         let me_res = app
@@ -1116,7 +1143,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(me_forced.status(), StatusCode::FORBIDDEN);
-        assert_eq!(json_body(me_forced).await["code"], "password_change_required");
+        assert_eq!(
+            json_body(me_forced).await["code"],
+            "password_change_required"
+        );
 
         // Deactivate ends sessions immediately and blocks login with 403 deactivated.
         let res = app
@@ -1153,7 +1183,10 @@ mod tests {
             .oneshot(authed("GET", "/api/admin/users/bob", &alice, None))
             .await
             .unwrap();
-        assert_eq!(json_body(detail).await["user"]["display_name"], "Bob Builder");
+        assert_eq!(
+            json_body(detail).await["user"]["display_name"],
+            "Bob Builder"
+        );
 
         // Reactivate restores login with the same account.
         let res = app
@@ -1245,7 +1278,10 @@ mod tests {
             "user.site_admin_granted",
             "user.site_admin_revoked",
         ] {
-            assert!(actions.contains(&expected), "missing audit action {expected}");
+            assert!(
+                actions.contains(&expected),
+                "missing audit action {expected}"
+            );
         }
         for e in &events {
             assert!(!e.event.detail.contains(&temp_pw));
@@ -1276,9 +1312,17 @@ mod tests {
 
         for (method, path, body) in [
             ("GET", "/api/admin/groups", None),
-            ("POST", "/api/admin/groups", Some(json!({ "name": "Platform" }))),
+            (
+                "POST",
+                "/api/admin/groups",
+                Some(json!({ "name": "Platform" })),
+            ),
             ("GET", "/api/admin/groups/1", None),
-            ("PATCH", "/api/admin/groups/1", Some(json!({ "name": "Core" }))),
+            (
+                "PATCH",
+                "/api/admin/groups/1",
+                Some(json!({ "name": "Core" })),
+            ),
             ("DELETE", "/api/admin/groups/1", None),
             (
                 "PUT",
@@ -1428,7 +1472,12 @@ mod tests {
         // Detail shows member and space.
         let detail = json_body(
             app.clone()
-                .oneshot(authed("GET", &format!("/api/admin/groups/{gid}"), &alice, None))
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/admin/groups/{gid}"),
+                    &alice,
+                    None,
+                ))
                 .await
                 .unwrap(),
         )
@@ -1466,7 +1515,12 @@ mod tests {
         );
         assert_eq!(
             app.clone()
-                .oneshot(authed("GET", &format!("/api/admin/groups/{gid}"), &alice, None))
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/admin/groups/{gid}"),
+                    &alice,
+                    None
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -1506,7 +1560,10 @@ mod tests {
             "group.renamed",
             "group.deleted",
         ] {
-            assert!(actions.contains(&expected), "missing audit action {expected}");
+            assert!(
+                actions.contains(&expected),
+                "missing audit action {expected}"
+            );
         }
     }
 
@@ -1671,7 +1728,11 @@ mod tests {
             .iter()
             .filter(|e| e.event.action.starts_with("space.role_"))
         {
-            assert!(ev.event.space_id.is_some(), "space_id missing on {}", ev.event.action);
+            assert!(
+                ev.event.space_id.is_some(),
+                "space_id missing on {}",
+                ev.event.action
+            );
         }
     }
 }

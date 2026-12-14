@@ -2,8 +2,8 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Result, SpaceId, UserId};
 use crate::store::{
-    AuditEvent, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session, User, UserGroup,
-    UserQuery, UserStatusFilter, UserSummary,
+    AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session,
+    User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -291,15 +291,151 @@ impl PeopleStore for SqliteTx<'_> {
         rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
     }
+
+    fn query_audit(&mut self, q: &AuditQuery) -> Result<Vec<AuditEntry>> {
+        let (sql, params) = build_audit_query(q);
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), read_audit_entry)
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn space_id_by_key(&mut self, key: &str) -> Result<Option<SpaceId>> {
+        self.conn
+            .query_row("SELECT id FROM spaces WHERE key = ?1", [key], |r| {
+                Ok(SpaceId(r.get(0)?))
+            })
+            .optional()
+            .map_err(storage_err)
+    }
 }
 
 const USER_SELECT: &str = "SELECT id, username, display_name, email, password_hash, is_site_admin,
     failed_logins, locked_until, must_change_password, deactivated_at FROM users";
 
-const USER_SUMMARY_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email, u.is_site_admin,
+const USER_SUMMARY_SELECT: &str =
+    "SELECT u.id, u.username, u.display_name, u.email, u.is_site_admin,
     u.must_change_password, u.created_at, u.deactivated_at,
     (SELECT MAX(a.at) FROM audit_events a WHERE a.actor_id = u.id AND a.action = 'auth.login')
     FROM users u";
+
+fn prefix_like_pattern(prefix: &str) -> String {
+    let mut out = String::with_capacity(prefix.len() + 2);
+    for ch in prefix.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push_str(".%");
+    out
+}
+
+fn build_audit_query(q: &AuditQuery) -> (String, Vec<rusqlite::types::Value>) {
+    let mut clauses = Vec::new();
+    let mut params: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(space_id) = q.space_id {
+        params.push(space_id.0.into());
+        clauses.push(format!("a.space_id = ?{}", params.len()));
+    }
+    if let Some(actor_id) = q.actor_id {
+        params.push(actor_id.0.into());
+        clauses.push(format!("a.actor_id = ?{}", params.len()));
+    }
+    if let Some(ref via) = q.actor_via {
+        params.push(via.clone().into());
+        clauses.push(format!("a.actor_via = ?{}", params.len()));
+    }
+    if let Some(from) = q.from {
+        params.push(from.into());
+        clauses.push(format!("a.at >= ?{}", params.len()));
+    }
+    if let Some(to) = q.to {
+        params.push(to.into());
+        clauses.push(format!("a.at <= ?{}", params.len()));
+    }
+    if let Some(ref action) = q.action {
+        let trimmed = action.trim();
+        if !trimmed.is_empty() {
+            if let Some(prefix) = trimmed
+                .strip_suffix(".*")
+                .or_else(|| trimmed.strip_suffix('.'))
+            {
+                if !prefix.is_empty() {
+                    params.push(prefix_like_pattern(prefix).into());
+                    clauses.push(format!("a.action LIKE ?{} ESCAPE '\\'", params.len()));
+                }
+            } else {
+                let i1 = params.len() + 1;
+                let i2 = params.len() + 2;
+                params.push(trimmed.to_string().into());
+                params.push(prefix_like_pattern(trimmed).into());
+                clauses.push(format!(
+                    "(a.action = ?{i1} OR a.action LIKE ?{i2} ESCAPE '\\')"
+                ));
+            }
+        }
+    }
+    if let Some(before_id) = q.before_id {
+        params.push(before_id.into());
+        clauses.push(format!("a.id < ?{}", params.len()));
+    }
+    let where_sql = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", clauses.join(" AND "))
+    };
+    let limit_idx = params.len() + 1;
+    params.push((q.limit as i64).into());
+    let sql = format!(
+        "SELECT a.id, a.at, a.actor_id, a.actor_via, a.action, a.target_type, a.target_id, a.detail, a.ip, a.space_id,
+                u.username, u.display_name, s.key, s.name,
+                CASE a.target_type
+                    WHEN 'user' THEN tu.username
+                    WHEN 'space' THEN ts.key
+                    WHEN 'group' THEN tg.name
+                    WHEN 'page' THEN tp.title
+                    ELSE NULL
+                END AS target_label
+         FROM audit_events a
+         LEFT JOIN users u ON u.id = a.actor_id
+         LEFT JOIN spaces s ON s.id = a.space_id
+         LEFT JOIN users tu ON a.target_type = 'user' AND tu.id = a.target_id
+         LEFT JOIN spaces ts ON a.target_type = 'space' AND ts.id = a.target_id
+         LEFT JOIN groups tg ON a.target_type = 'group' AND tg.id = a.target_id
+         LEFT JOIN pages tp ON a.target_type = 'page' AND tp.id = a.target_id
+         {where_sql}
+         ORDER BY a.id DESC
+         LIMIT ?{limit_idx}"
+    );
+    (sql, params)
+}
+
+fn read_audit_entry(r: &Row<'_>) -> rusqlite::Result<AuditEntry> {
+    Ok(AuditEntry {
+        event: AuditEvent {
+            id: r.get(0)?,
+            event: NewAuditEvent {
+                at: r.get(1)?,
+                actor_id: r.get::<_, Option<i64>>(2)?.map(UserId),
+                actor_via: r.get(3)?,
+                action: r.get(4)?,
+                target_type: r.get(5)?,
+                target_id: r.get(6)?,
+                detail: r.get(7)?,
+                ip: r.get(8)?,
+                space_id: r.get::<_, Option<i64>>(9)?.map(SpaceId),
+            },
+        },
+        actor_username: r.get(10)?,
+        actor_display_name: r.get(11)?,
+        space_key: r.get(12)?,
+        space_name: r.get(13)?,
+        target_label: r.get(14)?,
+    })
+}
 
 fn like_pattern(query: &str) -> String {
     let mut out = String::with_capacity(query.len() + 2);
@@ -349,8 +485,8 @@ mod tests {
 
     use super::*;
     use crate::domain::GroupId;
-    use crate::store::{GroupStore, NewGroup};
     use crate::store::sqlite::migrate;
+    use crate::store::{GroupStore, NewGroup};
 
     #[test]
     fn user_groups_returns_live_groups_ordered_by_name() {
@@ -384,5 +520,54 @@ mod tests {
         let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["backend", "Platform"]);
         let _ = GroupId(0);
+    }
+
+    #[test]
+    fn audit_query_uses_existing_indexes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+
+        let plan = |q: AuditQuery| -> String {
+            let (sql, params) = build_audit_query(&q);
+            let explain = format!("EXPLAIN QUERY PLAN {sql}");
+            let mut stmt = conn.prepare(&explain).unwrap();
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(params), |r| {
+                    r.get::<_, String>(3)
+                })
+                .unwrap();
+            rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
+        };
+
+        assert!(
+            plan(AuditQuery {
+                space_id: Some(SpaceId(1)),
+                from: Some(100),
+                limit: 50,
+                ..Default::default()
+            })
+            .contains("audit_space")
+        );
+
+        assert!(
+            plan(AuditQuery {
+                actor_id: Some(UserId(1)),
+                from: Some(100),
+                limit: 50,
+                ..Default::default()
+            })
+            .contains("audit_actor")
+        );
+
+        assert!(
+            plan(AuditQuery {
+                from: Some(100),
+                to: Some(200),
+                limit: 50,
+                ..Default::default()
+            })
+            .contains("audit_at")
+        );
     }
 }
