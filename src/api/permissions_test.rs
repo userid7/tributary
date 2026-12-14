@@ -125,13 +125,26 @@ fn table() -> Vec<Row> {
             [404, 404, 404, 404, 201, 401, 404, 404, 404],
         ),
         // ---- pending: the action does not exist yet. Replace `pending(..)` with `live(..)` ----
-        pending("read pages, history, attachments", "viewer"),
+        live(
+            "read a page",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1",
+            None,
+            see,
+        ),
+        pending("history, attachments", "viewer"),
         pending("search (visible spaces only)", "viewer"),
         pending("comment, reply, watch", "viewer"),
-        pending(
-            "create, edit, move a page, restore an old version",
+        live(
+            "create a page",
             "editor",
+            "POST",
+            "/api/spaces/eng/pages",
+            Some(json!({ "title": "New page", "markdown": "hi" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
         ),
+        pending("edit, move a page, restore an old version", "editor"),
         pending("upload attachments", "editor"),
         pending("delete pages and attachments (to trash)", "editor"),
         pending("delete any comment", "admin"),
@@ -208,6 +221,8 @@ async fn world() -> (Router, Db) {
            SELECT 1, id, CASE username WHEN 'owner' THEN 'admin' WHEN 'viewer' THEN 'viewer'
              WHEN 'editor' THEN 'editor' WHEN 'carol' THEN 'viewer' ELSE 'admin' END
            FROM users WHERE username IN ('owner','viewer','editor','admin','deactivated','carol');
+         INSERT INTO pages (id, space_id, slug, title, body, version, created_by, created_at, updated_by, updated_at)
+           VALUES (1, 1, 'seed', 'Seed', 'seed', 1, 1, 1, 1, 1);
          INSERT INTO groups (id, name, created_at) VALUES (1,'Platform',1),(2,'Readers',1),(3,'Leads',1);
          INSERT INTO group_members SELECT 1, id FROM users WHERE username = 'group-editor';
          INSERT INTO group_members SELECT 3, id FROM users WHERE username = 'group-admin';
@@ -249,7 +264,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 7 * ACTORS.len());
+    assert_eq!(ran, 9 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -264,6 +279,8 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "/members", None),
             ("PUT", "/members/carol", Some(json!({ "role": "admin" }))),
             ("DELETE", "/members/carol", None),
+            ("GET", "/pages/1", None),
+            ("POST", "/pages", Some(json!({ "title": "T" }))),
         ] {
             let req = Request::builder()
                 .method(m)

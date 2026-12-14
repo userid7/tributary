@@ -2,6 +2,7 @@ pub mod markdown;
 use std::fmt;
 
 pub mod auth;
+pub mod pages;
 pub mod spaces;
 pub mod users;
 

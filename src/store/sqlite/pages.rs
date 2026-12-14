@@ -167,6 +167,76 @@ impl PageStore for SqliteTx<'_> {
         }
         Ok(nodes)
     }
+
+    fn page_by_title(&mut self, space: SpaceId, title: &str) -> Result<Option<TreeNode>> {
+        self.conn
+            .query_row(
+                "SELECT id, parent_id, position, slug, title FROM pages
+                 WHERE space_id = ?1 AND title = ?2 AND deleted_at IS NULL",
+                params![space.0, title],
+                node,
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn ancestors(&mut self, id: PageId) -> Result<Vec<TreeNode>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "WITH RECURSIVE up(id, parent_id, position, slug, title, depth) AS (
+                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, 0
+                     FROM pages p WHERE p.id = (SELECT parent_id FROM pages WHERE id = ?1)
+                       AND p.deleted_at IS NULL
+                   UNION ALL
+                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, up.depth + 1
+                     FROM pages p JOIN up ON p.id = up.parent_id WHERE p.deleted_at IS NULL
+                 )
+                 SELECT id, parent_id, position, slug, title FROM up ORDER BY depth DESC",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt.query_map([id.0], node).map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM page_links WHERE from_page = ?1", [from.0])
+            .map_err(storage_err)?;
+        for t in to {
+            self.conn
+                .execute(
+                    "INSERT OR IGNORE INTO page_links (from_page, to_page) VALUES (?1, ?2)",
+                    [from.0, t.0],
+                )
+                .map_err(storage_err)?;
+        }
+        Ok(())
+    }
+
+    fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.from_page FROM page_links l JOIN pages p ON p.id = l.from_page
+                 WHERE l.to_page = ?1 AND p.deleted_at IS NULL ORDER BY l.from_page",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([to.0], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+}
+
+fn node(r: &rusqlite::Row<'_>) -> rusqlite::Result<TreeNode> {
+    Ok(TreeNode {
+        id: PageId(r.get(0)?),
+        parent_id: r.get::<_, Option<i64>>(1)?.map(PageId),
+        position: r.get(2)?,
+        slug: r.get(3)?,
+        title: r.get(4)?,
+    })
 }
 
 fn insert_version(

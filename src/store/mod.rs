@@ -140,6 +140,14 @@ pub trait PageStore {
     fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>;
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
+    /// A live page by exact title in one space.
+    fn page_by_title(&mut self, space: SpaceId, title: &str) -> Result<Option<TreeNode>>;
+    /// Live ancestors of the page, top-most first (the page itself is not included).
+    fn ancestors(&mut self, id: PageId) -> Result<Vec<TreeNode>>;
+    /// Replaces every `page_links` row that starts at `from` (SPEC section 7, step 3).
+    fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()>;
+    /// Pages that link to `to`, live only, as written by the last save.
+    fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
