@@ -459,7 +459,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 ### 5.21 Switch and choice group
 
 - **Switch:** a `role="switch"` button, 40 × 24 track (`--r-1`), square thumb; on: `--action` track, `--on-action` thumb; a visible On or Off word beside it. When a rule blocks it, it is disabled and `aria-describedby` points to the NOTE that explains why.
-- **Choice group:** a few mutually exclusive options shown together (theme: System, Light, Dark) as toggle buttons with `aria-pressed` in a `role="group"` named by its heading. Toolbar-button look, 30 px (44 px on touch), pressed `--sel-bg` with `--action` text, inside a 1 px `--line` frame with `--r-2`. Not pill-shaped.
+- **Choice group:** a few mutually exclusive options shown together (theme: System, Light, Dark) as a `role="radiogroup"` named by its heading: each option is a `role="radio"` button with `aria-checked`, one tab stop, arrow keys, Home and End move and select. Radio semantics, not `aria-pressed`, because exactly one option is always chosen. Toolbar-button look, 30 px (44 px on touch), pressed `--sel-bg` with `--action` text, inside a 1 px `--line` frame with `--r-2`. Not pill-shaped.
 
 ### 5.22 Search, history and space home
 
