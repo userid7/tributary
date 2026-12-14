@@ -41,7 +41,6 @@ async fn api_not_found() -> Response {
     error_response(Error::NotFound)
 }
 
-#[allow(dead_code)]
 pub fn router(db: Db) -> Router {
     let api = Router::new()
         .route("/health", get(health))

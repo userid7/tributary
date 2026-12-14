@@ -1,9 +1,12 @@
 mod api;
 mod assets;
+mod cli;
 mod domain;
 mod store;
 
-fn main() {}
+fn main() {
+    std::process::exit(cli::run());
+}
 
 #[cfg(test)]
 mod tests {

@@ -9,6 +9,7 @@ pub struct SpaceId(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageId(pub i64);
 
+#[allow(dead_code)]
 #[derive(Debug)]
 pub enum Error {
     NotFound,

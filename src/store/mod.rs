@@ -1,8 +1,10 @@
+#[cfg(test)]
 pub mod contract;
 pub mod sqlite;
 
 use crate::domain::{PageId, Result, SpaceId, UserId};
 
+#[allow(dead_code)]
 pub trait Tx: PageStore + PeopleStore {}
 
 #[allow(dead_code)]

@@ -12,11 +12,14 @@ use crate::domain::{Error, Result};
 use crate::store::Tx;
 
 const READER_COUNT: usize = 3;
+#[allow(dead_code)]
 static MEM_DB_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct DbInner {
     writer: Mutex<Connection>,
+    #[allow(dead_code)]
     readers: Vec<Mutex<Connection>>,
+    #[allow(dead_code)]
     next_reader: AtomicUsize,
 }
 
@@ -63,6 +66,7 @@ impl Db {
         })))
     }
 
+    #[allow(dead_code)]
     pub fn open_in_memory() -> Result<Self> {
         let id = MEM_DB_COUNTER.fetch_add(1, Ordering::Relaxed);
         let uri = format!("file:trib_mem_{id}?mode=memory&cache=shared");
@@ -102,6 +106,7 @@ impl Db {
         migrate::apply(&mut writer)
     }
 
+    #[allow(dead_code)]
     pub async fn write<T, F>(&self, f: F) -> Result<T>
     where
         F: FnOnce(&mut dyn Tx) -> Result<T> + Send + 'static,
@@ -132,6 +137,7 @@ impl Db {
         .map_err(|e| Error::Storage(Box::new(e)))?
     }
 
+    #[allow(dead_code)]
     pub async fn read<T, F>(&self, f: F) -> Result<T>
     where
         F: FnOnce(&mut dyn Tx) -> Result<T> + Send + 'static,
