@@ -119,8 +119,9 @@ Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it
 | Search | SQLite FTS5, `unicode61 remove_diacritics 2`, `prefix='2 3'` |
 | Diff | similar 3.3 `inline` |
 | Compression | zstd 0.14.5, level 3 |
-| Passwords | argon2 0.6 defaults (19 MiB, t=2, p=1), one hash at a time |
+| Passwords | argon2 0.6 defaults (19 MiB, t=2, p=1), one hash at a time (a one-permit semaphore around the login call). Unit tests use the smallest legal cost instead. |
 | MCP | rmcp 3.13 `server` + `macros` + `transport-streamable-http-server`, stateless |
+| CLI password prompt | rpassword 7 (no-echo prompt on Windows and Unix) |
 | Email | SMTP client, crate not yet chosen (see §16) |
 
 ## 6. Data model
@@ -490,7 +491,8 @@ Adding a client is one entry in the UI's strings for this page; nothing on the s
 - **Passwords:** argon2id, one hash at a time (semaphore). After 10 failures, lock for 15 minutes.
 - **Password rule:** at least 12 characters, no other composition rules. The same rule applies to the forced change, Profile and the CLI.
 - **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
-- **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. Not on `/mcp`, which uses Bearer tokens.
+- **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. `TRIB_BASE_URL` is the one trusted origin, so a proxy that rewrites `Host` still works. Not on `/mcp`, which uses Bearer tokens. A cross-origin write gets `403` before any handler runs, unknown `/api` paths included. The layer lets through writes that carry neither `Sec-Fetch-Site` nor `Origin` (curl, scripts); they still need a valid session cookie.
+- **Login API:** `POST /api/login` (`{username, password}`), `POST /api/logout`, `GET /api/me`. The cookie is `trib_session`, a random 256-bit token; only its sha256 is stored. Answers: `401 bad_credentials` (same for an unknown user and a wrong password), `423 locked` with `until` (unix seconds), `403 deactivated`. A deactivated account is only named after the correct password, so strangers can't probe which usernames exist. While locked, even the right password is refused and the lock is not extended.
 - **API keys:** shown once at creation, stored as sha256, revocable, with `last_used_at` shown.
 - **Temporary passwords:** when a site admin creates a user or resets a password, Tributary generates a random temporary password, shows it once, and sets `must_change_password`. The user must choose a new password on next login before anything else. There is no email reset in phase 1 (no SMTP until M3); the login page says "Forgot your password? Ask a site admin to reset it."
 - **Session ends:** changing your password ends your other sessions. Deactivating a user ends all their sessions and stops their API keys at once.
@@ -550,7 +552,7 @@ Environment variables, each with a default:
 |---|---|
 | `trib serve` | Runs migrations, then serves |
 | `trib backup <dir>` | `VACUUM INTO <dir>/tributary.db`, then copies the files folder (hard links where possible). Safe while serving. |
-| `trib user create` / `trib user reset-password` / `trib user deactivate` | Manage users |
+| `trib user create [--site-admin] [--display-name <name>] <username>` / `trib user reset-password` / `trib user deactivate` | Manage users. `create` asks for the password twice without echo on a terminal, or reads one line from a pipe. It writes a `user.created` audit event with the command line as actor (no user, no IP, shown as "Local"). Needs no running server. |
 | `trib import obsidian <vault-dir> --space <key>` | Folders become the page tree, notes become pages (front matter kept), attachments are uploaded, links are resolved and rewritten. Prints a report: renamed pages, unresolved links, dropped HTML, kept `.canvas` and Dataview blocks. Imported pages are versions by the importing user with the summary "Imported from Obsidian". |
 | `trib export obsidian <space-key> <dir>` | Writes the space as a vault: one `.md` per page in the tree's folders, attachments in `attachments/`, links in Obsidian form |
 | `trib version` | Print the version |
