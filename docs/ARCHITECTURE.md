@@ -89,6 +89,10 @@ pub trait PeopleStore {
     fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
     fn token(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;
     // spaces, groups, grants, users: create/update in the same style
+    /// Append-only. Called by every domain function that changes users, groups, spaces,
+    /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
+    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
+    fn audit_events(&mut self, q: &AuditQuery) -> Result<Vec<AuditEvent>>;
 }
 
 pub trait TalkStore {

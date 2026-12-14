@@ -75,10 +75,10 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 | Milestone | Delivers | Exit criteria |
 |---|---|---|
 | **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Svelte + Tiptap 3 + Mermaid | Measured RSS idle and under load. Tiptap round-trips `> [!NOTE]`, `[[Page]]` and footnotes with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
-| **M1: Solo use** | Login (CLI-created users), spaces, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash | The owner uses it daily for one week |
+| **M1: Foundation** | Login page, home after login, user management and site admin pages, groups, spaces with roles and permission checks everywhere (§8), audit log (§13), profile, space settings, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash. Spec: `.scratch/m1-foundation/spec.md` | The full §8 permission table passes in tests. The owner and one test user (viewer in one space, editor in another) use it daily for one week. |
 | **M2: Agents** | API keys, MCP server, SKILL.md, recent changes, `[[links]]` and backlinks, unlinked mentions ("Mentioned in"), quick switcher (Ctrl+K) | Claude Code creates, edits and finds pages through MCP |
 | **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email), `trib import obsidian` | 3 to 5 colleagues use it for two weeks |
-| **M4: Release** | Groups, space roles, permission checks everywhere, admin UI, `trib backup`, `trib export obsidian`, install docs, CI | Proposed to the company. First public release on GitHub. |
+| **M4: Release** | `trib backup`, `trib export obsidian`, install docs, CI, hardening review | Proposed to the company. First public release on GitHub. |
 
 ## 5. Architecture
 
@@ -138,11 +138,19 @@ CREATE TABLE users (
   email_notifications INTEGER NOT NULL DEFAULT 1,
   failed_logins INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER,
+  must_change_password INTEGER NOT NULL DEFAULT 0,  -- set when a site admin sets a temporary password
   created_at INTEGER NOT NULL,
   deactivated_at INTEGER                   -- users are deactivated, never deleted
 );
 
-CREATE TABLE groups (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE groups (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER                       -- soft delete; its space roles stop counting
+);
+CREATE UNIQUE INDEX groups_name ON groups(name) WHERE deleted_at IS NULL;
 CREATE TABLE group_members (
   group_id INTEGER NOT NULL REFERENCES groups(id),
   user_id  INTEGER NOT NULL REFERENCES users(id),
@@ -274,6 +282,22 @@ CREATE TABLE api_tokens (
   last_used_at INTEGER,
   revoked_at INTEGER
 );
+
+CREATE TABLE audit_events (                -- append-only, never updated or deleted (§13)
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  actor_id INTEGER REFERENCES users(id),   -- NULL: unknown user (failed login) or the CLI
+  actor_via TEXT,                          -- API key name, or 'cli'
+  action TEXT NOT NULL,                    -- e.g. 'space.role_granted' (list in §13)
+  space_id INTEGER REFERENCES spaces(id),  -- set when the event belongs to a space
+  target_type TEXT,                        -- 'user', 'group', 'space', 'page', 'token'
+  target_id INTEGER,
+  detail TEXT NOT NULL DEFAULT '{}',       -- JSON: before and after values, never secrets
+  ip TEXT
+);
+CREATE INDEX audit_at    ON audit_events(at);
+CREATE INDEX audit_space ON audit_events(space_id, at);
+CREATE INDEX audit_actor ON audit_events(actor_id, at);
 ```
 
 FTS lives in `migrations/002_fts.sql`, with the external-content table and triggers from deep dive §8.
@@ -326,6 +350,10 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 | Rename space, delete space | | | ✓ |
 
 Site admins also manage users, groups and API keys of others (revoke only).
+
+**Who creates spaces:** site admins, in phase 1. The new space has no members until roles are given; site admins are admin everywhere anyway. Opening space creation to everyone is a later decision.
+
+**Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident.
 
 **Rules that prevent leaks:**
 - A space you have no role in **does not exist for you**: it returns 404, not 403, in both the UI and MCP.
@@ -428,6 +456,26 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
 - **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. Not on `/mcp`, which uses Bearer tokens.
 - **API keys:** shown once at creation, stored as sha256, revocable, with `last_used_at` shown.
+- **Temporary passwords:** when a site admin creates a user or resets a password, Tributary generates a random temporary password, shows it once, and sets `must_change_password`. The user must choose a new password on next login before anything else. There is no email reset in phase 1 (no SMTP until M3); the login page says "Forgot your password? Ask a site admin to reset it."
+- **Session ends:** changing your password ends your other sessions. Deactivating a user ends all their sessions and stops their API keys at once.
+
+### Audit log
+
+An append-only record of security and administration events, separate from page history (which already records every content change with its actor).
+
+- **Written** by the domain layer in the same transaction as the change it records, so an event exists if and only if the change committed. Failed logins are written in their own transaction.
+- **Never updated or deleted**, kept forever. At about 200 bytes an event it stays small.
+- **Who sees it:** site admins see every event. Space admins see the events of their spaces (`space_id`). Nobody else.
+- **No secrets** in `detail`: never passwords, tokens or session ids. Failed logins record the username that was tried.
+- **IP:** the peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
+- **Phase 1 actions:**
+  - auth: `auth.login`, `auth.login_failed`, `auth.locked`, `auth.logout`, `auth.password_changed`
+  - users: `user.created`, `user.updated`, `user.password_reset`, `user.deactivated`, `user.reactivated`, `user.site_admin_granted`, `user.site_admin_revoked`
+  - groups: `group.created`, `group.updated`, `group.deleted`, `group.member_added`, `group.member_removed`
+  - spaces: `space.created`, `space.updated`, `space.deleted`, `space.restored`, `space.role_granted`, `space.role_changed`, `space.role_revoked`
+  - pages: `page.moved`, `page.deleted`, `page.restored`, `page.purged` (page edits are in history, not here)
+  - from M2: `token.created`, `token.revoked`
+- **Screen:** a filterable list (by action, actor, space, date) in Site admin, and the same list scoped to one space in Space settings.
 
 ### Content safety
 
@@ -458,6 +506,7 @@ Environment variables, each with a default:
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
 | `TRIB_SMTP_URL` | unset (email off) | e.g. `smtps://user:pass@smtp.example.com:465` |
 | `TRIB_SMTP_FROM` | unset | Sender address |
+| `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop for the client IP in the audit log and login lockout |
 
 ### CLI
 
@@ -502,8 +551,8 @@ Because this goes to a company and to the public, "done" means all of the follow
 
 These are the screens `DESIGN.md` must cover. Nothing else goes in the navigation.
 
-1. Login
-2. Home: your spaces, recent changes across visible spaces, unread notifications
+1. Login, plus the forced "choose a new password" step after a temporary password
+2. Home (the first screen after login): your spaces, recent changes across visible spaces, and from M3 unread notifications. A site admin on an empty site sees "Create the first space".
 3. Space: page tree sidebar, space home page
 4. Page view: content, breadcrumbs, watch button, comments, backlinks, "Mentioned in", attachments
 5. Page edit: Tiptap editor, title, summary field, Mermaid preview
@@ -511,8 +560,8 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 7. Search results
 8. Notifications inbox
 9. Profile: display name, password, email setting, API keys, watched pages
-10. Space settings: members and roles, trash
-11. Site admin: users, groups
+10. Space settings: details, members and roles, trash, the space's audit log
+11. Site admin: users, groups, spaces, audit log
 12. Quick switcher: a Ctrl+K overlay on every screen, jump to a page by title
 
 ## 16. Open items
