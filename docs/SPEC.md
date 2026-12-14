@@ -31,6 +31,11 @@ It ships as one binary that runs in under 100 MB of RAM.
 - PDF export
 - Page templates
 - A hosted cloud version
+- A plugin system (MCP is the extension point)
+- Canvas editing, databases, Dataview or Bases queries (imported `.canvas` and `dataview` blocks are kept as files and code)
+- An offline desktop app or two-way sync with a local vault
+
+Obsidian and Notion gaps, and why these are out: [Obsidian and Notion comparison](research/2026-12-14-obsidian-notion-comparison.md).
 
 Each of these is a later decision, not a "maybe this sprint".
 
@@ -70,10 +75,10 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 | Milestone | Delivers | Exit criteria |
 |---|---|---|
 | **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Svelte + Tiptap 3 + Mermaid | Measured RSS idle and under load. Tiptap round-trips `> [!NOTE]`, `[[Page]]` and footnotes with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
-| **M1: Solo use** | Login (CLI-created users), spaces, page tree, editor, Mermaid, view, search, history, diff, restore, trash | The owner uses it daily for one week |
-| **M2: Agents** | API keys, MCP server, SKILL.md, recent changes, `[[links]]` and backlinks | Claude Code creates, edits and finds pages through MCP |
-| **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email) | 3 to 5 colleagues use it for two weeks |
-| **M4: Release** | Groups, space roles, permission checks everywhere, admin UI, `trib backup`, install docs, CI | Proposed to the company. First public release on GitHub. |
+| **M1: Solo use** | Login (CLI-created users), spaces, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash | The owner uses it daily for one week |
+| **M2: Agents** | API keys, MCP server, SKILL.md, recent changes, `[[links]]` and backlinks, unlinked mentions ("Mentioned in"), quick switcher (Ctrl+K) | Claude Code creates, edits and finds pages through MCP |
+| **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email), `trib import obsidian` | 3 to 5 colleagues use it for two weeks |
+| **M4: Release** | Groups, space roles, permission checks everywhere, admin UI, `trib backup`, `trib export obsidian`, install docs, CI | Proposed to the company. First public release on GitHub. |
 
 ## 5. Architecture
 
@@ -280,16 +285,17 @@ FTS lives in `migrations/002_fts.sql`, with the external-content table and trigg
 Pages and comments are stored as Markdown. This exact set is supported, and agents are told about it in SKILL.md:
 
 - CommonMark plus GFM: tables, task lists, strikethrough, autolinks, footnotes
-- Alerts: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`
+- Callouts, Obsidian style (a superset of GitHub alerts): `> [!type]`, an optional `+` or `-` fold marker, an optional custom title (`> [!warning]- Before you deploy`). All Obsidian types and aliases are accepted; an unknown type renders as a note. Folding renders as `<details>`. comrak `ofm_callouts`.
 - Mermaid: fenced code blocks with the language `mermaid`
-- Page links: `[[Page Title]]` (same space) or `[[space-key:Page Title]]` (another space). An unknown title renders as a "create this page" link.
+- Page links: `[[Page Title]]` (same space) or `[[space-key:Page Title]]` (another space), each with optional `#Heading` or `#^block-id` and an optional `|label`: `[[Deploy guide#Rollback|how to roll back]]`. An unknown title renders as a "create this page" link. `page_links` stores the target page; headings and block ids are resolved when rendering.
+- Kept as written, rendered where noted: YAML front matter (kept, not rendered in phase 1), `%% comments %%` (hidden), `==highlight==` (rendered), `$math$` and `$$math$$` (kept as text in phase 1, rendered later), `^block-id` at the end of a block (anchor), inline footnotes `^[note]` (rendered).
 - Mentions: `@username`. Only matched when the username exists, and never inside code.
 - Attachments and images: normal Markdown links to `/files/<sha256>/<filename>`
 - Raw HTML: not supported. comrak drops it.
 
 **On every save** (web or MCP), the domain layer runs these steps in one transaction:
 
-1. **Normalize alerts:** turn `> \[!NOTE]` back into `> [!NOTE]` (deep dive §5).
+1. **Normalize:** undo editor escaping of callouts, `[[links]]` and the kept syntax above, and collapse blank-line runs outside code ([M0 results](../prototype/RESULTS.md)).
 2. **Write the new version:**
    - if the title changed, update `slug`
    - write `pages`
@@ -460,6 +466,8 @@ Environment variables, each with a default:
 | `trib serve` | Runs migrations, then serves |
 | `trib backup <dir>` | `VACUUM INTO <dir>/tributary.db`, then copies the files folder (hard links where possible). Safe while serving. |
 | `trib user create` / `trib user reset-password` / `trib user deactivate` | Manage users |
+| `trib import obsidian <vault-dir> --space <key>` | Folders become the page tree, notes become pages (front matter kept), attachments are uploaded, links are resolved and rewritten. Prints a report: renamed pages, unresolved links, dropped HTML, kept `.canvas` and Dataview blocks. Imported pages are versions by the importing user with the summary "Imported from Obsidian". |
+| `trib export obsidian <space-key> <dir>` | Writes the space as a vault: one `.md` per page in the tree's folders, attachments in `attachments/`, links in Obsidian form |
 | `trib version` | Print the version |
 
 TLS is out of scope. Run behind Caddy or nginx. The proxy must pass `Host` and `Origin` unchanged.
@@ -497,7 +505,7 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 1. Login
 2. Home: your spaces, recent changes across visible spaces, unread notifications
 3. Space: page tree sidebar, space home page
-4. Page view: content, breadcrumbs, watch button, comments, backlinks, attachments
+4. Page view: content, breadcrumbs, watch button, comments, backlinks, "Mentioned in", attachments
 5. Page edit: Tiptap editor, title, summary field, Mermaid preview
 6. History list and diff view
 7. Search results
@@ -505,6 +513,7 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 9. Profile: display name, password, email setting, API keys, watched pages
 10. Space settings: members and roles, trash
 11. Site admin: users, groups
+12. Quick switcher: a Ctrl+K overlay on every screen, jump to a page by title
 
 ## 16. Open items
 
