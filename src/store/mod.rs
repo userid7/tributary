@@ -77,6 +77,7 @@ pub struct NewUser {
     pub display_name: String,
     pub password_hash: String,
     pub is_site_admin: bool,
+    pub must_change_password: bool,
     pub created_at: i64,
 }
 
@@ -139,6 +140,40 @@ pub trait PageStore {
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserStatusFilter {
+    All,
+    Active,
+    Deactivated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserQuery {
+    pub search: Option<String>,
+    pub status: UserStatusFilter,
+    pub after_username: Option<String>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserSummary {
+    pub id: UserId,
+    pub username: String,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub is_site_admin: bool,
+    pub must_change_password: bool,
+    pub created_at: i64,
+    pub deactivated_at: Option<i64>,
+    pub last_login_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserGroup {
+    pub id: i64,
+    pub name: String,
+}
+
 #[allow(dead_code)]
 pub trait PeopleStore {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId>;
@@ -146,6 +181,12 @@ pub trait PeopleStore {
     fn user(&mut self, id: UserId) -> Result<Option<User>>;
     /// Exact match on the stored (lowercase) username.
     fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;
+    /// Ordered by username ascending, filtered by search and status, strictly after `after_username`.
+    fn list_users(&mut self, q: &UserQuery) -> Result<Vec<UserSummary>>;
+    /// Profile fields plus last login timestamp for one user by exact username.
+    fn user_summary_by_name(&mut self, username: &str) -> Result<Option<UserSummary>>;
+    /// Live groups the user belongs to, ordered by name.
+    fn user_groups(&mut self, user: UserId) -> Result<Vec<UserGroup>>;
     fn set_login_state(
         &mut self,
         id: UserId,

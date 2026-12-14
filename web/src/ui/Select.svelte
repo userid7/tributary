@@ -11,7 +11,6 @@
     disabled = false,
     required = false,
     onchange = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
@@ -33,7 +32,6 @@
   <label class="label" for={selectId}>{label}</label>
   <div class="select-wrap">
     <select
-      {...rest}
       id={selectId}
       {name}
       {disabled}

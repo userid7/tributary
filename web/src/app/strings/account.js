@@ -20,6 +20,7 @@ export const bar = {
   toLight: 'Switch to light theme',
   toDark: 'Switch to dark theme',
   profile: 'Profile',
+  admin: 'Administration',
 }
 
 export const profile = {

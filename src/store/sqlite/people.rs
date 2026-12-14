@@ -1,7 +1,10 @@
 use rusqlite::{ErrorCode, OptionalExtension, Row, params};
 
 use crate::domain::{Error, Result, SpaceId, UserId};
-use crate::store::{AuditEvent, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session, User};
+use crate::store::{
+    AuditEvent, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session, User, UserGroup,
+    UserQuery, UserStatusFilter, UserSummary,
+};
 
 use super::{SqliteTx, storage_err};
 
@@ -9,13 +12,14 @@ impl PeopleStore for SqliteTx<'_> {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId> {
         self.conn
             .execute(
-                "INSERT INTO users (username, display_name, password_hash, is_site_admin, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO users (username, display_name, password_hash, is_site_admin, must_change_password, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     u.username,
                     u.display_name,
                     u.password_hash,
                     u.is_site_admin as i64,
+                    u.must_change_password as i64,
                     u.created_at,
                 ],
             )
@@ -48,6 +52,71 @@ impl PeopleStore for SqliteTx<'_> {
                 read_user,
             )
             .optional()
+            .map_err(storage_err)
+    }
+
+    fn list_users(&mut self, q: &UserQuery) -> Result<Vec<UserSummary>> {
+        let search = q
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(like_pattern);
+        let status = match q.status {
+            UserStatusFilter::All => 0_i64,
+            UserStatusFilter::Active => 1,
+            UserStatusFilter::Deactivated => 2,
+        };
+        let sql = format!(
+            "{USER_SUMMARY_SELECT}
+             WHERE (?1 IS NULL OR u.username LIKE ?1 ESCAPE '\\' OR u.display_name LIKE ?1 ESCAPE '\\')
+               AND (?2 = 0 OR (?2 = 1 AND u.deactivated_at IS NULL) OR (?2 = 2 AND u.deactivated_at IS NOT NULL))
+               AND (?3 IS NULL OR u.username > ?3)
+             ORDER BY u.username ASC
+             LIMIT ?4"
+        );
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+        let rows = stmt
+            .query_map(
+                params![search, status, q.after_username, q.limit as i64],
+                read_user_summary,
+            )
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn user_summary_by_name(&mut self, username: &str) -> Result<Option<UserSummary>> {
+        self.conn
+            .query_row(
+                &format!("{USER_SUMMARY_SELECT} WHERE u.username = ?1"),
+                [username],
+                read_user_summary,
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn user_groups(&mut self, user: UserId) -> Result<Vec<UserGroup>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT g.id, g.name
+                 FROM groups g
+                 JOIN group_members gm ON gm.group_id = g.id
+                 WHERE gm.user_id = ?1 AND g.deleted_at IS NULL
+                 ORDER BY g.name COLLATE NOCASE, g.id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([user.0], |r| {
+                Ok(UserGroup {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
     }
 
@@ -195,6 +264,24 @@ impl PeopleStore for SqliteTx<'_> {
 const USER_SELECT: &str = "SELECT id, username, display_name, email, password_hash, is_site_admin,
     failed_logins, locked_until, must_change_password, deactivated_at FROM users";
 
+const USER_SUMMARY_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email, u.is_site_admin,
+    u.must_change_password, u.created_at, u.deactivated_at,
+    (SELECT MAX(a.at) FROM audit_events a WHERE a.actor_id = u.id AND a.action = 'auth.login')
+    FROM users u";
+
+fn like_pattern(query: &str) -> String {
+    let mut out = String::with_capacity(query.len() + 2);
+    out.push('%');
+    for ch in query.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
+}
+
 fn read_user(r: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
         id: UserId(r.get(0)?),
@@ -210,6 +297,20 @@ fn read_user(r: &Row<'_>) -> rusqlite::Result<User> {
     })
 }
 
+fn read_user_summary(r: &Row<'_>) -> rusqlite::Result<UserSummary> {
+    Ok(UserSummary {
+        id: UserId(r.get(0)?),
+        username: r.get(1)?,
+        display_name: r.get(2)?,
+        email: r.get(3)?,
+        is_site_admin: r.get::<_, i64>(4)? != 0,
+        must_change_password: r.get::<_, i64>(5)? != 0,
+        created_at: r.get(6)?,
+        deactivated_at: r.get(7)?,
+        last_login_at: r.get(8)?,
+    })
+}
+
 fn map_constraint(err: rusqlite::Error, msg: &'static str) -> Error {
     if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
         && sqlite_err.code == ErrorCode::ConstraintViolation
@@ -217,4 +318,30 @@ fn map_constraint(err: rusqlite::Error, msg: &'static str) -> Error {
         return Error::Invalid(msg);
     }
     storage_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::*;
+    use crate::store::sqlite::migrate;
+
+    // Group management arrives in ticket 16, so live/deleted group filtering is checked with raw rows.
+    #[test]
+    fn user_groups_returns_live_groups_ordered_by_name() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (1,'alice','Alice','h',1);
+             INSERT INTO groups (id, name, created_at, deleted_at) VALUES (1,'Platform',1,NULL),(2,'backend',1,NULL),(3,'Old',1,50);
+             INSERT INTO group_members (group_id, user_id) VALUES (1,1),(2,1),(3,1);",
+        )
+        .unwrap();
+        let mut tx = SqliteTx { conn: &conn };
+        let groups = tx.user_groups(UserId(1)).unwrap();
+        let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["backend", "Platform"]);
+    }
 }

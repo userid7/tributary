@@ -10,7 +10,6 @@
     size = 'default',
     disabled = false,
     oncopy = undefined,
-    ...rest
   } = $props()
 
   let copied = $state(false)
@@ -40,7 +39,7 @@
 </script>
 
 <span class="copy-wrap">
-  <Button {...rest} {variant} {size} {disabled} onclick={handleClick}>
+  <Button {variant} {size} {disabled} onclick={handleClick}>
     {copied ? copiedLabel : label}
   </Button>
   <span class="sr-only" aria-live="polite">{copied ? copiedLabel : ''}</span>

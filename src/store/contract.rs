@@ -1,6 +1,8 @@
 use crate::domain::{Error, SpaceId, UserId};
 use crate::store::sqlite::Db;
-use crate::store::{NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx};
+use crate::store::{
+    NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx, UserQuery, UserStatusFilter,
+};
 
 pub fn run(open: impl Fn() -> Db) {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -19,6 +21,7 @@ pub fn run(open: impl Fn() -> Db) {
         audit_is_append_only_and_newest_first(&open).await;
         spaces_roles_and_visibility(&open).await;
         profile_password_and_other_sessions(&open).await;
+        users_list_search_filter_cursor_and_summary(&open).await;
     });
 }
 
@@ -29,6 +32,7 @@ async fn seed_user_and_space(db: &Db) -> (UserId, SpaceId) {
             display_name: "Alice".into(),
             password_hash: "hash".into(),
             is_site_admin: true,
+            must_change_password: false,
             created_at: 100,
         })?;
         let space = tx.create_space(&NewSpace {
@@ -75,6 +79,7 @@ async fn read_rejects_write(open: &impl Fn() -> Db) {
                 display_name: "Bob".into(),
                 password_hash: "hash".into(),
                 is_site_admin: false,
+                must_change_password: false,
                 created_at: 100,
             })
         })
@@ -353,6 +358,7 @@ pub async fn spaces_roles_and_visibility(open: &impl Fn() -> Db) {
                 display_name: "Bob".into(),
                 password_hash: "hash".into(),
                 is_site_admin: false,
+                must_change_password: false,
                 created_at: 100,
             })?;
             tx.create_space(&NewSpace {
@@ -439,6 +445,7 @@ async fn profile_password_and_other_sessions(open: &impl Fn() -> Db) {
                 display_name: "Bob".into(),
                 password_hash: "hash".into(),
                 is_site_admin: false,
+                must_change_password: false,
                 created_at: 100,
             })?;
             for n in 1..=3 {
@@ -490,4 +497,165 @@ async fn profile_password_and_other_sessions(open: &impl Fn() -> Db) {
     assert!(bobs.is_some(), "other users keep their sessions");
     assert!(!u.must_change_password && u.email.is_none());
     let _ = bob;
+}
+
+async fn users_list_search_filter_cursor_and_summary(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, bob, carol, dave) = db
+        .write(|tx| {
+            let new = |u: &str, d: &str, admin: bool, temp: bool, at: i64| NewUser {
+                username: u.into(),
+                display_name: d.into(),
+                password_hash: "hash".into(),
+                is_site_admin: admin,
+                must_change_password: temp,
+                created_at: at,
+            };
+            let carol = tx.create_user(&new("carol", "Carol Chen", false, true, 10))?;
+            let alice = tx.create_user(&new("alice", "Alice Admin", true, false, 20))?;
+            let dave = tx.create_user(&new("dave-100", "Dave 100%", false, false, 30))?;
+            let bob = tx.create_user(&new("bob", "Bob Builder", false, true, 40))?;
+            tx.set_deactivated(carol, Some(99))?;
+            tx.audit(&NewAuditEvent {
+                at: 200,
+                actor_id: Some(alice),
+                actor_via: Some("web".into()),
+                action: "auth.login".into(),
+                target_type: Some("user".into()),
+                target_id: Some(alice.0),
+                detail: "{}".into(),
+                ip: None,
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 350,
+                actor_id: Some(alice),
+                actor_via: Some("web".into()),
+                action: "auth.login".into(),
+                target_type: Some("user".into()),
+                target_id: Some(alice.0),
+                detail: "{}".into(),
+                ip: None,
+            })?;
+            tx.audit(&NewAuditEvent {
+                at: 500,
+                actor_id: Some(alice),
+                actor_via: Some("web".into()),
+                action: "auth.logout".into(),
+                target_type: Some("user".into()),
+                target_id: Some(alice.0),
+                detail: "{}".into(),
+                ip: None,
+            })?;
+            Ok((alice, bob, carol, dave))
+        })
+        .await
+        .unwrap();
+
+    let names = |rows: &[crate::store::UserSummary]| -> Vec<String> {
+        rows.iter().map(|u| u.username.clone()).collect()
+    };
+
+    // Stable order by username ascending and cursor pagination across pages.
+    let p1 = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: None,
+                status: UserStatusFilter::All,
+                after_username: None,
+                limit: 2,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&p1), ["alice", "bob"]);
+    assert_eq!(p1[0].last_login_at, Some(350));
+    assert_eq!(p1[1].last_login_at, None);
+    assert!(p1[1].must_change_password);
+
+    let p2 = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: None,
+                status: UserStatusFilter::All,
+                after_username: Some("bob".into()),
+                limit: 2,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&p2), ["carol", "dave-100"]);
+    assert_eq!(p2[0].deactivated_at, Some(99));
+
+    let p3 = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: None,
+                status: UserStatusFilter::All,
+                after_username: Some("dave-100".into()),
+                limit: 2,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(p3.is_empty());
+
+    // Search by display name or username, escaping LIKE wildcards, combined with status.
+    let active_c = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: Some("c".into()),
+                status: UserStatusFilter::Active,
+                after_username: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&active_c), ["alice"]);
+
+    let deactivated_c = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: Some("CHEN".into()),
+                status: UserStatusFilter::Deactivated,
+                after_username: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&deactivated_c), ["carol"]);
+
+    let literal_pct = db
+        .read(|tx| {
+            tx.list_users(&UserQuery {
+                search: Some("100%".into()),
+                status: UserStatusFilter::All,
+                after_username: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&literal_pct), ["dave-100"]);
+
+    // user_summary_by_name and user_groups.
+    let (summary, missing, groups) = db
+        .read(move |tx| {
+            Ok((
+                tx.user_summary_by_name("alice")?,
+                tx.user_summary_by_name("nobody")?,
+                tx.user_groups(bob)?,
+            ))
+        })
+        .await
+        .unwrap();
+    let summary = summary.expect("alice summary");
+    assert_eq!(
+        (summary.id, summary.created_at, summary.last_login_at),
+        (alice, 20, Some(350))
+    );
+    assert!(missing.is_none());
+    assert!(groups.is_empty());
+    let _ = (carol, dave);
 }

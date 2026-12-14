@@ -5,11 +5,10 @@
     title = undefined,
     cause,
     action = undefined,
-    ...rest
   } = $props()
 </script>
 
-<div {...rest} class="empty-state">
+<div class="empty-state">
   {#if title}
     <h3 class="title">{title}</h3>
   {/if}

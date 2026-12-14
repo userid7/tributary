@@ -77,6 +77,8 @@
 <Header
   name={session.user?.display_name}
   profileHref="/profile"
+  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
+  adminLabel={bar.admin}
   logoutLabel={bar.logout}
   onlogout={logOut}
   ontheme={toggleTheme}

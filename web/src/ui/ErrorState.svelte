@@ -5,11 +5,10 @@
     title = undefined,
     cause,
     action = undefined,
-    ...rest
   } = $props()
 </script>
 
-<div {...rest} class="error-state" role="alert">
+<div class="error-state" role="alert">
   <div class="header">
     <svg
       class="icon"

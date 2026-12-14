@@ -239,6 +239,15 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens (`web/src/styles/tokens.css`):** `--avatar-sm` (24 px) and `--avatar-md` (30 px).
 - **Showcase:** `web/src/dev/showcase/PrimitivesShowcase.svelte` rendered in `web/src/dev/Showcase.svelte`.
 
+### Site admin Users (ticket 12)
+
+- **Routes (lazy-loaded):** `/admin/users` (`AdminUsers.svelte`) and `/admin/users/:username` (`AdminUserDetail.svelte`). Non-admins see a 404 `EmptyState` without loading admin data or rendering admin navigation.
+- **Header:** gains `adminHref` and `adminLabel`; `Home`, `Space`, `Profile`, and admin screens pass `/admin/users` only when `session.user?.is_site_admin` is true.
+- **Parts:** `AdminNav` (sidebar on desktop, horizontal tab row under 860 px, showing only implemented sections and "Back to Home"), `AdminShell`, `SecretReveal` (monospace secret box, `CopyButton`, high-contrast notice), and `CreateUserDialog` (lazy-loaded on demand; switches to one-time `SecretReveal` on success and clears the password on close).
+- **Strings:** `app/strings/admin.js`, plus `bar.admin` in `app/strings/account.js`.
+- **Showcase:** `dev/showcase/AdminShowcase.svelte` (AdminNav, SecretReveal, CreateUserDialog).
+- **Bundle budget:** removed remaining `{...rest}` attribute spreads from `Select`, `EmptyState`, `ErrorState`, `Loading`, `ReadonlyField`, `CopyButton`, and `Switch` (Rule 9), keeping the entry chunk at 23.0 KB gzipped and the Users screen first load at 32.7 KB gzipped.
+
 ### Not yet built
 
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.

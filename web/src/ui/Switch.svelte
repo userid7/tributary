@@ -8,11 +8,11 @@
     offLabel = 'Off',
     id = undefined,
     onchange = undefined,
-    ...rest
   } = $props()
 
   const uid = $props.id()
   let switchId = $derived(id ?? `switch-${uid}`)
+  let labelId = $derived(`${switchId}-label`)
 
   function toggle() {
     if (disabled) return
@@ -29,14 +29,14 @@
 </script>
 
 <div class="switch-field">
-  <label class="label" for={switchId}>{label}</label>
+  <label id={labelId} class="label" for={switchId}>{label}</label>
   <div class="control-row">
     <button
-      {...rest}
       id={switchId}
       type="button"
       role="switch"
       class="switch"
+      aria-labelledby={labelId}
       aria-checked={checked ? 'true' : 'false'}
       aria-describedby={describedBy}
       {disabled}

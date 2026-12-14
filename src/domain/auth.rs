@@ -103,11 +103,21 @@ fn event(
     }
 }
 
-fn valid_username(name: &str) -> bool {
-    (2..=32).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+pub(crate) fn check_username(name: &str) -> Result<()> {
+    if !(2..=32).contains(&name.len()) {
+        return Err(Error::Invalid(
+            "Username must be 2 to 32 characters long.",
+        ));
+    }
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(Error::Invalid(
+            "Username can only use lowercase letters, numbers and dashes.",
+        ));
+    }
+    Ok(())
 }
 
 /// The CLI path. The event has the command line as actor: no user, no IP.
@@ -119,16 +129,13 @@ pub fn create_user(
     is_site_admin: bool,
     now: i64,
 ) -> Result<UserId> {
-    if !valid_username(username) {
-        return Err(Error::Invalid(
-            "username must be 2 to 32 lowercase letters, numbers or dashes",
-        ));
-    }
+    check_username(username)?;
     let id = tx.create_user(&NewUser {
         username: username.into(),
         display_name: display_name.into(),
         password_hash: hash_password(password)?,
         is_site_admin,
+        must_change_password: false,
         created_at: now,
     })?;
     let mut e = event(

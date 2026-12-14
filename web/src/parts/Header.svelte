@@ -8,6 +8,8 @@
     logoutLabel = 'Log out',
     onlogout = undefined,
     profileHref = undefined,
+    adminHref = undefined,
+    adminLabel = 'Administration',
     ontheme = undefined,
     themeLabel = 'Switch theme',
   } = $props()
@@ -16,6 +18,7 @@
 <header class="bar">
   <span class="wordmark">Tributary</span>
   <div class="who">
+    {#if adminHref}<Button variant="ghost" href={adminHref}>{adminLabel}</Button>{/if}
     {#if ontheme}<Button variant="ghost" onclick={ontheme}>{themeLabel}</Button>{/if}
     {#if name && profileHref}
       <Button variant="ghost" href={profileHref}>{name}</Button>

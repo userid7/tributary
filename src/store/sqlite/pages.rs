@@ -227,6 +227,7 @@ mod tests {
                     display_name: "Alice".into(),
                     password_hash: "hash".into(),
                     is_site_admin: false,
+                    must_change_password: false,
                     created_at: 1,
                 })?;
                 let space = tx.create_space(&NewSpace {

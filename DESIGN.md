@@ -443,6 +443,7 @@ Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 
 
 - **Space settings:** tabs across the top of the main column (Details, Members and roles, Trash, Audit log), each its own URL. Selected tab: `--action` text, weight 600, 2 px `--action` bottom border. On narrow screens the tab row scrolls in its own box. The sidebar keeps the page tree and gains a "Space settings" row, shown only to space admins.
 - **Site admin:** its own sidebar (Users, Groups, Spaces, Audit log, then "Back to <last space>"), reached from "Site admin" in the avatar menu, shown only to site admins. Under 860 px it becomes a row of 44 px tabs under the header.
+  - Built in ticket 12: reached from the "Administration" link in `Header` (shown only to site admins). Navigation lists only what exists today (Users and "Back to Home"; Groups, Spaces and Audit log arrive with their tickets). Users list shows display name, username, site admin flag, status, and last login with search, status filter, and cursor "Load more". Create user opens a dialog that reveals the generated temporary password once with a Copy password button and notice. User detail shows read-only profile fields, spaces with role, and groups.
 - **Your account:** Profile and Change password are rows under "Your account" in the sidebar API keys (M2), and notifications later; a row of links at phone width.
 
 ### 5.17 Data table
