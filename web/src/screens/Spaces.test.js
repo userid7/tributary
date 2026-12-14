@@ -1,0 +1,203 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import App from '../App.svelte'
+import { route } from '../app/router.svelte.js'
+import { session } from '../app/session.svelte.js'
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const admin = { id: 1, username: 'alice', display_name: 'Alice', is_site_admin: true }
+const member = { id: 2, username: 'bob', display_name: 'Bob', is_site_admin: false }
+
+function visit(path) {
+  history.replaceState(null, '', path)
+  route.path = location.pathname
+}
+
+function as(user, handler) {
+  session.status = 'in'
+  session.user = user
+  globalThis.fetch = vi.fn(async (url, init) => handler(url, init) ?? json(404, { code: 'not_found', message: 'x' }))
+}
+
+const spaces = [
+  { key: 'eng', name: 'Engineering', description: '', role: 'admin' },
+  { key: 'ops', name: 'Operations', description: '', role: 'viewer' },
+]
+
+describe('Home', () => {
+  beforeEach(() => visit('/'))
+
+  it('lists the visible spaces with name, key and your role as links', async () => {
+    as(member, (url) => url === '/api/spaces' && json(200, { spaces }))
+    render(App)
+    const list = await screen.findByRole('list', { name: 'Your spaces' })
+    const rows = within(list).getAllByRole('link')
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/s/eng', '/s/ops'])
+    expect(rows[0].textContent).toContain('Engineering')
+    expect(rows[0].textContent).toContain('eng')
+    expect(rows[0].textContent).toContain('Admin')
+    expect(rows[1].textContent).toContain('Viewer')
+    expect(screen.queryByRole('button', { name: 'Create space' })).toBeNull()
+  })
+
+  it('offers a site admin a secondary Create space next to a non-empty list', async () => {
+    as(admin, (url) => url === '/api/spaces' && json(200, { spaces }))
+    render(App)
+    await screen.findByRole('list', { name: 'Your spaces' })
+    expect(screen.getByRole('button', { name: 'Create space' })).toBeTruthy()
+  })
+
+  it('empty site, site admin: Create the first space opens the dialog', async () => {
+    as(admin, (url) => url === '/api/spaces' && json(200, { spaces: [] }))
+    render(App)
+    const btn = await screen.findByRole('button', { name: 'Create the first space' })
+    expect(screen.queryByText(/Ask a site admin for access/)).toBeNull()
+    await fireEvent.click(btn)
+    expect(await screen.findByRole('dialog', { name: 'Create a space' })).toBeTruthy()
+  })
+
+  it('empty site, everyone else: Ask a site admin for access, and no create control', async () => {
+    as(member, (url) => url === '/api/spaces' && json(200, { spaces: [] }))
+    render(App)
+    expect(await screen.findByText('Ask a site admin for access.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Create/ })).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('shows the loading rows after 300 ms, then an error with Try again that reloads', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let calls = 0
+    as(member, (url) => {
+      if (url !== '/api/spaces') return
+      calls++
+      return calls === 1 ? new Promise(() => {}) : json(200, { spaces })
+    })
+    render(App)
+    expect(screen.queryByText('Loading your spaces…')).toBeNull()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(screen.getByText('Loading your spaces…')).toBeTruthy()
+    vi.useRealTimers()
+
+    as(member, (url) => url === '/api/spaces' && json(500, { code: 'storage', message: 'x' }))
+    visit('/')
+    const { unmount } = render(App)
+    expect(await screen.findByText(/Couldn't load your spaces/)).toBeTruthy()
+    expect(screen.getByRole('alert')).toBeTruthy()
+    globalThis.fetch = vi.fn(async () => json(200, { spaces }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list', { name: 'Your spaces' })).toBeTruthy()
+    unmount()
+  })
+})
+
+describe('Create space', () => {
+  beforeEach(() => visit('/'))
+
+  async function open() {
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create the first space' }))
+    await screen.findByRole('dialog')
+  }
+
+  it('suggests the key from the name, validates each key rule, and does not call the API when invalid', async () => {
+    as(admin, (url) => url === '/api/spaces' && json(200, { spaces: [] }))
+    await open()
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Platform Team' } })
+    expect(screen.getByLabelText('Key').value).toBe('platform-team')
+
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Create space' }))
+    for (const [key, message] of [
+      ['a', 'The key must be 2 to 32 characters long.'],
+      ['a'.repeat(33), 'The key must be 2 to 32 characters long.'],
+      ['Eng', 'The key can only use lowercase letters, numbers and dashes.'],
+      ['e g', 'The key can only use lowercase letters, numbers and dashes.'],
+    ]) {
+      await fireEvent.input(screen.getByLabelText('Key'), { target: { value: key } })
+      await submit()
+      expect(screen.getByText(message)).toBeTruthy()
+    }
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: '  ' } })
+    await submit()
+    expect(screen.getByText('Enter a name for the space.')).toBeTruthy()
+    expect(globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(0)
+  })
+
+  it('creates the space and goes to it', async () => {
+    as(admin, (url, init) => {
+      if (url === '/api/spaces' && init.method === 'POST') return json(201, { space: { ...spaces[0], key: 'platform' } })
+      if (url === '/api/spaces') return json(200, { spaces: [] })
+      if (url === '/api/spaces/platform') return json(200, { space: { ...spaces[0], name: 'Platform', key: 'platform' } })
+    })
+    await open()
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Platform' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create space' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/platform'))
+    const post = globalThis.fetch.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(JSON.parse(post[1].body)).toEqual({ key: 'platform', name: 'Platform' })
+    expect(await screen.findByRole('heading', { name: 'Platform' })).toBeTruthy()
+  })
+
+  it('shows the server message for a duplicate key under the Key field and keeps the choices', async () => {
+    as(admin, (url, init) => {
+      if (url === '/api/spaces' && init.method === 'POST')
+        return json(422, { code: 'invalid', message: 'That key is already taken. Choose another.' })
+      if (url === '/api/spaces') return json(200, { spaces: [] })
+    })
+    await open()
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Engineering' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create space' }))
+    const msg = await screen.findByText('That key is already taken. Choose another.')
+    expect(screen.getByLabelText('Key').getAttribute('aria-describedby')).toContain(msg.id)
+    expect(screen.getByLabelText('Name').value).toBe('Engineering')
+  })
+
+  it('shows a form alert when the server cannot be reached', async () => {
+    as(admin, (url, init) => {
+      if (url === '/api/spaces' && init.method === 'POST') throw new Error('offline')
+      if (url === '/api/spaces') return json(200, { spaces: [] })
+    })
+    await open()
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Engineering' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create space' }))
+    expect(await screen.findByText('Space not created.')).toBeTruthy()
+  })
+})
+
+describe('Space home', () => {
+  const view = (role, description = '') => ({ key: 'eng', name: 'Engineering', description, role })
+  beforeEach(() => visit('/s/eng'))
+
+  it('editors see the empty state with a visibly coming-soon Create the first page', async () => {
+    as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('editor', 'How we build.') }))
+    render(App)
+    expect(await screen.findByRole('heading', { name: 'Engineering' })).toBeTruthy()
+    expect(screen.getByText('How we build.')).toBeTruthy()
+    expect(screen.getByText('This space has no pages yet.')).toBeTruthy()
+    const btn = screen.getByRole('button', { name: 'Create the first page' })
+    expect(btn.disabled).toBe(true)
+    expect(screen.getByText('Coming soon')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Recent changes in Engineering' })).toBeTruthy()
+    expect(screen.getByText(/No changes yet/)).toBeTruthy()
+  })
+
+  it('viewers get a plain line and no button', async () => {
+    as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('viewer') }))
+    render(App)
+    expect(await screen.findByText('This space has no pages yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create the first page' })).toBeNull()
+    expect(screen.getByText(/An editor of this space can add the first page/)).toBeTruthy()
+  })
+
+  it('a space you cannot see reads as not found, and a server error offers Try again', async () => {
+    as(member, (url) => url === '/api/spaces/eng' && json(404, { code: 'not_found', message: 'x' }))
+    const first = render(App)
+    expect(await screen.findByText("This page doesn't exist, or you don't have access to it.")).toBeTruthy()
+    first.unmount()
+
+    as(member, () => json(500, { code: 'storage', message: 'x' }))
+    render(App)
+    expect(await screen.findByText(/Couldn't load this space/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+})

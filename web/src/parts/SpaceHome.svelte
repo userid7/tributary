@@ -1,0 +1,119 @@
+<script>
+  import Button from '../ui/Button.svelte'
+  import EmptyState from '../ui/EmptyState.svelte'
+  import { roles, space as t } from '../app/strings/spaces.js'
+
+  // The generated overview (DESIGN 5.22). Pages and changes arrive with tickets 18 and 31.
+  let { space, pages = [], changes = [] } = $props()
+  let canEdit = $derived(space.role === 'admin' || space.role === 'editor')
+</script>
+
+<div class="home">
+  <header class="head">
+    <h1 class="title">{space.name}</h1>
+    <p class="meta"><span class="key">{space.key}</span> <span>{roles[space.role]}</span></p>
+    <p class="description" data-empty={space.description ? undefined : 'true'}>
+      {space.description || t.noDescription}
+    </p>
+  </header>
+
+  <section class="block" aria-labelledby="pages-heading">
+    <h2 id="pages-heading" class="heading">{t.pagesHeading}</h2>
+    {#if pages.length === 0}
+      <div class="empty">
+        <h3 class="empty-title">{t.emptyTitle}</h3>
+        <p class="empty-cause">{canEdit ? t.emptyEditor : t.emptyViewer}</p>
+        {#if canEdit}
+          <p class="soon">
+            <!-- Disabled until ticket 18 builds pages; the label says so. -->
+            <Button variant="primary" disabled>{t.createPage}</Button>
+            <span>{t.comingSoon}</span>
+          </p>
+        {/if}
+      </div>
+    {/if}
+  </section>
+
+  <section class="block" aria-labelledby="recent-heading">
+    <h2 id="recent-heading" class="heading">{t.recentHeading(space.name)}</h2>
+    {#if changes.length === 0}
+      <EmptyState cause={t.recentEmpty} />
+    {/if}
+  </section>
+</div>
+
+<style>
+  .home {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-6);
+    max-width: var(--content-max);
+  }
+
+  .title {
+    margin: 0 0 var(--s-1);
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    display: flex;
+    gap: var(--s-3);
+    margin: 0 0 var(--s-3);
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+  }
+
+  .key {
+    font-family: var(--font-mono);
+  }
+
+  .description {
+    margin: 0;
+    max-width: 56ch;
+  }
+
+  .description[data-empty] {
+    color: var(--ink-muted);
+  }
+
+  .heading {
+    margin: 0 0 var(--s-3);
+    font-size: var(--t-h4);
+    line-height: var(--t-h4-lh);
+    font-weight: 600;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding: var(--s-5);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+  }
+
+  .empty-title {
+    margin: 0;
+    font-size: var(--t-h4);
+    font-weight: 600;
+  }
+
+  .empty-cause,
+  .soon {
+    margin: 0;
+    font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
+  .soon {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+  }
+</style>

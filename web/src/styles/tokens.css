@@ -104,6 +104,7 @@
   --field-h-lg: 44px;
   --auth-w: 360px;
   --auth-top: 96px;
+  --tile: 28px;
 }
 
 [data-theme="dark"] {

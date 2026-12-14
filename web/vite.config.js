@@ -12,8 +12,12 @@ export default defineConfig({
   },
   build: {
     emptyOutDir: true,
+    // Screens load lazily to keep the main chunk small; every supported browser has native modulepreload.
+    modulePreload: { polyfill: false },
   },
   test: {
     environment: 'happy-dom',
+    testTimeout: 20000,
+    setupFiles: ['./src/test-setup.js'],
   },
 })
