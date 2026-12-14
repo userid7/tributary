@@ -17,6 +17,7 @@ pub fn run(open: impl Fn() -> Db) {
         set_deleted_hides_page_from_page_and_tree(&open).await;
         users_login_state_and_sessions(&open).await;
         audit_is_append_only_and_newest_first(&open).await;
+        profile_password_and_other_sessions(&open).await;
     });
 }
 
@@ -336,4 +337,74 @@ async fn audit_is_append_only_and_newest_first(open: &impl Fn() -> Db) {
         vec![b, a]
     );
     assert_eq!(db.read(|tx| tx.audit_events(1)).await.unwrap().len(), 1);
+}
+
+async fn profile_password_and_other_sessions(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, _space) = seed_user_and_space(&db).await;
+    let session = |n: u8, user: UserId| Session {
+        id_hash: [n; 32],
+        user_id: user,
+        created_at: 1,
+        expires_at: 1000,
+    };
+
+    let bob = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                created_at: 100,
+            })?;
+            for n in 1..=3 {
+                tx.create_session(&session(n, alice))?;
+            }
+            tx.create_session(&session(9, bob))?;
+            tx.set_profile(alice, "Alice A", Some("alice@example.com"))?;
+            tx.set_password(alice, "new-hash", true)?;
+            Ok(bob)
+        })
+        .await
+        .unwrap();
+
+    let u = db.read(move |tx| tx.user(alice)).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            u.display_name.as_str(),
+            u.email.as_deref(),
+            u.password_hash.as_str()
+        ),
+        ("Alice A", Some("alice@example.com"), "new-hash")
+    );
+    assert!(u.must_change_password);
+
+    let ended = db
+        .write(move |tx| {
+            tx.set_password(alice, "newer-hash", false)?;
+            tx.set_profile(alice, "Alice A", None)?;
+            tx.delete_other_sessions(alice, &[2; 32])
+        })
+        .await
+        .unwrap();
+    assert_eq!(ended, 2);
+    let (kept, gone, bobs, u) = db
+        .read(move |tx| {
+            Ok((
+                tx.session(&[2; 32])?,
+                tx.session(&[1; 32])?,
+                tx.session(&[9; 32])?,
+                tx.user(alice)?.unwrap(),
+            ))
+        })
+        .await
+        .unwrap();
+    assert!(
+        kept.is_some() && gone.is_none(),
+        "only the kept session survives"
+    );
+    assert!(bobs.is_some(), "other users keep their sessions");
+    assert!(!u.must_change_password && u.email.is_none());
+    let _ = bob;
 }

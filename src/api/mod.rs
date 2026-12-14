@@ -48,6 +48,14 @@ pub fn error_response(err: Error) -> Response {
             Json(json!({ "code": "unauthenticated", "message": "log in to continue" })),
         )
             .into_response(),
+        Error::PasswordChangeRequired => (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "password_change_required",
+                "message": "choose a new password to continue",
+            })),
+        )
+            .into_response(),
         Error::NotFound | Error::Forbidden => (
             StatusCode::NOT_FOUND,
             Json(json!({ "code": "not_found", "message": "not found" })),
@@ -90,7 +98,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/health", get(health))
         .route("/login", post(auth::login))
         .route("/logout", post(auth::logout))
-        .route("/me", get(auth::me))
+        .route("/me", get(auth::me).patch(auth::update_profile))
+        .route("/me/password", post(auth::change_password))
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state);
@@ -435,5 +444,88 @@ mod tests {
         assert_eq!(body["code"], "storage");
         let msg = body["message"].as_str().unwrap();
         assert!(!msg.contains("secret sqlite detail"));
+    }
+
+    fn authed(method: &str, path: &str, cookie: &str, body: Option<Value>) -> Request<Body> {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "wiki.example.com")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, cookie)
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+            .unwrap();
+        let peer: std::net::SocketAddr = PEER.parse().unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+        req
+    }
+
+    #[tokio::test]
+    async fn forced_change_blocks_every_call_but_the_change_and_profile_and_password_flow_works() {
+        let (app, db) = app_with_alice(false).await;
+        let id = db
+            .read(|tx| tx.user_by_name("alice"))
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        db.write(move |tx| {
+            let h = crate::domain::auth::hash_password(PW)?;
+            tx.set_password(id, &h, true)
+        })
+        .await
+        .unwrap();
+        let res = app.clone().oneshot(login_req("alice", PW)).await.unwrap();
+        let cookie = cookie_pair(&res);
+        let other = cookie_pair(&app.clone().oneshot(login_req("alice", PW)).await.unwrap());
+        let send =
+            |m: &str, p: &str, b: Option<Value>| app.clone().oneshot(authed(m, p, &cookie, b));
+
+        for (m, p) in [("GET", "/api/me"), ("PATCH", "/api/me")] {
+            let body = (m == "PATCH").then(|| serde_json::json!({ "display_name": "X" }));
+            let res = send(m, p, body).await.unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{m} {p}");
+            assert_eq!(json_body(res).await["code"], "password_change_required");
+        }
+        let short = serde_json::json!({ "new_password": "short" });
+        let res = send("POST", "/api/me/password", Some(short)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let new_pw = serde_json::json!({ "new_password": "a brand new passphrase" });
+        let res = send("POST", "/api/me/password", Some(new_pw))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(res).await["sessions_ended"],
+            1,
+            "the other login ends"
+        );
+        let res = send("GET", "/api/me", None).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // Profile: change name and email, then the next password change needs the current one.
+        let prof = serde_json::json!({ "display_name": "Alice B", "email": "a@example.com" });
+        let res = send("PATCH", "/api/me", Some(prof)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let user = json_body(res).await["user"].clone();
+        assert_eq!(
+            (user["display_name"].as_str(), user["email"].as_str()),
+            (Some("Alice B"), Some("a@example.com"))
+        );
+        let wrong = serde_json::json!({ "current_password": "not it at all!", "new_password": "another passphrase!" });
+        let res = send("POST", "/api/me/password", Some(wrong)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(json_body(res).await["code"], "wrong_password");
+        let right = serde_json::json!({ "current_password": "a brand new passphrase", "new_password": "another passphrase!" });
+        let res = send("POST", "/api/me/password", Some(right)).await.unwrap();
+        assert_eq!(json_body(res).await["sessions_ended"], 0);
+        let res = app
+            .clone()
+            .oneshot(authed("GET", "/api/me", &other, None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     }
 }

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{AppState, error_response};
 use crate::domain::Error;
-use crate::domain::auth::{self, Client, LoginOutcome, SESSION_SECS};
+use crate::domain::auth::{self, Client, LoginOutcome, PasswordOutcome, SESSION_SECS};
 use crate::store::User;
 
 const COOKIE: &str = "trib_session";
@@ -85,6 +85,7 @@ fn user_json(u: &User) -> Value {
         "id": u.id.0,
         "username": u.username,
         "display_name": u.display_name,
+        "email": u.email,
         "is_site_admin": u.is_site_admin,
         "must_change_password": u.must_change_password,
     })
@@ -163,4 +164,87 @@ pub async fn logout(
 
 pub async fn me(AuthUser(user): AuthUser) -> Json<Value> {
     Json(json!({ "user": user_json(&user) }))
+}
+
+#[derive(Deserialize)]
+pub struct ProfileBody {
+    display_name: String,
+    #[serde(default)]
+    email: String,
+}
+
+pub async fn update_profile(
+    State(st): State<AppState>,
+    ClientIp(client): ClientIp,
+    AuthUser(user): AuthUser,
+    Json(body): Json<ProfileBody>,
+) -> Response {
+    let id = user.id;
+    match st
+        .db
+        .write(move |tx| {
+            auth::update_profile(tx, id, &body.display_name, &body.email, &client, now())
+        })
+        .await
+    {
+        Ok(user) => Json(json!({ "user": user_json(&user) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PasswordBody {
+    current_password: Option<String>,
+    new_password: String,
+}
+
+/// The one call a forced-change user may make, so it skips the `AuthUser` guard.
+pub async fn change_password(
+    State(st): State<AppState>,
+    ClientIp(client): ClientIp,
+    headers: HeaderMap,
+    Json(body): Json<PasswordBody>,
+) -> Response {
+    let Some(token) = token_from(&headers) else {
+        return error_response(Error::Unauthenticated);
+    };
+    let _one_hash_at_a_time = st.hash_gate.acquire().await;
+    let outcome = st
+        .db
+        .write(move |tx| {
+            let user = auth::authenticate_any(tx, &token, now())?;
+            auth::change_password(
+                tx,
+                user.id,
+                body.current_password.as_deref(),
+                &body.new_password,
+                &token,
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match outcome {
+        Err(e) => error_response(e),
+        Ok(PasswordOutcome::Changed { ended }) => {
+            Json(json!({ "ok": true, "sessions_ended": ended })).into_response()
+        }
+        Ok(PasswordOutcome::WrongCurrent) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "code": "wrong_password",
+                "message": "That is not your current password. Check it and try again.",
+            })),
+        )
+            .into_response(),
+        Ok(PasswordOutcome::Locked { until }) => (
+            StatusCode::LOCKED,
+            Json(json!({
+                "code": "locked",
+                "message": "Too many failed attempts. This account is locked for a while.",
+                "until": until,
+            })),
+        )
+            .into_response(),
+    }
 }

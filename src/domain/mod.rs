@@ -19,6 +19,8 @@ pub enum Error {
     Forbidden,
     /// No valid session. The API answers 401 so the client shows Login.
     Unauthenticated,
+    /// Logged in with a temporary password: only change-my-password and log-out work.
+    PasswordChangeRequired,
     Conflict {
         current: u32,
     },
@@ -34,6 +36,7 @@ impl fmt::Display for Error {
             Error::NotFound => write!(f, "not found"),
             Error::Forbidden => write!(f, "forbidden"),
             Error::Unauthenticated => write!(f, "not logged in"),
+            Error::PasswordChangeRequired => write!(f, "password change required"),
             Error::Conflict { current } => write!(f, "conflict: current version is {current}"),
             Error::Invalid(msg) => write!(f, "invalid: {msg}"),
             Error::Storage(err) => write!(f, "storage error: {err}"),
