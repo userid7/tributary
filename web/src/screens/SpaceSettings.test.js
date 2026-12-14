@@ -1,0 +1,206 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import App from '../App.svelte'
+import { route } from '../app/router.svelte.js'
+import { session } from '../app/session.svelte.js'
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const alice = { id: 1, username: 'alice', display_name: 'Alice', is_site_admin: false }
+
+function visit(path) {
+  history.replaceState(null, '', path)
+  route.path = location.pathname
+}
+
+function as(handler) {
+  session.status = 'in'
+  session.user = alice
+  globalThis.fetch = vi.fn(async (url, init) => handler(url, init ?? {}) ?? json(404, { code: 'not_found', message: 'x' }))
+}
+
+const view = (role) => ({ key: 'eng', name: 'Engineering', description: 'How we build.', role })
+const people = [
+  { username: 'alice', display_name: 'Alice', role: 'admin', direct: 'admin', groups: [] },
+  { username: 'bob', display_name: 'Bob', role: 'editor', direct: 'viewer', groups: [{ name: 'Platform', role: 'editor' }] },
+  { username: 'cy', display_name: 'Cy', role: 'viewer', direct: null, groups: [{ name: 'Readers', role: 'viewer' }] },
+]
+
+// A server that remembers: the space, and the member list.
+function server({ role = 'admin', members = people } = {}) {
+  const state = { space: view(role), members: structuredClone(members), calls: [] }
+  as((url, init) => {
+    state.calls.push([init.method ?? 'GET', url, init.body ? JSON.parse(init.body) : undefined])
+    if (url === '/api/spaces/eng' && init.method === 'GET') return json(200, { space: state.space })
+    if (url === '/api/spaces/eng' && init.method === 'PATCH') {
+      const b = JSON.parse(init.body)
+      state.space = { ...state.space, ...b }
+      return json(200, { space: state.space })
+    }
+    if (url === '/api/spaces/eng/members' && init.method === 'GET') return json(200, { members: state.members })
+    if (url.startsWith('/api/spaces/eng/members/') && init.method !== 'GET') return state.change?.(url, init) ?? json(200, { ok: true })
+  })
+  return state
+}
+
+describe('Space settings', () => {
+  beforeEach(() => visit('/s/eng/settings'))
+
+  it('a space admin edits the name and description, and the change is sent and shown', async () => {
+    const s = server()
+    render(App)
+    const name = await screen.findByLabelText('Name')
+    expect(screen.getByLabelText('Key').textContent).toContain('eng')
+    await fireEvent.input(name, { target: { value: 'Platform' } })
+    await fireEvent.input(screen.getByLabelText('Description'), { target: { value: 'Plumbing' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PATCH')).toBe(true))
+    expect(s.calls.find((c) => c[0] === 'PATCH')[2]).toEqual({ name: 'Platform', description: 'Plumbing' })
+    expect(await screen.findByText('Details saved.')).toBeTruthy()
+  })
+
+  it('refuses a blank name without calling the server and shows the server message otherwise', async () => {
+    const s = server()
+    render(App)
+    await fireEvent.input(await screen.findByLabelText('Name'), { target: { value: ' ' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    expect(screen.getByText('Enter a name for the space.')).toBeTruthy()
+    expect(s.calls.some((c) => c[0] === 'PATCH')).toBe(false)
+  })
+
+  it('a failed save shows the form alert and keeps the typed values', async () => {
+    const s = server()
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => (init?.method === 'PATCH' ? json(422, { code: 'invalid', message: 'The name can be at most 80 characters.' }) : base(url, init)))
+    render(App)
+    await fireEvent.input(await screen.findByLabelText('Name'), { target: { value: 'Platform' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    expect(await screen.findByText('Details not saved.')).toBeTruthy()
+    expect(screen.getByText('The name can be at most 80 characters.')).toBeTruthy()
+    expect(screen.getByLabelText('Name').value).toBe('Platform')
+    expect(s.calls.some((c) => c[0] === 'PATCH')).toBe(false)
+  })
+
+  it('non-admins get no inputs, no save button and no Members tab: controls are hidden, not disabled', async () => {
+    for (const role of ['viewer', 'editor']) {
+      server({ role })
+      const r = render(App)
+      expect(await screen.findByRole('heading', { name: 'Space settings' })).toBeTruthy()
+      expect(screen.getByText('Only space admins can change these details.')).toBeTruthy()
+      expect(screen.queryByLabelText('Name', { selector: 'input' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Save details' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Members and roles' })).toBeNull()
+      r.unmount()
+    }
+  })
+
+  it('a non-admin who opens the members address lands on the read-only details and never asks for members', async () => {
+    visit('/s/eng/settings/members')
+    const s = server({ role: 'editor' })
+    render(App)
+    expect(await screen.findByText('Only space admins can change these details.')).toBeTruthy()
+    expect(s.calls.some((c) => c[1].endsWith('/members'))).toBe(false)
+  })
+
+  it('a space you cannot see says only that it does not exist or you have no access', async () => {
+    as((url) => url === '/api/spaces/eng' && json(404, { code: 'not_found', message: 'x' }))
+    render(App)
+    expect(await screen.findByText("This page doesn't exist, or you don't have access to it.")).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Space settings' })).toBeNull()
+    expect(screen.queryByText(/forbidden|permission|admin/i)).toBeNull()
+  })
+
+  it('the space page offers Space settings to admins only', async () => {
+    visit('/s/eng')
+    server({ role: 'admin' })
+    const r = render(App)
+    expect(await screen.findByRole('link', { name: 'Space settings' })).toBeTruthy()
+    r.unmount()
+    server({ role: 'editor' })
+    render(App)
+    await screen.findByRole('heading', { name: 'Engineering' })
+    expect(screen.queryByRole('link', { name: 'Space settings' })).toBeNull()
+  })
+})
+
+describe('Space members', () => {
+  beforeEach(() => visit('/s/eng/settings/members'))
+
+  it('lists everyone with their effective role and every grant, group-only rows have no role control', async () => {
+    server()
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    expect(within(table).getByText('editor through group Platform, viewer directly')).toBeTruthy()
+    expect(within(table).getByText('viewer through group Readers')).toBeTruthy()
+    expect(within(table).getByText("None. Change it on the group's row.")).toBeTruthy()
+    // Cy has no direct role: no select and no Remove for that row.
+    expect(within(table).getAllByRole('combobox')).toHaveLength(2)
+    expect(within(table).getAllByRole('button', { name: /^Remove/ })).toHaveLength(2)
+  })
+
+  it('changing a role sends it and reloads the list', async () => {
+    const s = server()
+    render(App)
+    const select = await screen.findByLabelText('Role for Bob')
+    await fireEvent.change(select, { target: { value: 'editor' } })
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT')).toBe(true))
+    expect(s.calls.find((c) => c[0] === 'PUT').slice(1)).toEqual(['/api/spaces/eng/members/bob', { role: 'editor' }])
+    expect(await screen.findByText('Role changed.')).toBeTruthy()
+  })
+
+  it('adds a user by exact username with a role', async () => {
+    const s = server()
+    render(App)
+    await fireEvent.input(await screen.findByLabelText('Username'), { target: { value: 'dana' } })
+    await fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'editor' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT')).toBe(true))
+    expect(s.calls.find((c) => c[0] === 'PUT').slice(1)).toEqual(['/api/spaces/eng/members/dana', { role: 'editor' }])
+  })
+
+  it('an unknown username shows the server message under the field and keeps what was typed', async () => {
+    const s = server()
+    s.change = () => json(422, { code: 'invalid', message: 'No active user has that username.' })
+    render(App)
+    const input = await screen.findByLabelText('Username')
+    await fireEvent.input(input, { target: { value: 'nobody' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('No active user has that username.')).toBeTruthy()
+    expect(screen.getByLabelText('Username').value).toBe('nobody')
+  })
+
+  it('remove asks first, says what they keep, then removes', async () => {
+    const s = server()
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    await fireEvent.click(within(table).getByRole('button', { name: 'Remove Bob' }))
+    expect(screen.getByText('They keep editor through group Platform.')).toBeTruthy()
+    expect(s.calls.some((c) => c[0] === 'DELETE')).toBe(false)
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove access' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'DELETE')).toBe(true))
+    expect(s.calls.find((c) => c[0] === 'DELETE')[1]).toBe('/api/spaces/eng/members/bob')
+  })
+
+  it('a member with no group access loses access at once, and Cancel changes nothing', async () => {
+    const s = server()
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    await fireEvent.click(within(table).getByRole('button', { name: 'Remove Alice' }))
+    expect(screen.getByText('They lose access to Engineering at once.')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText('They lose access to Engineering at once.')).toBeNull()
+    expect(s.calls.some((c) => c[0] === 'DELETE')).toBe(false)
+  })
+
+  it('the last-admin refusal is shown as the server wrote it and the list is restored', async () => {
+    const s = server()
+    s.change = () => json(422, { code: 'invalid', message: 'This space needs at least one admin.' })
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    await fireEvent.click(within(table).getByRole('button', { name: 'Remove Alice' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove access' }))
+    expect(await screen.findByText('This space needs at least one admin.')).toBeTruthy()
+    expect(screen.getByText('Nothing changed.')).toBeTruthy()
+    expect(within(await screen.findByRole('table')).getAllByText('Alice').length).toBeGreaterThan(0)
+  })
+})
