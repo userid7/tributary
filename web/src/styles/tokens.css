@@ -30,8 +30,11 @@
   /* Semantic: diffs & alerts */
   --add-bg: #E3F1E4;
   --add-ink: #1F5A2A;
+  --add-line: #B8DAB9;
+  --accent-line: #ECC2A8;
   --del-bg: #F8E1E0;
   --del-ink: #8B1E1E;
+  --del-line: #E8BCB9;
 
   /* Elevation & modal backdrop */
   --shadow-float: 0 8px 24px rgb(22 27 31 / 0.10), 0 1px 2px rgb(22 27 31 / 0.06);
@@ -129,11 +132,14 @@
   --on-accent: #1F0D03;
   --accent-tint: #3B2414;
   --accent-ink: #F5A877;
+  --accent-line: #613C22;
 
   --add-bg: #17311D;
   --add-ink: #9FD8A8;
+  --add-line: #285432;
   --del-bg: #3A1A1A;
   --del-ink: #F2A7A7;
+  --del-line: #632C2C;
 
   --shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
   --backdrop: rgb(0 0 0 / 0.6);
@@ -163,11 +169,14 @@
     --on-accent: #1F0D03;
     --accent-tint: #3B2414;
     --accent-ink: #F5A877;
+    --accent-line: #613C22;
 
     --add-bg: #17311D;
     --add-ink: #9FD8A8;
+    --add-line: #285432;
     --del-bg: #3A1A1A;
     --del-ink: #F2A7A7;
+    --del-line: #632C2C;
 
     --shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
     --backdrop: rgb(0 0 0 / 0.6);
