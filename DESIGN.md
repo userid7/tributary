@@ -407,7 +407,16 @@ Under "Linked from" in the right rail: pages that contain this page's title as p
 
 ### 5.14 Sign-in pages
 
-Login and "Choose a new password". The layout direction is being chosen on the canvas (design ticket 01); this section is filled in when the owner picks it. Fixed already:
+Login and "Choose a new password". Owner picked **Option A, column** on the canvas (board 01).
+- **No card.** One 360 px column on the `--surface` page, centred, starting about 96 px from the top (stacked from the top on phone).
+- Wordmark at title size (Next 700, 32 px), "Your team's wiki." in `--ink-muted`, then a 1 px `--line` hairline.
+- An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Kingfisher appears only on that button and the focus ring.
+- The help line ("Forgot your password? Ask a site admin to reset it.") sits below its own hairline.
+- Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
+- "Choose a new password" has a minimal 52 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
+- No illustration, side panel or marketing line.
+
+Fixed already:
 - Login shows the wordmark and one line: "Your team's wiki. Log in with the account a site admin made for you." No sign-up, no "keep me signed in" (sessions last 30 days).
 - One message for a wrong username or password. Lockout names the time it ends. "Forgot your password? Ask a site admin to reset it." is always shown.
 - "Choose a new password" never asks for the current one, and only Log out and the theme toggle are reachable from it.
