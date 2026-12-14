@@ -70,10 +70,10 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 
 | Component | Props (main ones) | DESIGN.md |
 |---|---|---|
-| `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini; `icon`; `loading`; `href` (renders `<a>`) | §5.1 |
+| `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini, large (44 px, sign-in); `block` (full width); `icon`; `loading`; `href` (renders `<a>`) | §5.1, §5.14 |
 | `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `pressed`, `expanded` | §5.1 |
 | `Icon` | `name` from the icon set, `size` 12, 14, 16 or 18 | §4.5 |
-| `Input`, `Textarea` | `label` (required, always visible), `error`, `hint` | §5.10 |
+| `Input`, `Textarea` | `label` (required, always visible), `error`, `hint`, `large` (44 px, sign-in) | §5.10, §5.14 |
 | `SearchField` | `shortcut` hint (`/`) | §5.2 |
 | `Avatar` | `name` (initials derived), `size` 24 or 30 | §5.2 |
 | `AvatarStack` | `names`, `max` | §5.5 |
@@ -120,7 +120,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
 | `SpaceHome` | space home | §5.22 |
-| `AuthLayout` | login, choose a new password | §5.14 |
+| `AuthLayout` | login, choose a new password (the `<main>` landmark belongs to the screen) | §5.14 |
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
 | `ApiKeyTable` | API keys | §5.17, §5.23 |
@@ -144,7 +144,8 @@ Built only from primitives and tokens. These carry Tributary's identity.
 6. **No text inside components.** Labels come in as props or from `app/strings/`, so translation (DESIGN.md §8) needs no component edits.
 7. **A new component is added to the Showcase** (§7) in the same change, with every state.
 8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
-9. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
+9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk, and the main chunk must stay under 25 KB gzipped. Add the prop you need (`id`, `name`, `autocomplete`) instead.
+10. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
 
 ## 7. Showcase
 
@@ -197,10 +198,20 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
   - `Toast.svelte`, `ToastHost.svelte`, and `toast.svelte.js`: bottom-centre toast stack with `message`, optional `action`, and `Dismiss`.
 - **Showcase (`web/src/dev/Showcase.svelte`):** served at `/_showcase` only when `import.meta.env.DEV` is true and excluded from the production bundle.
 
+### Built (`web/`, ticket 09)
+
+- **App:** `session.svelte.js` (`session` state, `loadSession`, `logIn`, `logOut`, `safeNext`; status `loading`, `in` or `out`) and `strings/login.js` (Login and Home text). `api.js` keeps `until` from a `423` answer.
+- **Guard (`App.svelte`):** routes `/` (Home) and `/login`. While `status` is `out`, any other path goes to `/login?next=<path and query>`; Login sends the person to `safeNext(next)` once `status` is `in` (same-site paths only). A failed `/api/me` that is not a 401 stays on the loading state instead of bouncing to Login.
+- **Parts:** `AuthLayout` (360 px column, wordmark, tagline, hairlines, help line), `Header` (wordmark, name, Log out).
+- **Primitives:** `FormAlert`; `Button` `size="large"` and `block`; `Input` `large`, hover border and 2 px error border.
+- **Screens:** `Login` (field errors with focus on the first, form alerts for wrong credentials, lockout time in local time, deactivated and network failure, busy button) and `Home` (empty shell: "Your spaces" and the empty message for admin or member; **Create the first space** arrives with the spaces ticket).
+- **Tokens:** `--field-h-lg`, `--auth-w`, `--auth-top`.
+- **Showcase:** FormAlert (4 messages), Header (with and without a user), AuthLayout in its empty, field error, server error and busy states.
+
 ### Not yet built
 
 - **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
 - **Styles:** `src/styles/content.css`.
-- **App modules:** `session.svelte.js`, `shortcuts.js`, and `strings/`.
-- **Feature layers:** `parts/`, `screens/`, and `editor/`.
+- **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
+- **Feature layers:** the rest of `parts/` and `screens/` (Choose a new password, real Home content), and `editor/`.
 

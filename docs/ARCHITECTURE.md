@@ -39,13 +39,15 @@ migrations/
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
-    mod.rs             [exists] axum router, error_response(), /api/health, 404 fallback
+    mod.rs             [exists] axum router, CSRF layer, error_response(), /api/health, 404 fallback
+    auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
   cli/
-    mod.rs             [exists] Config, argument parsing, trib serve
+    mod.rs             [exists] Config, argument parsing, trib serve, trib user create
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
+    auth.rs            [exists] create_user, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     pages.rs           [planned] create, update, move, restore, delete (soft)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
@@ -95,16 +97,20 @@ pub trait PeopleStore {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId>;                      // [implemented]
     fn create_space(&mut self, s: &NewSpace) -> Result<SpaceId>;                   // [implemented]
 
-    fn user(&mut self, id: UserId) -> Result<Option<User>>;                        // [planned]
-    fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;            // [planned]
+    fn user(&mut self, id: UserId) -> Result<Option<User>>;                        // [implemented]
+    fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;            // [implemented]
+    fn set_login_state(&mut self, id: UserId, failed: i64, locked_until: Option<i64>) -> Result<()>; // [implemented]
+    fn set_deactivated(&mut self, id: UserId, at: Option<i64>) -> Result<()>;      // [implemented]
+    fn create_session(&mut self, s: &Session) -> Result<()>;                       // [implemented]
+    fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()>;                // [implemented]
     /// Highest role across direct grants and groups. None means no access.
     fn role(&mut self, user: UserId, space: SpaceId) -> Result<Option<Role>>;      // [planned]
-    fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;          // [planned]
+    fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;          // [implemented]
     fn token(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;              // [planned]
     /// Append-only. Called by every domain function that changes users, groups, spaces,
     /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
-    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [planned]
-    fn audit_events(&mut self, q: &AuditQuery) -> Result<Vec<AuditEvent>>;         // [planned]
+    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [implemented]
+    fn audit_events(&mut self, limit: u32) -> Result<Vec<AuditEvent>>;             // [implemented] newest first; filters (AuditQuery) arrive with the audit screen
 }
 
 // [planned]
@@ -179,6 +185,7 @@ impl Db {
 pub enum Error {
     NotFound,
     Forbidden,
+    Unauthenticated,             // no valid session: 401, the client shows Login
     Conflict { current: u32 },   // stale base_version
     Invalid(&'static str),       // unique title, bad parent, cycle in move
     Storage(Box<dyn std::error::Error + Send + Sync>),
@@ -188,6 +195,10 @@ pub enum Error {
 The adapter maps its own errors into these. For example, a SQLite UNIQUE violation on `(space_id, title)` becomes `Invalid("title taken")`. Handlers map `Error` to HTTP status codes and MCP error codes in one function each.
 
 ## 7. Testing
+
+- **Sync domain tests:** `src/domain/` may not name `tokio`, so domain tests are plain `#[test]` functions that drive the async `Db` through `store::block_on` (a test-only helper).
+- **Cheap argon2 in tests:** `domain::auth` hashes with m=8 KiB, t=1 under `cfg(test)` and with the SPEC defaults otherwise, so a login test takes milliseconds.
+- **Failures that must persist:** `Db::write` rolls back on `Err`, so a failed login returns `Ok(LoginOutcome::BadCredentials | Locked | Deactivated)` after writing its audit event and counter. Only real faults are `Err`.
 
 - **Domain tests** run against the real SQLite adapter on `:memory:`. There are no hand-written fakes to drift from reality. Each test sets up its own data through domain calls, not raw SQL.
 - **Contract tests** (`store/contract.rs`) exercise the port directly: CAS conflict, soft-delete filtering, role resolution through groups, search visibility, `query_only` rejection. Every adapter runs the same suite:

@@ -1,15 +1,53 @@
+mod auth;
+
+pub use auth::now;
+
+use std::sync::Arc;
+
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
+use tokio::sync::Semaphore;
+use tower_http::csrf::{ConfigError, CsrfLayer};
 
 use crate::assets;
 use crate::domain::Error;
 use crate::store::sqlite::Db;
 
+#[derive(Debug, Clone)]
+pub struct ApiConfig {
+    /// Trusted for the CSRF Origin check, so a proxy that rewrites `Host` still works.
+    pub base_url: String,
+    /// `TRIB_TRUST_PROXY=1`: the client IP is the first `X-Forwarded-For` hop.
+    pub trust_proxy: bool,
+}
+
+impl Default for ApiConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "http://127.0.0.1:8080".into(),
+            trust_proxy: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Db,
+    pub trust_proxy: bool,
+    /// One password hash at a time (SPEC section 5, Passwords).
+    pub hash_gate: Arc<Semaphore>,
+}
+
 pub fn error_response(err: Error) -> Response {
     match err {
+        Error::Unauthenticated => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "code": "unauthenticated", "message": "log in to continue" })),
+        )
+            .into_response(),
         Error::NotFound | Error::Forbidden => (
             StatusCode::NOT_FOUND,
             Json(json!({ "code": "not_found", "message": "not found" })),
@@ -41,13 +79,23 @@ async fn api_not_found() -> Response {
     error_response(Error::NotFound)
 }
 
-pub fn router(db: Db) -> Router {
+pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
+    let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
+    let state = AppState {
+        db,
+        trust_proxy: cfg.trust_proxy,
+        hash_gate: Arc::new(Semaphore::new(1)),
+    };
     let api = Router::new()
         .route("/health", get(health))
+        .route("/login", post(auth::login))
+        .route("/logout", post(auth::logout))
+        .route("/me", get(auth::me))
         .fallback(api_not_found)
-        .with_state(db);
+        .layer(csrf)
+        .with_state(state);
 
-    Router::new().nest("/api", api).fallback(assets::serve)
+    Ok(Router::new().nest("/api", api).fallback(assets::serve))
 }
 
 #[cfg(test)]
@@ -68,7 +116,7 @@ mod tests {
     #[tokio::test]
     async fn health_returns_200_ok() {
         let db = Db::open_in_memory().unwrap();
-        let app = router(db);
+        let app = router(db, ApiConfig::default()).unwrap();
 
         let res = app
             .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
@@ -82,7 +130,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_api_path_returns_404_json_error() {
         let db = Db::open_in_memory().unwrap();
-        let app = router(db);
+        let app = router(db, ApiConfig::default()).unwrap();
 
         for path in ["/api/does-not-exist", "/api"] {
             let res = app
@@ -101,7 +149,7 @@ mod tests {
     #[tokio::test]
     async fn client_route_returns_index_html_fallback() {
         let db = Db::open_in_memory().unwrap();
-        let app = router(db);
+        let app = router(db, ApiConfig::default()).unwrap();
         let expected = include_str!("../../web/dist/index.html");
 
         for path in ["/some/client/route", "/", "/index.html"] {
@@ -121,6 +169,237 @@ mod tests {
             let body = res.into_body().collect().await.unwrap().to_bytes();
             assert_eq!(std::str::from_utf8(&body).unwrap(), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn error_response_maps_unauthenticated_to_401() {
+        let res = error_response(Error::Unauthenticated);
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(json_body(res).await["code"], "unauthenticated");
+    }
+
+    // ---- auth flow ----
+
+    const PW: &str = "correct horse battery";
+    const PEER: &str = "198.51.100.7:5555";
+
+    async fn app_with_alice(trust_proxy: bool) -> (Router, Db) {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| crate::domain::auth::create_user(tx, "alice", "Alice", PW, true, 1))
+            .await
+            .unwrap();
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy,
+        };
+        (router(db.clone(), cfg).unwrap(), db)
+    }
+
+    fn post(path: &str) -> axum::http::request::Builder {
+        Request::post(path)
+            .header(header::HOST, "wiki.example.com")
+            .header(header::CONTENT_TYPE, "application/json")
+    }
+
+    fn login_req(user: &str, pw: &str) -> Request<Body> {
+        let body = serde_json::json!({ "username": user, "password": pw });
+        let mut req = post("/api/login")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let peer: std::net::SocketAddr = PEER.parse().unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+        req
+    }
+
+    fn cookie_pair(res: &Response) -> String {
+        let v = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        v.split(';').next().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn login_sets_a_30_day_hardened_cookie_and_me_works_until_logout() {
+        let (app, db) = app_with_alice(false).await;
+
+        let res = app.clone().oneshot(login_req("alice", PW)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let set = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        for part in [
+            "HttpOnly",
+            "Secure",
+            "SameSite=Lax",
+            "Max-Age=2592000",
+            "Path=/",
+        ] {
+            assert!(set.contains(part), "{part} missing in {set}");
+        }
+        let cookie = cookie_pair(&res);
+        assert_eq!(json_body(res).await["user"]["username"], "alice");
+
+        let me = |c: String| {
+            Request::get("/api/me")
+                .header(header::COOKIE, c)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let res = app.clone().oneshot(me(cookie.clone())).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(json_body(res).await["user"]["display_name"], "Alice");
+
+        let res = app
+            .clone()
+            .oneshot(Request::get("/api/me").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+        let mut out = post("/api/logout")
+            .header(header::COOKIE, cookie.clone())
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::empty())
+            .unwrap();
+        out.extensions_mut().insert(axum::extract::ConnectInfo(
+            PEER.parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        let res = app.clone().oneshot(out).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            res.headers()
+                .get(header::SET_COOKIE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+
+        // The old cookie is dead on the server, not just cleared in the browser.
+        let res = app.clone().oneshot(me(cookie)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+        let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+        let actions: Vec<_> = events.iter().map(|e| e.event.action.as_str()).collect();
+        assert_eq!(actions, ["auth.logout", "auth.login", "user.created"]);
+        assert_eq!(events[0].event.ip.as_deref(), Some("198.51.100.7"));
+    }
+
+    #[tokio::test]
+    async fn bad_credentials_answer_is_identical_for_user_and_password() {
+        let (app, _) = app_with_alice(false).await;
+        let mut bodies = Vec::new();
+        for (u, p) in [("alice", "wrong password!!"), ("nobody", PW)] {
+            let res = app.clone().oneshot(login_req(u, p)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+            assert!(res.headers().get(header::SET_COOKIE).is_none());
+            bodies.push(json_body(res).await);
+        }
+        assert_eq!(bodies[0], bodies[1]);
+        assert_eq!(bodies[0]["code"], "bad_credentials");
+    }
+
+    #[tokio::test]
+    async fn tenth_failure_locks_with_the_end_time_and_deactivated_has_its_own_message() {
+        let (app, db) = app_with_alice(false).await;
+        for _ in 0..9 {
+            app.clone()
+                .oneshot(login_req("alice", "wrong password!!"))
+                .await
+                .unwrap();
+        }
+        let res = app
+            .clone()
+            .oneshot(login_req("alice", "wrong password!!"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::LOCKED);
+        let body = json_body(res).await;
+        assert_eq!(body["code"], "locked");
+        let until = body["until"].as_i64().unwrap();
+        assert!((until - (now() + 900)).abs() < 5);
+
+        db.write(|tx| {
+            let id = tx.user_by_name("alice")?.unwrap().id;
+            tx.set_login_state(id, 0, None)?;
+            tx.set_deactivated(id, Some(1))
+        })
+        .await
+        .unwrap();
+        let res = app.clone().oneshot(login_req("alice", PW)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(res).await["code"], "deactivated");
+    }
+
+    #[tokio::test]
+    async fn client_ip_uses_forwarded_for_only_when_proxy_is_trusted() {
+        for (trust, expected) in [(true, "203.0.113.50"), (false, "198.51.100.7")] {
+            let (app, db) = app_with_alice(trust).await;
+            let mut req = login_req("alice", "wrong password!!");
+            req.headers_mut()
+                .insert("x-forwarded-for", "203.0.113.50, 10.0.0.1".parse().unwrap());
+            app.oneshot(req).await.unwrap();
+            let events = db.read(|tx| tx.audit_events(1)).await.unwrap();
+            assert_eq!(
+                events[0].event.ip.as_deref(),
+                Some(expected),
+                "trust_proxy={trust}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn api_writes_are_rejected_cross_origin_but_allowed_from_the_base_url() {
+        let (app, _) = app_with_alice(false).await;
+        let body = serde_json::json!({ "username": "alice", "password": PW }).to_string();
+        let attempt = |origin: Option<&str>, fetch_site: Option<&str>| {
+            let mut b = post("/api/login");
+            if let Some(o) = origin {
+                b = b.header(header::ORIGIN, o);
+            }
+            if let Some(f) = fetch_site {
+                b = b.header("sec-fetch-site", f);
+            }
+            b.body(Body::from(body.clone())).unwrap()
+        };
+
+        for (origin, site) in [
+            (Some("https://evil.example"), Some("cross-site")),
+            (Some("https://evil.example"), None),
+        ] {
+            let res = app.clone().oneshot(attempt(origin, site)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{origin:?} {site:?}");
+            assert!(res.headers().get(header::SET_COOKIE).is_none());
+        }
+        // The CSRF layer also covers unknown API paths, not only known routes.
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/anything")
+                    .header(header::HOST, "wiki.example.com")
+                    .header(header::ORIGIN, "https://evil.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+        let res = app
+            .clone()
+            .oneshot(attempt(Some("https://wiki.example.com"), None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
     }
 
     #[tokio::test]

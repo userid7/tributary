@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import App from './App.svelte'
 import { route, go } from './app/router.svelte.js'
 import { pushToast, clearToasts } from './ui/toast.svelte.js'
+import { session } from './app/session.svelte.js'
 
 describe('App', () => {
   beforeEach(() => {
@@ -12,10 +13,16 @@ describe('App', () => {
     document.documentElement.removeAttribute('data-theme')
     history.replaceState(null, '', '/')
     route.path = '/'
+    session.status = 'in'
+    session.user = { username: 'alice', display_name: 'Alice', is_site_admin: true }
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ user: session.user }), { status: 200 }))
   })
 
   it('renders Page not found on unknown paths and mounts ToastHost', async () => {
+    history.replaceState(null, '', '/nope')
+    route.path = '/nope'
     render(App)
+    await tick()
     expect(screen.getByText('Page not found')).toBeTruthy()
 
     pushToast({ message: 'Saved as v15.' })

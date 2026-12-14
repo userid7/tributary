@@ -6,6 +6,11 @@ use crate::store::sqlite::Db;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Serve,
+    UserCreate {
+        username: String,
+        display_name: Option<String>,
+        site_admin: bool,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,21 +68,57 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let mut it = args.into_iter();
-    let _bin = it.next();
-    match (it.next().as_ref().map(AsRef::as_ref), it.next()) {
-        (Some("serve"), None) => Ok(Command::Serve),
+    let args: Vec<String> = args
+        .into_iter()
+        .skip(1)
+        .map(|a| a.as_ref().to_string())
+        .collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["serve"] => Ok(Command::Serve),
+        ["user", "create", rest @ ..] => {
+            let (mut username, mut display_name, mut site_admin) = (None, None, false);
+            let mut it = rest.iter();
+            while let Some(&arg) = it.next() {
+                match arg {
+                    "--site-admin" => site_admin = true,
+                    "--display-name" => display_name = Some(it.next().ok_or(())?.to_string()),
+                    a if !a.starts_with('-') && username.is_none() => {
+                        username = Some(a.to_string())
+                    }
+                    _ => return Err(()),
+                }
+            }
+            Ok(Command::UserCreate {
+                username: username.ok_or(())?,
+                display_name,
+                site_admin,
+            })
+        }
         _ => Err(()),
     }
 }
 
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
-        eprintln!("usage: trib serve");
+        eprintln!(
+            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username>"
+        );
         return 2;
     };
 
     match cmd {
+        Command::UserCreate {
+            username,
+            display_name,
+            site_admin,
+        } => match user_create(&username, display_name.as_deref(), site_admin) {
+            Ok(()) => 0,
+            Err(err) => {
+                eprintln!("error: {err}");
+                1
+            }
+        },
         Command::Serve => {
             let cfg = match Config::from_env() {
                 Ok(c) => c,
@@ -93,6 +134,68 @@ pub fn run() -> i32 {
             0
         }
     }
+}
+
+/// Asks twice on a terminal (no echo), or reads one line when stdin is piped.
+fn read_password() -> Result<String, Box<dyn std::error::Error>> {
+    use std::io::{BufRead, IsTerminal};
+    if !std::io::stdin().is_terminal() {
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        return Ok(line.trim_end_matches(['\r', '\n']).to_string());
+    }
+    let first = rpassword::prompt_password("Password: ")?;
+    if first != rpassword::prompt_password("Repeat password: ")? {
+        return Err("passwords do not match".into());
+    }
+    Ok(first)
+}
+
+fn user_create(
+    username: &str,
+    display_name: Option<&str>,
+    site_admin: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cfg = Config::from_env()?;
+    let password = read_password()?;
+    let db = Db::open(cfg.data_dir.join("tributary.db"))?;
+    db.migrate()?;
+    create_user(
+        &db,
+        username,
+        display_name.unwrap_or(username),
+        &password,
+        site_admin,
+    )?;
+    eprintln!(
+        "created {}{username}",
+        if site_admin { "site admin " } else { "user " }
+    );
+    Ok(())
+}
+
+/// Blocking: the CLI has no runtime of its own. The audit event names the CLI as actor.
+fn create_user(
+    db: &Db,
+    username: &str,
+    display_name: &str,
+    password: &str,
+    site_admin: bool,
+) -> crate::domain::Result<()> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| crate::domain::Error::Storage(Box::new(e)))?;
+    let now = crate::api::now();
+    let (username, display_name, password) = (
+        username.to_string(),
+        display_name.to_string(),
+        password.to_string(),
+    );
+    rt.block_on(db.write(move |tx| {
+        crate::domain::auth::create_user(tx, &username, &display_name, &password, site_admin, now)
+            .map(|_| ())
+    }))
 }
 
 fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
@@ -117,8 +220,18 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             cfg.trust_proxy,
             smtp_configured
         );
-        axum::serve(listener, api::router(db))
-            .with_graceful_shutdown(async {
+        let app = api::router(
+            db,
+            api::ApiConfig {
+                base_url: cfg.base_url.clone(),
+                trust_proxy: cfg.trust_proxy,
+            },
+        )?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })
             .await?;
@@ -137,8 +250,53 @@ mod tests {
         assert_eq!(parse_command(["trib", "serve"]), Ok(Command::Serve));
         assert_eq!(parse_command(["trib"]), Err(()));
         assert_eq!(parse_command(["trib", "user"]), Err(()));
+        assert_eq!(parse_command(["trib", "user", "create"]), Err(()));
         assert_eq!(parse_command(["trib", "serve", "extra"]), Err(()));
         assert_eq!(parse_command(["trib", "--help"]), Err(()));
+    }
+
+    #[test]
+    fn parse_user_create_flags() {
+        assert_eq!(
+            parse_command(["trib", "user", "create", "--site-admin", "alice"]),
+            Ok(Command::UserCreate {
+                username: "alice".into(),
+                display_name: None,
+                site_admin: true
+            })
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "create", "bob", "--display-name", "Bob B"]),
+            Ok(Command::UserCreate {
+                username: "bob".into(),
+                display_name: Some("Bob B".into()),
+                site_admin: false
+            })
+        );
+        assert_eq!(parse_command(["trib", "user", "create", "a", "b"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "user", "create", "a", "--nope"]),
+            Err(())
+        );
+    }
+
+    #[test]
+    fn create_user_cli_path_makes_an_admin_with_a_local_audit_event() {
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "alice", "Alice", "a long enough password", true).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (user, events) = rt
+            .block_on(db.read(|tx| Ok((tx.user_by_name("alice")?.unwrap(), tx.audit_events(5)?))))
+            .unwrap();
+        assert!(user.is_site_admin);
+        let e = &events[0].event;
+        assert_eq!(e.action, "user.created");
+        assert_eq!(
+            (e.actor_id, e.ip.clone(), e.actor_via.as_deref()),
+            (None, None, Some("cli"))
+        );
     }
 
     #[test]

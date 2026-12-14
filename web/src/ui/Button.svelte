@@ -5,10 +5,10 @@
     type = 'button',
     disabled = false,
     loading = false,
+    block = false,
     href = undefined,
     onclick = undefined,
     children,
-    ...rest
   } = $props()
 
   let inactive = $derived(disabled || loading)
@@ -25,27 +25,27 @@
 
 {#if href !== undefined}
   <a
-    {...rest}
     {href}
     class="btn"
     data-variant={variant}
     data-size={size}
+    data-block={block ? 'true' : undefined}
     data-loading={loading ? 'true' : undefined}
     aria-disabled={inactive ? 'true' : undefined}
     aria-busy={loading ? 'true' : undefined}
-    tabindex={inactive ? -1 : rest.tabindex}
+    tabindex={inactive ? -1 : undefined}
     onclick={handleClick}
   >
     {@render children?.()}
   </a>
 {:else}
   <button
-    {...rest}
     {type}
     class="btn"
     disabled={inactive}
     data-variant={variant}
     data-size={size}
+    data-block={block ? 'true' : undefined}
     data-loading={loading ? 'true' : undefined}
     aria-busy={loading ? 'true' : undefined}
     onclick={handleClick}
@@ -82,6 +82,16 @@
     height: var(--btn-h-mini);
     padding: 0 var(--s-2);
     font-size: var(--t-small);
+  }
+
+  .btn[data-size="large"] {
+    height: var(--field-h-lg);
+    font-size: var(--t-body);
+  }
+
+  .btn[data-block="true"] {
+    display: flex;
+    width: 100%;
   }
 
   .btn[data-variant="primary"] {

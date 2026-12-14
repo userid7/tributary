@@ -416,6 +416,11 @@ Login and "Choose a new password". Owner picked **Option A, column** on the canv
 - "Choose a new password" has a minimal 52 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
 - No illustration, side panel or marketing line.
 
+Built in ticket 09:
+- Fields and the button are 44 px (`--field-h-lg`); an invalid field has a 2 px `--del-ink` border.
+- Form alert titles: "Not logged in." (wrong credentials), "Account locked." with "Too many failed attempts. Try again at 14:32." (the time is the browser's local time), "Account deactivated." with "Ask a site admin to turn it back on.", and "Not logged in." with the server-unreachable sentence.
+- Home after login is a shell for now: the bar with the person's name and Log out, the heading "Your spaces" and the empty message (site admin: "No spaces yet. Create the first space so your team has somewhere to write."; the button arrives with the spaces ticket).
+
 Fixed already:
 - Login shows the wordmark and one line: "Your team's wiki. Log in with the account a site admin made for you." No sign-up, no "keep me signed in" (sessions last 30 days).
 - One message for a wrong username or password. Lockout names the time it ends. "Forgot your password? Ask a site admin to reset it." is always shown.

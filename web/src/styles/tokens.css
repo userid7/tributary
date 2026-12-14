@@ -101,6 +101,9 @@
   --touch-target: 44px;
   --menu-min-w: 200px;
   --popover-max-w: 320px;
+  --field-h-lg: 44px;
+  --auth-w: 360px;
+  --auth-top: 96px;
 }
 
 [data-theme="dark"] {

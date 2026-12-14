@@ -1,6 +1,6 @@
 use crate::domain::{Error, SpaceId, UserId};
 use crate::store::sqlite::Db;
-use crate::store::{NewSpace, NewUser, PageWrite, Saved, Tx};
+use crate::store::{NewAuditEvent, NewSpace, NewUser, PageWrite, Saved, Session, Tx};
 
 pub fn run(open: impl Fn() -> Db) {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -15,6 +15,8 @@ pub fn run(open: impl Fn() -> Db) {
         save_and_read_page(&open).await;
         stale_base_version_returns_conflict_and_changes_nothing(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
+        users_login_state_and_sessions(&open).await;
+        audit_is_append_only_and_newest_first(&open).await;
     });
 }
 
@@ -253,4 +255,85 @@ async fn set_deleted_hides_page_from_page_and_tree(open: &impl Fn() -> Db) {
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].id, p1);
     assert_eq!(tree[0].title, "Keep");
+}
+
+async fn users_login_state_and_sessions(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, _space) = seed_user_and_space(&db).await;
+
+    let (found, missing, by_id) = db
+        .write(move |tx| {
+            Ok((
+                tx.user_by_name("alice")?,
+                tx.user_by_name("nobody")?,
+                tx.user(alice)?,
+            ))
+        })
+        .await
+        .unwrap();
+    let found = found.expect("alice by name");
+    assert_eq!(found.id, alice);
+    assert_eq!(found.display_name, "Alice");
+    assert!(found.is_site_admin);
+    assert_eq!((found.failed_logins, found.locked_until), (0, None));
+    assert!(missing.is_none());
+    assert_eq!(by_id, Some(found));
+
+    db.write(move |tx| tx.set_login_state(alice, 3, Some(500)))
+        .await
+        .unwrap();
+    let u = db.read(move |tx| tx.user(alice)).await.unwrap().unwrap();
+    assert_eq!((u.failed_logins, u.locked_until), (3, Some(500)));
+
+    db.write(move |tx| tx.set_deactivated(alice, Some(600)))
+        .await
+        .unwrap();
+    let u = db.read(move |tx| tx.user(alice)).await.unwrap().unwrap();
+    assert_eq!(u.deactivated_at, Some(600));
+
+    let hash = [7u8; 32];
+    let s = Session {
+        id_hash: hash,
+        user_id: alice,
+        created_at: 10,
+        expires_at: 20,
+    };
+    let s2 = s.clone();
+    db.write(move |tx| tx.create_session(&s2)).await.unwrap();
+    assert_eq!(db.read(move |tx| tx.session(&hash)).await.unwrap(), Some(s));
+    db.write(move |tx| tx.delete_session(&hash)).await.unwrap();
+    assert_eq!(db.read(move |tx| tx.session(&hash)).await.unwrap(), None);
+}
+
+async fn audit_is_append_only_and_newest_first(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, _space) = seed_user_and_space(&db).await;
+    let event = |at: i64, action: &str, actor: Option<UserId>, ip: Option<&str>| NewAuditEvent {
+        at,
+        actor_id: actor,
+        actor_via: actor.is_none().then(|| "cli".to_string()),
+        action: action.into(),
+        target_type: Some("user".into()),
+        target_id: Some(alice.0),
+        detail: "{}".into(),
+        ip: ip.map(String::from),
+    };
+    let (a, b) = (
+        event(1, "user.created", None, None),
+        event(2, "auth.login", Some(alice), Some("10.0.0.1")),
+    );
+    let (a2, b2) = (a.clone(), b.clone());
+    db.write(move |tx| {
+        tx.audit(&a2)?;
+        tx.audit(&b2)
+    })
+    .await
+    .unwrap();
+
+    let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+    assert_eq!(
+        events.iter().map(|e| e.event.clone()).collect::<Vec<_>>(),
+        vec![b, a]
+    );
+    assert_eq!(db.read(|tx| tx.audit_events(1)).await.unwrap().len(), 1);
 }

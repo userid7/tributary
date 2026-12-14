@@ -1,5 +1,7 @@
 use std::fmt;
 
+pub mod auth;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserId(pub i64);
 
@@ -14,7 +16,11 @@ pub struct PageId(pub i64);
 pub enum Error {
     NotFound,
     Forbidden,
-    Conflict { current: u32 },
+    /// No valid session. The API answers 401 so the client shows Login.
+    Unauthenticated,
+    Conflict {
+        current: u32,
+    },
     Invalid(&'static str),
     Storage(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -26,6 +32,7 @@ impl fmt::Display for Error {
         match self {
             Error::NotFound => write!(f, "not found"),
             Error::Forbidden => write!(f, "forbidden"),
+            Error::Unauthenticated => write!(f, "not logged in"),
             Error::Conflict { current } => write!(f, "conflict: current version is {current}"),
             Error::Invalid(msg) => write!(f, "invalid: {msg}"),
             Error::Storage(err) => write!(f, "storage error: {err}"),

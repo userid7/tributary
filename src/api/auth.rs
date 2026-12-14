@@ -1,0 +1,166 @@
+//! Login, logout and "who am I". Thin: parse, call `domain::auth`, serialise.
+
+use std::net::SocketAddr;
+
+use axum::Json;
+use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{AppState, error_response};
+use crate::domain::Error;
+use crate::domain::auth::{self, Client, LoginOutcome, SESSION_SECS};
+use crate::store::User;
+
+const COOKIE: &str = "trib_session";
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn set_cookie(value: &str, max_age: i64) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+    ))
+    .expect("cookie is ASCII")
+}
+
+fn token_from(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .filter(|t| !t.is_empty())
+        .map(String::from)
+}
+
+/// The peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
+pub struct ClientIp(pub Client);
+
+impl FromRequestParts<AppState> for ClientIp {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        let forwarded = st
+            .trust_proxy
+            .then(|| parts.headers.get("x-forwarded-for")?.to_str().ok())
+            .flatten()
+            .and_then(|v| v.split(',').next())
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty());
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip().to_string());
+        Ok(ClientIp(Client::web(forwarded.or(peer))))
+    }
+}
+
+/// A logged-in user, from the session cookie.
+pub struct AuthUser(pub User);
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        let token =
+            token_from(&parts.headers).ok_or_else(|| error_response(Error::Unauthenticated))?;
+        st.db
+            .read(move |tx| auth::authenticate(tx, &token, now()))
+            .await
+            .map(AuthUser)
+            .map_err(error_response)
+    }
+}
+
+fn user_json(u: &User) -> Value {
+    json!({
+        "id": u.id.0,
+        "username": u.username,
+        "display_name": u.display_name,
+        "is_site_admin": u.is_site_admin,
+        "must_change_password": u.must_change_password,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    username: String,
+    password: String,
+}
+
+pub async fn login(
+    State(st): State<AppState>,
+    ClientIp(client): ClientIp,
+    Json(body): Json<LoginBody>,
+) -> Response {
+    let _one_hash_at_a_time = st.hash_gate.acquire().await;
+    let outcome = st
+        .db
+        .write(move |tx| auth::login(tx, &body.username, &body.password, &client, now()))
+        .await;
+    match outcome {
+        Err(e) => error_response(e),
+        Ok(LoginOutcome::Success { user, token }) => (
+            [(header::SET_COOKIE, set_cookie(&token, SESSION_SECS))],
+            Json(json!({ "user": user_json(&user) })),
+        )
+            .into_response(),
+        Ok(LoginOutcome::BadCredentials) => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({
+                "code": "bad_credentials",
+                "message": "Wrong username or password. Check both and try again.",
+            })),
+        )
+            .into_response(),
+        Ok(LoginOutcome::Locked { until }) => (
+            StatusCode::LOCKED,
+            Json(json!({
+                "code": "locked",
+                "message": "Too many failed attempts. This account is locked for a while.",
+                "until": until,
+            })),
+        )
+            .into_response(),
+        Ok(LoginOutcome::Deactivated) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "deactivated",
+                "message": "This account is deactivated. Ask a site admin to turn it back on.",
+            })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn logout(
+    State(st): State<AppState>,
+    ClientIp(client): ClientIp,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(token) = token_from(&headers)
+        && let Err(e) = st
+            .db
+            .write(move |tx| auth::logout(tx, &token, &client, now()))
+            .await
+    {
+        return error_response(e);
+    }
+    (
+        [(header::SET_COOKIE, set_cookie("", 0))],
+        Json(json!({ "ok": true })),
+    )
+        .into_response()
+}
+
+pub async fn me(AuthUser(user): AuthUser) -> Json<Value> {
+    Json(json!({ "user": user_json(&user) }))
+}
