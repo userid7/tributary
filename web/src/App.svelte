@@ -5,9 +5,12 @@
   import Showcase from './dev/Showcase.svelte'
   import Login from './screens/Login.svelte'
   import Home from './screens/Home.svelte'
+  import Profile from './screens/Profile.svelte'
+  import ChoosePassword from './screens/ChoosePassword.svelte'
 
   const routes = [
     { path: '/', component: Home },
+    { path: '/profile', component: Profile },
     { path: '/login', component: Login },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', component: Showcase }] : []),
   ]
@@ -27,7 +30,9 @@
   })
 </script>
 
-{#if open(route.path) || session.status === 'in'}
+{#if session.status === 'must_change'}
+  <ChoosePassword />
+{:else if open(route.path) || session.status === 'in'}
   {#if match}
     {@const Component = match.component}
     <Component params={match.params} />

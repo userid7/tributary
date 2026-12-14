@@ -208,10 +208,17 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens:** `--field-h-lg`, `--auth-w`, `--auth-top`.
 - **Showcase:** FormAlert (4 messages), Header (with and without a user), AuthLayout in its empty, field error, server error and busy states.
 
+### Forced password change and Profile (tickets 10, 11)
+
+- **Parts:** `NewPasswordFields` (new password twice, errors passed in); `AuthLayout` gains `bar`; `Header` gains `profileHref`, `ontheme` and `themeLabel`.
+- **Screens:** `ChoosePassword` (shown by `App` for any URL while `session.status === 'must_change'`, so after the change the user lands on the page they asked for) and `Profile` at `/profile`.
+- **App modules:** `password.js` (the 12-character and match check), `strings/account.js`, and in `session.svelte.js` the `must_change` status plus `changePassword` and `saveProfile`. `/api/me` answering `403 password_change_required` sets that status.
+- **Showcase:** `dev/showcase/AccountShowcase.svelte` (NewPasswordFields states, the minimal and the account Header).
+
 ### Not yet built
 
 - **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
 - **Styles:** `src/styles/content.css`.
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
-- **Feature layers:** the rest of `parts/` and `screens/` (Choose a new password, real Home content), and `editor/`.
+- **Feature layers:** the rest of `parts/` and `screens/` (real Home content), and `editor/`.
 

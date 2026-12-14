@@ -416,6 +416,11 @@ Login and "Choose a new password". Owner picked **Option A, column** on the canv
 - "Choose a new password" has a minimal 52 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
 - No illustration, side panel or marketing line.
 
+Built in tickets 10 and 11:
+- "Choose a new password" uses `AuthLayout` with `bar` (no in-column wordmark): the `Header` carries the wordmark, a ghost theme toggle and a ghost Log out. One line says why, two password fields (the second "New password again"), one primary "Save new password".
+- **Profile** is one page with two sections (the sub-page question is answered: one page): the profile form (username as read-only text, display name, email, "Save profile") and "Change password" (current, new twice, the note "Your other sessions will end. This one stays signed in."). Success is a toast; errors are field errors or a form alert. The `Header` name links to Profile. Profile has no `AccountNav` yet: that arrives with API keys (M2) when there is more than one page.
+- The theme preference on Profile is not built: the header theme toggle already covers it.
+
 Built in ticket 09:
 - Fields and the button are 44 px (`--field-h-lg`); an invalid field has a 2 px `--del-ink` border.
 - Form alert titles: "Not logged in." (wrong credentials), "Account locked." with "Too many failed attempts. Try again at 14:32." (the time is the browser's local time), "Account deactivated." with "Ask a site admin to turn it back on.", and "Not logged in." with the server-unreachable sentence.

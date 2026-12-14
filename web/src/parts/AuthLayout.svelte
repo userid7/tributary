@@ -1,13 +1,16 @@
 <script>
   // Sign-in column (DESIGN.md 5.14): no card, one column on the page surface.
-  let { title, children, help = undefined, tagline = undefined } = $props()
+  // `bar` drops the in-column wordmark: the screen shows its own app bar instead.
+  let { title, children, help = undefined, tagline = undefined, bar = false } = $props()
 </script>
 
 <div class="page">
   <div class="column">
-    <p class="wordmark">Tributary</p>
-    {#if tagline}<p class="tagline">{tagline}</p>{/if}
-    <hr class="rule" />
+    {#if !bar}
+      <p class="wordmark">Tributary</p>
+      {#if tagline}<p class="tagline">{tagline}</p>{/if}
+      <hr class="rule" />
+    {/if}
     <h1 class="heading">{title}</h1>
     {@render children?.()}
     {#if help}

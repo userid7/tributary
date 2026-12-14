@@ -1,10 +1,19 @@
 <script>
   import Header from '../parts/Header.svelte'
   import { session, logOut } from '../app/session.svelte.js'
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { home as t } from '../app/strings/login.js'
+  import { bar } from '../app/strings/account.js'
 </script>
 
-<Header name={session.user?.display_name} logoutLabel={t.logout} onlogout={logOut} />
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  logoutLabel={t.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
+/>
 <main class="main">
   <h1 class="heading">{t.heading}</h1>
   <p class="empty">{session.user?.is_site_admin ? t.emptyAdmin : t.emptyMember}</p>
