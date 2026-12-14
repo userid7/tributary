@@ -431,6 +431,7 @@ Fixed already:
 Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 px apart; on phone they stack, spaces first. No sidebar.
 - Space row: the 28 px space tile, name (600), key in Mono `--ink-muted`, and on the right your role and the page count. The whole row is a link.
 - Change row: 24 px initials avatar, page title as an `--action` link with "in <space>" muted, then the actor line (§5.3). Grouped under day labels, "Show older changes" at the end.
+- Until the recent-changes ticket (31) lands, Home is the spaces column alone. The page count in the space row arrives with pages (ticket 18).
 - A site admin's **Create space** is secondary. The only primary on Home is **Create the first space** on an empty site.
 
 ### 5.16 Settings tabs and admin shell
@@ -473,7 +474,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 - **Diff header:** From and To selects, each with its actor line. Restore (editors only) restores the From version and says "Restore saves the text of vN as a new version".
 - **Save conflict:** when a save is refused because someone saved first, the editor body is replaced (not a dialog) by a warning "Changed by <name> while you were editing", the diff with a switch between "Their changes" and "Your changes", and a bar with Copy my text, Take their version (asks "Drop your edits?" first) and **Keep my text** (primary). Nothing is saved or dropped until the user chooses.
 - **Move to:** a dialog with a radio list of the space's tree and a Position select, with a "New place:" preview. The page itself and its children are listed but disabled, with the reason beside them.
-- **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers.
+- **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers. Until pages exist (ticket 18) the editor's button is disabled with a visible "Coming soon" beside it.
 
 ### 5.23 API keys and Connect an agent (M2)
 

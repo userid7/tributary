@@ -208,6 +208,15 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens:** `--field-h-lg`, `--auth-w`, `--auth-top`.
 - **Showcase:** FormAlert (4 messages), Header (with and without a user), AuthLayout in its empty, field error, server error and busy states.
 
+### Built (`web/`, ticket 14)
+
+- **Routes:** `/` Home, `/login`, `/s/:key` space home (and empty space). Every screen is loaded with `import()` from `App.svelte` (route entries have `load`), as is `ToastHost`, and `vite.config.js` turns off the modulepreload polyfill. Reason: the main chunk was 30 KB gzipped once Home grew; it is 24.8 KB now (Svelte's runtime is most of it). Tests wait for screens with `findBy*` and `src/test-setup.js` raises the async timeout.
+- **Parts:** `SpaceRow` (28 px tile via `--tile`, name, key in Mono, role; the row is a link), `SpaceList`, `SpaceHome` (generated overview: description, top-level pages empty state, recent changes empty state), `CreateSpaceDialog` (name and key, key suggested from the name until edited, the same key rules as the server, server messages shown under the field they belong to).
+- **Screens:** `Home` (loading rows after 300 ms, error with Try again, empty site for admin or member, secondary Create space for admins) and `Space` (loading, 404 shown as "doesn't exist, or you don't have access", error).
+- **Strings:** `app/strings/spaces.js` (Home, create dialog, space home). The Home strings moved out of `login.js`.
+- **Create the first page:** shown disabled with a visible "Coming soon" next to it for editors until ticket 18 builds pages. Viewers get a plain line.
+- **Showcase:** `dev/showcase/SpacesShowcase.svelte`.
+
 ### Not yet built
 
 - **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.

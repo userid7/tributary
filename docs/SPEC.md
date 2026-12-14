@@ -613,6 +613,8 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 12. Quick switcher: a Ctrl+K overlay on every screen, jump to a page by title
 13. Connect an agent (M2): a guided page under Profile, API keys. See §12 "Connect an agent".
 
+**Routes and JSON:** `/` Home, `/login`, `/s/{key}` a space (space home, and the empty space). Space keys never collide with other routes because they live under `/s/`. `GET /api/spaces` lists the spaces you have a role in, each with `key`, `name`, `description` and your `role`. `GET /api/spaces/{key}` is one of them, or 404 when you have no role. `POST /api/spaces` (`{key, name}`) is site admins only and answers `201`, or `422` with one message per rule: key length, key characters (lowercase letters, numbers, dashes), key taken (deleted spaces keep their key), blank name, name over 80 characters. The creator gets a direct `admin` role, and `space.created` is audited with the key and name.
+
 ## 16. Open items
 
 | Item | Decide by |
