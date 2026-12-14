@@ -69,7 +69,7 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 
 | Milestone | Delivers | Exit criteria |
 |---|---|---|
-| **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Crepe + Mermaid | Measured RSS idle and under load. Crepe round-trips `> [!NOTE]` with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
+| **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Svelte + Tiptap 3 + Mermaid | Measured RSS idle and under load. Tiptap round-trips `> [!NOTE]`, `[[Page]]` and footnotes with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
 | **M1: Solo use** | Login (CLI-created users), spaces, page tree, editor, Mermaid, view, search, history, diff, restore, trash | The owner uses it daily for one week |
 | **M2: Agents** | API keys, MCP server, SKILL.md, recent changes, `[[links]]` and backlinks | Claude Code creates, edits and finds pages through MCP |
 | **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email) | 3 to 5 colleagues use it for two weeks |
@@ -79,8 +79,8 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 
 ```
                  ┌──────────────────────── trib (one binary) ────────────────────────┐
- browser ──HTTP──▶ axum router ─┬─ HTML routes (askama templates, CsrfLayer)         │
-                 │              ├─ /assets/v1/* (rust-embed, pre-gzipped)            │
+ browser ──HTTP──▶ axum router ─┬─ /api/* JSON (session cookie, CsrfLayer)          │
+                 │              ├─ /assets/* + index.html fallback (Svelte build)    │
  agent ───HTTP───▶              ├─ /mcp (rmcp, stateless, Bearer middleware)         │
                  │              └─ /files/{sha} (tower-http ServeFile, Range)        │
                  │                         │                                         │
@@ -93,7 +93,9 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
                     data/tributary.db          data/files/ab/cd/<sha256>
 ```
 
-**Rule: one domain layer.** HTML handlers and MCP tools call the same functions (`pages::update`, `comments::create`, ...). Permission checks, versioning, link extraction, mention parsing and notifications happen inside those functions, never in a handler. That way the UI and MCP cannot drift apart.
+**Rule: one domain layer.** JSON API handlers and MCP tools call the same functions (`pages::update`, `comments::create`, ...). Permission checks, versioning, link extraction, mention parsing and notifications happen inside those functions, never in a handler. That way the UI and MCP cannot drift apart.
+
+**Rule: storage behind a port.** The domain talks to storage only through the `Tx` traits in `src/store/`. SQL, zstd and FTS5 live in the SQLite adapter. A storage change (indexes, deltas, S3, Postgres) touches the adapter only. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Stack
 
@@ -103,11 +105,11 @@ Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it
 |---|---|
 | HTTP | axum 0.8.9 (minimal features), tokio 1.54 `current_thread`, `max_blocking_threads(8)` |
 | Middleware | tower-http 0.7.1 `fs` + `csrf` |
-| Templates | askama 0.16.1 |
-| Interactivity | Plain HTML forms. Two JS islands: editor (edit page only), Mermaid (pages with diagrams only). No htmx. |
+| Frontend | Svelte 5 + Vite, no SvelteKit. Single-page app with a small History API router of our own (`web/src/router.ts`). Tiptap and Mermaid load with `import()` only on pages that need them. The built `web/dist/` is committed and embedded with rust-embed, so `cargo build` needs no Node. Node (or Bun) is needed only to change the frontend; CI rebuilds and fails if `web/dist/` differs. axum serves `index.html` for any path outside `/api`, `/mcp`, `/files`, `/assets`. |
+| API | JSON under `/api/*`. Handlers parse input, call the same domain functions as MCP, and serialise the result. Page bodies come back as Markdown plus comrak-rendered HTML (safe mode), which the client inserts with `{@html}`. |
 | Database | rusqlite 0.44 `bundled`, hand-rolled pool, `PRAGMA user_version` migrations |
 | Markdown | comrak 1.4 safe mode (raw HTML dropped, no sanitizer needed) |
-| Editor | Milkdown Crepe 7.25, `preserveSource: true`, built once with esbuild, committed pre-gzipped, embedded with rust-embed 8.14 |
+| Editor | Tiptap 3 + `@tiptap/markdown`, custom nodes for `[[links]]`, alerts and Mermaid; server normalises Markdown on save. Built assets embedded with rust-embed 8.14 |
 | Diagrams | mermaid 12.4.1 ESM, vendored, lazy-loaded, `securityLevel: 'strict'` |
 | Search | SQLite FTS5, `unicode61 remove_diacritics 2`, `prefix='2 3'` |
 | Diff | similar 3.3 `inline` |
@@ -331,7 +333,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 - Every save creates a full compressed version. There is no squashing or merging of quick saves in phase 1.
 - **Optimistic concurrency:** every save sends the `base_version` it started from. If `pages.version` moved on, the save is rejected with 409. The web editor then shows "Changed by X while you were editing" with a diff and the choice to keep their version or yours. MCP returns an error telling the agent to re-read and retry.
-- **Diff view:** the default is an inline rendered view with additions in green and removals in red and struck through. A toggle switches to a raw Markdown line diff. Any two versions can be compared. Built with `similar`, timeout 200 ms, escaped through askama.
+- **Diff view:** the default is an inline rendered view with additions in green and removals in red and struck through. A toggle switches to a raw Markdown line diff. Any two versions can be compared. Built with `similar`, timeout 200 ms. The API returns diff operations as JSON; Svelte renders them as text, so nothing is inserted as raw HTML.
 - **Restore** creates a new version with the old content and the summary "Restored from version N". History is never rewritten.
 
 ## 10. Search
@@ -418,7 +420,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 - **Passwords:** argon2id, one hash at a time (semaphore). After 10 failures, lock for 15 minutes.
 - **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
-- **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on browser routes, not on `/mcp`.
+- **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. Not on `/mcp`, which uses Bearer tokens.
 - **API keys:** shown once at creation, stored as sha256, revocable, with `last_used_at` shown.
 
 ### Content safety
@@ -496,7 +498,7 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 2. Home: your spaces, recent changes across visible spaces, unread notifications
 3. Space: page tree sidebar, space home page
 4. Page view: content, breadcrumbs, watch button, comments, backlinks, attachments
-5. Page edit: Crepe editor, title, summary field, Mermaid preview
+5. Page edit: Tiptap editor, title, summary field, Mermaid preview
 6. History list and diff view
 7. Search results
 8. Notifications inbox
@@ -514,3 +516,4 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 | `NeverSessionManager` vs `LocalSessionManager` in rmcp stateless mode | M2 |
 | Measured RSS, binary size and crate count replace the estimates in §2 | M0 |
 | Employment contract check on code ownership | Owner, before the first public commit |
+| Deployment target (one VM, Kubernetes, small VPS) | Owner, before M4 |

@@ -291,7 +291,7 @@ On screens 1280 px and wider, the backlinks, attachments and watchers move to a 
 
 ### 5.6 Editor
 
-- Crepe themed with the tokens. It sits in a `--surface` column at the same width as the page view, so editing looks like the page you will get.
+- Tiptap styled with the tokens. It sits in a `--surface` column at the same width as the page view, so editing looks like the page you will get.
 - A sticky footer bar holds:
   - an optional "Summary of changes" field
   - a **Save page** (primary) button
@@ -351,7 +351,7 @@ Every list and every data view has three states written out. Each one names the 
 
 | Screen | Empty | Loading | Error |
 |---|---|---|---|
-| Space tree | "This space has no pages yet." + **Create the first page** | Server-rendered, so no loading state | "Couldn't load pages. Reload the page, or check that the server is running." |
+| Space tree | "This space has no pages yet." + **Create the first page** | Skeleton rows in the tree column after 300 ms, so fast loads never flash | "Couldn't load pages. Reload the page, or check that the server is running." |
 | Search | "No pages match *deploy*. Try fewer words, or search all spaces." | "Searching…" in the results area | "Search failed. Your query is kept, try again." |
 | Recent changes | "No changes yet. Edits by you and your team will show up here." | n/a | as above |
 | Inbox | "You're all caught up." | n/a | as above |
@@ -389,7 +389,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 
 - **One stylesheet,** `assets/v1/tributary.css`. Tokens are CSS custom properties on `:root`, and a dark block on `[data-theme="dark"]` plus `@media (prefers-color-scheme: dark)` when no override is set.
 - **Theme toggle:** sets `data-theme` on `<html>` and stores it in `localStorage`. A tiny script in `<head>` (a file, not inline, because of the CSP) applies it before first paint, so there is no flash.
-- **Crepe theme:** start from Crepe's `common/style.css`. Map its variables to our tokens in one override file. Do not fork the theme.
+- **Editor styles:** Tiptap is headless. Style its content with the same CSS as the page view, so the editor and the rendered page cannot drift.
 - **Mermaid theme:** use `theme: 'base'` with `themeVariables` taken from the tokens. Pass the light or dark values when the theme changes.
 - **No CSS framework.** No Tailwind, no component library. The CSS for phase 1 should stay under about 25 KB before gzip.
 
