@@ -8,9 +8,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::auth::{AuthUser, ClientIp};
+use super::groups::group_json;
 use super::{AppState, error_response, now};
-use crate::domain::Error;
 use crate::domain::spaces::{self, Role};
+use crate::domain::{Error, GroupId};
 use crate::store::{Member, SpaceView};
 
 fn space_json(v: &SpaceView) -> Value {
@@ -168,6 +169,73 @@ pub async fn remove_member(
     let done = st
         .db
         .write(move |tx| spaces::remove_member(tx, &user, &key, &username, &client, now()))
+        .await;
+    match done {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn groups(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| spaces::list_space_groups(tx, &user, &key))
+        .await
+    {
+        Ok(res) => Json(json!({
+            "groups": res.groups.iter().map(|g| json!({
+                "id": g.group_id.0,
+                "name": g.name,
+                "description": g.description,
+                "role": g.role.as_str(),
+                "member_count": g.member_count,
+            })).collect::<Vec<_>>(),
+            "available_groups": res.available_groups.iter().map(group_json).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn set_group(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, raw_group_id)): Path<(String, String)>,
+    Json(body): Json<RoleBody>,
+) -> Response {
+    let Ok(group_id) = raw_group_id.parse::<i64>().map(GroupId) else {
+        return error_response(Error::NotFound);
+    };
+    let Some(role) = Role::parse(&body.role) else {
+        return error_response(Error::Invalid("Choose viewer, editor or admin."));
+    };
+    let done = st
+        .db
+        .write(move |tx| spaces::set_group_role(tx, &user, &key, group_id, role, &client, now()))
+        .await;
+    match done {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn remove_group(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, raw_group_id)): Path<(String, String)>,
+) -> Response {
+    let Ok(group_id) = raw_group_id.parse::<i64>().map(GroupId) else {
+        return error_response(Error::NotFound);
+    };
+    let done = st
+        .db
+        .write(move |tx| spaces::remove_group_role(tx, &user, &key, group_id, &client, now()))
         .await;
     match done {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
