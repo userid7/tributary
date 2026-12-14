@@ -1,3 +1,4 @@
+mod groups;
 pub mod migrate;
 mod pages;
 mod people;
@@ -7,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 
 use crate::domain::{Error, Result};
 use crate::store::Tx;
@@ -107,13 +108,6 @@ impl Db {
         migrate::apply(&mut writer)
     }
 
-    /// Test seeding for tables that have no store methods yet (groups, ticket 16).
-    #[cfg(test)]
-    pub fn exec_raw(&self, sql: &str) {
-        let conn = self.0.writer.lock().expect("writer lock");
-        conn.execute_batch(sql).expect("raw test SQL");
-    }
-
     #[allow(dead_code)]
     pub async fn write<T, F>(&self, f: F) -> Result<T>
     where
@@ -179,6 +173,15 @@ fn configure_reader(conn: &Connection) -> Result<()> {
 
 fn storage_err(err: rusqlite::Error) -> Error {
     Error::Storage(Box::new(err))
+}
+
+fn map_constraint(err: rusqlite::Error, msg: &'static str) -> Error {
+    if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
+        && sqlite_err.code == ErrorCode::ConstraintViolation
+    {
+        return Error::Invalid(msg);
+    }
+    storage_err(err)
 }
 
 #[cfg(test)]

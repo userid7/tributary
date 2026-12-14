@@ -41,18 +41,20 @@ src/
   api/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
-    spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}. Parse, call domain::spaces, serialise.
+    spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
+    groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
     permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [planned] rmcp tools. Same domain calls as api/.
   cli/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate
   domain/
-    mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
+    mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId, GroupId); Ctx planned
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
+    groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
     pages.rs           [planned] create, update, move, restore, delete (soft)
-    spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member (space admins; audited with before and after; the last-admin rule is checked after the write and rolled back by returning an error)
+    spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member, list_space_groups, set_group_role, remove_group_role (space admins; audited with before and after and space_id set; the last-admin rule counts direct and live-group admins and rolls back on error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
@@ -71,6 +73,8 @@ src/
       migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql
       pages.rs         [exists] PageStore impl (zstd level 3 version bodies)
       people.rs        [exists] PeopleStore impl
+      groups.rs        [exists] GroupStore impl
+      spaces.rs        [exists] SpaceStore impl
       talk.rs files.rs [planned]
     blobs.rs           [planned] BlobStore trait + FsBlobs
 ```
@@ -92,11 +96,11 @@ The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). 
 
 The port is a few traits grouped by aggregate, not one repository per table. Methods are named for what the domain means, and return domain types. No SQL types, no rows, no `rusqlite::Error` cross it.
 
-Today `Tx` requires `PageStore + PeopleStore + SpaceStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
+Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
 
 ```rust
 // src/store/mod.rs
-pub trait Tx: PageStore + PeopleStore + SpaceStore {} // + TalkStore + FileStore [planned]
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore {} // + TalkStore + FileStore [planned]
 
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;                          // [implemented]
@@ -127,6 +131,23 @@ pub trait SpaceStore {
     fn update_space(&mut self, space: SpaceId, name: &str, description: &str) -> Result<()>; // [implemented]
     fn space_admin_count(&mut self, space: SpaceId) -> Result<u32>;                 // [implemented] active users, direct or live-group admin; the site admin flag does not count
     fn space_members(&mut self, space: SpaceId) -> Result<Vec<Member>>;             // [implemented] active users with a direct or group role
+    fn set_group_role(&mut self, space: SpaceId, group: GroupId, role: Role) -> Result<()>; // [implemented]
+    fn group_role(&mut self, space: SpaceId, group: GroupId) -> Result<Option<Role>>; // [implemented]
+    fn remove_group_role(&mut self, space: SpaceId, group: GroupId) -> Result<bool>; // [implemented]
+    fn space_groups(&mut self, space: SpaceId) -> Result<Vec<SpaceGroup>>;        // [implemented] live groups with a role in the space
+}
+
+pub trait GroupStore {
+    fn create_group(&mut self, g: &NewGroup) -> Result<GroupId>;                    // [implemented]
+    fn group(&mut self, id: GroupId) -> Result<Option<Group>>;                      // [implemented] live groups only
+    fn group_by_name(&mut self, name: &str) -> Result<Option<Group>>;               // [implemented] live, case-insensitive
+    fn list_groups(&mut self) -> Result<Vec<GroupSummary>>;                         // [implemented] live groups ordered by name
+    fn rename_group(&mut self, id: GroupId, name: &str) -> Result<bool>;            // [implemented] live groups only
+    fn soft_delete_group(&mut self, id: GroupId, at: i64) -> Result<bool>;          // [implemented]
+    fn add_group_member(&mut self, group: GroupId, user: UserId) -> Result<bool>;   // [implemented]
+    fn remove_group_member(&mut self, group: GroupId, user: UserId) -> Result<bool>; // [implemented]
+    fn group_members(&mut self, group: GroupId) -> Result<Vec<GroupMember>>;        // [implemented]
+    fn group_spaces(&mut self, group: GroupId) -> Result<Vec<SpaceView>>;           // [implemented]
 }
 
 pub trait PeopleStore {

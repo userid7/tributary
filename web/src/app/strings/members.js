@@ -20,6 +20,17 @@ export const members = {
   role: 'Role',
   add: 'Add',
   adding: 'Adding…',
+  groupTag: 'group',
+  groupAccess: (n) => (n === 1 ? '1 member' : `${n} members`),
+  removeGroupConfirm: (group, space) =>
+    `Members who only have access through ${group} lose access to ${space} at once.`,
+  addGroupHeading: 'Add a group',
+  group: 'Group',
+  groupRole: 'Group role',
+  groupMissing: 'Choose a group.',
+  addGroup: 'Add group',
+  allGroupsAdded: 'Every group already has a role in this space.',
+  noGroupsAvailable: 'No groups yet. Site admins create groups in Administration.',
   explain: [
     ['Viewer', 'reads pages, comments and watches.'],
     ['Editor', 'also creates, edits, moves and deletes pages.'],

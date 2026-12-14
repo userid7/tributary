@@ -5,17 +5,35 @@
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import Input from '../ui/Input.svelte'
   import Select from '../ui/Select.svelte'
+  import Tag from '../ui/Tag.svelte'
   import { members as t, grants, roleOptions } from '../app/strings/members.js'
   import { roles } from '../app/strings/spaces.js'
 
   // Space admins only: the screen never renders this for anyone else.
-  // onadd(username, role), onrole(username, role) and onremove(username) resolve to api results.
-  let { members, spaceName, alert = undefined, onadd, onrole, onremove } = $props()
+  let {
+    members,
+    spaceGroups = [],
+    availableGroups = [],
+    spaceName,
+    alert = undefined,
+    onadd,
+    onrole,
+    onremove,
+    onGroupAdd = undefined,
+    onGroupRole = undefined,
+    onGroupRemove = undefined,
+  } = $props()
 
   let username = $state('')
   let newRole = $state('viewer')
   let addError = $state(undefined)
   let adding = $state(false)
+
+  let selectedGroupId = $state('')
+  let newGroupRole = $state('viewer')
+  let addGroupError = $state(undefined)
+  let addingGroup = $state(false)
+
   let confirming = $state(undefined)
 
   const columns = [
@@ -24,6 +42,19 @@
     { key: 'direct', label: t.direct },
     { key: 'actions', label: t.actions },
   ]
+
+  let rows = $derived([
+    ...members.map((m) => ({ key: `u:${m.username}`, kind: 'user', ...m })),
+    ...spaceGroups.map((g) => ({ key: `g:${g.id}`, kind: 'group', ...g })),
+  ])
+
+  let groupOptions = $derived(availableGroups.map((g) => ({ value: String(g.id), label: g.name })))
+
+  $effect(() => {
+    if (!selectedGroupId || !availableGroups.some((g) => String(g.id) === selectedGroupId)) {
+      selectedGroupId = availableGroups[0] ? String(availableGroups[0].id) : ''
+    }
+  })
 
   async function submit(event) {
     event.preventDefault()
@@ -37,15 +68,34 @@
     else addError = res.code === 'invalid' ? res.message : t.fail
   }
 
-  function consequence(m) {
+  async function submitGroup(event) {
+    event.preventDefault()
+    if (addingGroup || !onGroupAdd) return
+    const target = availableGroups.find((g) => String(g.id) === selectedGroupId)
+    addGroupError = target ? undefined : t.groupMissing
+    if (addGroupError) return
+    addingGroup = true
+    const res = await onGroupAdd(target.id, target.name, newGroupRole)
+    addingGroup = false
+    if (!res.ok) addGroupError = res.code === 'invalid' ? res.message : t.fail
+  }
+
+  function consequence(row) {
+    if (row.kind === 'group') {
+      return t.removeGroupConfirm(row.name, spaceName)
+    }
     const order = roleOptions.map((o) => o.value)
-    const best = [...m.groups].sort((a, b) => order.indexOf(b.role) - order.indexOf(a.role))[0]
+    const best = [...row.groups].sort((a, b) => order.indexOf(b.role) - order.indexOf(a.role))[0]
     return best ? t.keepGroup(best.role, best.name) : t.loseAccess(spaceName)
   }
 
-  async function confirmRemove(m) {
+  async function confirmRemove(row) {
     confirming = undefined
-    await onremove(m.username)
+    if (row.kind === 'group') {
+      await onGroupRemove?.(row.id)
+    } else {
+      await onremove(row.username)
+    }
   }
 </script>
 
@@ -58,37 +108,60 @@
 
   {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
 
-  <DataTable {columns} rows={members} rowKey="username" label={t.tableLabel} {confirming}>
-    {#snippet cell(m, col)}
-      {#if col.key === 'person'}
-        <span class="name">{m.display_name}</span>
-        <span class="muted mono">{m.username}</span>
-      {:else if col.key === 'access'}
-        <span class="role">{roles[m.role]}</span>
-        <span class="muted">{grants(m)}</span>
-      {:else if col.key === 'direct'}
-        {#if m.direct}
+  <DataTable {columns} {rows} rowKey="key" label={t.tableLabel} {confirming}>
+    {#snippet cell(row, col)}
+      {#if row.kind === 'user'}
+        {#if col.key === 'person'}
+          <span class="name">{row.display_name}</span>
+          <span class="muted mono">{row.username}</span>
+        {:else if col.key === 'access'}
+          <span class="role">{roles[row.role]}</span>
+          <span class="muted">{grants(row)}</span>
+        {:else if col.key === 'direct'}
+          {#if row.direct}
+            <span class="pick">
+              <Select
+                label={t.roleFor(row.display_name)}
+                options={roleOptions}
+                value={row.direct}
+                onchange={(e) => onrole(row.username, e.currentTarget.value)}
+              />
+            </span>
+          {:else}
+            <span class="muted">{t.groupOnly}</span>
+          {/if}
+        {:else if row.direct}
+          <Button size="mini" onclick={() => (confirming = row.key)}>{t.remove}<span class="sr"> {row.display_name}</span></Button>
+        {/if}
+      {:else}
+        {#if col.key === 'person'}
+          <span class="group-cell">
+            <span class="group-name">{row.name}</span>
+            <Tag text={t.groupTag} mono />
+          </span>
+        {:else if col.key === 'access'}
+          <span class="role">{roles[row.role]}</span>
+          <span class="muted">{t.groupAccess(row.member_count)}</span>
+        {:else if col.key === 'direct'}
           <span class="pick">
             <Select
-              label={t.roleFor(m.display_name)}
+              label={t.roleFor(row.name)}
               options={roleOptions}
-              value={m.direct}
-              onchange={(e) => onrole(m.username, e.currentTarget.value)}
+              value={row.role}
+              onchange={(e) => onGroupRole?.(row.id, e.currentTarget.value)}
             />
           </span>
         {:else}
-          <span class="muted">{t.groupOnly}</span>
+          <Button size="mini" onclick={() => (confirming = row.key)}>{t.remove}<span class="sr"> {row.name}</span></Button>
         {/if}
-      {:else if m.direct}
-        <Button size="mini" onclick={() => (confirming = m.username)}>{t.remove}<span class="sr"> {m.display_name}</span></Button>
       {/if}
     {/snippet}
-    {#snippet confirmRow(m)}
+    {#snippet confirmRow(row)}
       <InlineConfirm
-        message={consequence(m)}
+        message={consequence(row)}
         confirmLabel={t.confirmRemove}
         cancelLabel={t.cancel}
-        onConfirm={() => confirmRemove(m)}
+        onConfirm={() => confirmRemove(row)}
         onCancel={() => (confirming = undefined)}
       />
     {/snippet}
@@ -101,6 +174,24 @@
       <Select label={t.role} options={roleOptions} value={newRole} onchange={(e) => (newRole = e.currentTarget.value)} />
       <Button type="submit" variant="primary" loading={adding}>{adding ? t.adding : t.add}</Button>
     </div>
+  </form>
+
+  <form class="add" onsubmit={submitGroup} novalidate>
+    <h2 class="add-heading">{t.addGroupHeading}</h2>
+    {#if availableGroups.length > 0}
+      <div class="fields">
+        <Select label={t.group} options={groupOptions} bind:value={selectedGroupId} error={addGroupError} />
+        <Select
+          label={t.groupRole}
+          options={roleOptions}
+          value={newGroupRole}
+          onchange={(e) => (newGroupRole = e.currentTarget.value)}
+        />
+        <Button type="submit" variant="secondary" loading={addingGroup}>{addingGroup ? t.adding : t.addGroup}</Button>
+      </div>
+    {:else}
+      <p class="muted">{spaceGroups.length > 0 ? t.allGroupsAdded : t.noGroupsAvailable}</p>
+    {/if}
   </form>
 </div>
 
@@ -123,9 +214,17 @@
   }
 
   .name,
-  .role {
+  .role,
+  .group-name {
     display: block;
     font-weight: 600;
+  }
+
+  .group-cell {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
   }
 
   .muted {

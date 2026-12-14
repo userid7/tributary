@@ -6,23 +6,31 @@
   import { settings as t } from '../app/strings/settings.js'
   import SpaceMembers from './SpaceMembers.svelte'
 
-  // Loads and changes the member list of one space. onchanged() lets the screen re-read the
-  // space afterwards: you may just have lowered your own role. It resolves true while you are still an admin.
+  // Loads and changes the member list and group roles of one space. onchanged() lets the screen
+  // re-read the space afterwards: you may just have lowered your own role.
   let { spaceKey, spaceName, onchanged } = $props()
 
   let members = $state(null)
+  let spaceGroups = $state([])
+  let availableGroups = $state([])
   let failed = $state(false)
   let alert = $state(undefined)
   // Bumped after every reload so the rows start from the server's values again.
   let epoch = $state(0)
 
-  const base = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/members`)
-  const url = (username) => `${base}/${encodeURIComponent(username)}`
+  const membersBase = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/members`)
+  const groupsBase = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/groups`)
+  const memberUrl = (username) => `${membersBase}/${encodeURIComponent(username)}`
+  const groupUrl = (groupId) => `${groupsBase}/${encodeURIComponent(groupId)}`
 
   async function load() {
-    const res = await api.get(base)
-    failed = !res.ok
-    if (res.ok) members = res.data.members
+    const [mRes, gRes] = await Promise.all([api.get(membersBase), api.get(groupsBase)])
+    failed = !mRes.ok || !gRes.ok
+    if (mRes.ok && gRes.ok) {
+      members = mRes.data.members
+      spaceGroups = gRes.data.groups
+      availableGroups = gRes.data.available_groups ?? []
+    }
     epoch += 1
   }
 
@@ -41,11 +49,18 @@
     return res
   }
 
-  const onrole = async (username, role) => changed(await api.put(url(username), { role }), t.changed)
-  const onremove = async (username) => changed(await api.delete(url(username)), t.removed)
+  const onrole = async (username, role) => changed(await api.put(memberUrl(username), { role }), t.changed)
+  const onremove = async (username) => changed(await api.delete(memberUrl(username)), t.removed)
   const onadd = async (username, role) => {
-    const res = await api.put(url(username), { role })
+    const res = await api.put(memberUrl(username), { role })
     return res.ok ? changed(res, t.added(username)) : res
+  }
+
+  const onGroupRole = async (groupId, role) => changed(await api.put(groupUrl(groupId), { role }), t.changed)
+  const onGroupRemove = async (groupId) => changed(await api.delete(groupUrl(groupId)), t.removed)
+  const onGroupAdd = async (groupId, groupName, role) => {
+    const res = await api.put(groupUrl(groupId), { role })
+    return res.ok ? changed(res, t.added(groupName)) : res
   }
 </script>
 
@@ -53,7 +68,19 @@
   <ErrorState title={t.errorTitle} cause={t.loadFailed} action={{ label: t.retry, onclick: load }} />
 {:else if members}
   {#key epoch}
-    <SpaceMembers {members} {spaceName} {alert} {onadd} {onrole} {onremove} />
+    <SpaceMembers
+      {members}
+      {spaceGroups}
+      {availableGroups}
+      {spaceName}
+      {alert}
+      {onadd}
+      {onrole}
+      {onremove}
+      {onGroupAdd}
+      {onGroupRole}
+      {onGroupRemove}
+    />
   {/key}
 {:else}
   <Loading variant="rows" label={t.loading} />

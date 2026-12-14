@@ -124,6 +124,86 @@ fn table() -> Vec<Row> {
             Some(json!({ "key": "new", "name": "New" })),
             [404, 404, 404, 404, 201, 401, 404, 404, 404],
         ),
+        live(
+            "list space groups",
+            "admin",
+            "GET",
+            "/api/spaces/eng/groups",
+            None,
+            admin_only,
+        ),
+        live(
+            "add or change a group role",
+            "admin",
+            "PUT",
+            "/api/spaces/eng/groups/1",
+            Some(json!({ "role": "admin" })),
+            admin_only,
+        ),
+        live(
+            "remove a group role",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/groups/1",
+            None,
+            admin_only,
+        ),
+        live(
+            "list groups",
+            "site admin",
+            "GET",
+            "/api/admin/groups",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "create a group",
+            "site admin",
+            "POST",
+            "/api/admin/groups",
+            Some(json!({ "name": "Ops" })),
+            [404, 404, 404, 404, 201, 401, 404, 404, 404],
+        ),
+        live(
+            "view a group",
+            "site admin",
+            "GET",
+            "/api/admin/groups/1",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "rename a group",
+            "site admin",
+            "PATCH",
+            "/api/admin/groups/1",
+            Some(json!({ "name": "Core" })),
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "delete a group",
+            "site admin",
+            "DELETE",
+            "/api/admin/groups/1",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "add a group member",
+            "site admin",
+            "PUT",
+            "/api/admin/groups/1/members",
+            Some(json!({ "username": "carol" })),
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "remove a group member",
+            "site admin",
+            "DELETE",
+            "/api/admin/groups/1/members/group-editor",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
         // ---- pending: the action does not exist yet. Replace `pending(..)` with `live(..)` ----
         pending("read pages, history, attachments", "viewer"),
         pending("search (visible spaces only)", "viewer"),
@@ -181,6 +261,9 @@ async fn login(app: &Router, user: &str) -> String {
 
 /// A fresh site for every cell, so one cell's change never leaks into the next.
 async fn world() -> (Router, Db) {
+    use crate::domain::spaces::Role;
+    use crate::store::{NewGroup, NewSpace};
+
     let db = Db::open_in_memory().unwrap();
     db.write(|tx| {
         for (name, admin) in [
@@ -198,22 +281,50 @@ async fn world() -> (Router, Db) {
         ] {
             crate::domain::auth::create_user(tx, name, name, PW, admin, 1)?;
         }
+        let eng = tx.create_space(&NewSpace {
+            key: "eng".into(),
+            name: "Engineering".into(),
+            created_at: 1,
+        })?;
+        for (uname, role) in [
+            ("owner", Role::Admin),
+            ("viewer", Role::Viewer),
+            ("editor", Role::Editor),
+            ("admin", Role::Admin),
+            ("deactivated", Role::Admin),
+            ("carol", Role::Viewer),
+        ] {
+            let uid = tx.user_by_name(uname)?.unwrap().id;
+            tx.set_user_role(eng, uid, role)?;
+        }
+        let platform = tx.create_group(&NewGroup {
+            name: "Platform".into(),
+            description: String::new(),
+            created_at: 1,
+        })?;
+        let readers = tx.create_group(&NewGroup {
+            name: "Readers".into(),
+            description: String::new(),
+            created_at: 1,
+        })?;
+        let leads = tx.create_group(&NewGroup {
+            name: "Leads".into(),
+            description: String::new(),
+            created_at: 1,
+        })?;
+        let uid = tx.user_by_name("group-editor")?.unwrap().id;
+        tx.add_group_member(platform, uid)?;
+        let uid = tx.user_by_name("group-viewer")?.unwrap().id;
+        tx.add_group_member(readers, uid)?;
+        let uid = tx.user_by_name("group-admin")?.unwrap().id;
+        tx.add_group_member(leads, uid)?;
+        tx.set_group_role(eng, platform, Role::Editor)?;
+        tx.set_group_role(eng, readers, Role::Viewer)?;
+        tx.set_group_role(eng, leads, Role::Admin)?;
         Ok(())
     })
     .await
     .unwrap();
-    db.exec_raw(
-        "INSERT INTO spaces (id, key, name, created_at) VALUES (1,'eng','Engineering',1);
-         INSERT INTO space_roles (space_id, user_id, role)
-           SELECT 1, id, CASE username WHEN 'owner' THEN 'admin' WHEN 'viewer' THEN 'viewer'
-             WHEN 'editor' THEN 'editor' WHEN 'carol' THEN 'viewer' ELSE 'admin' END
-           FROM users WHERE username IN ('owner','viewer','editor','admin','deactivated','carol');
-         INSERT INTO groups (id, name, created_at) VALUES (1,'Platform',1),(2,'Readers',1),(3,'Leads',1);
-         INSERT INTO group_members SELECT 1, id FROM users WHERE username = 'group-editor';
-         INSERT INTO group_members SELECT 3, id FROM users WHERE username = 'group-admin';
-         INSERT INTO group_members SELECT 2, id FROM users WHERE username = 'group-viewer';
-         INSERT INTO space_roles (space_id, group_id, role) VALUES (1,1,'editor'),(1,2,'viewer'),(1,3,'admin');",
-    );
     let cfg = ApiConfig {
         base_url: "https://wiki.example.com".into(),
         trust_proxy: false,
@@ -249,7 +360,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 7 * ACTORS.len());
+    assert_eq!(ran, 17 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -264,6 +375,9 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "/members", None),
             ("PUT", "/members/carol", Some(json!({ "role": "admin" }))),
             ("DELETE", "/members/carol", None),
+            ("GET", "/groups", None),
+            ("PUT", "/groups/1", Some(json!({ "role": "admin" }))),
+            ("DELETE", "/groups/1", None),
         ] {
             let req = Request::builder()
                 .method(m)
@@ -294,11 +408,60 @@ async fn a_removed_role_stops_working_on_the_next_request_with_the_same_session(
         call(&app, "GET", "/api/spaces/eng", &cookie, None).await,
         200
     );
-    db.exec_raw(
-        "DELETE FROM space_roles WHERE user_id = (SELECT id FROM users WHERE username = 'editor')",
-    );
+    db.write(|tx| {
+        let eng = tx.space_for(crate::domain::UserId(1), true, "eng")?.unwrap().space.id;
+        let editor = tx.user_by_name("editor")?.unwrap().id;
+        tx.remove_user_role(eng, editor)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
     assert_eq!(
         call(&app, "GET", "/api/spaces/eng", &cookie, None).await,
+        404
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_group_and_removed_membership_stop_working_on_the_next_request() {
+    let (app, _) = world().await;
+    let admin = login(&app, "site-admin").await;
+    let group_editor = login(&app, "group-editor").await;
+    let group_viewer = login(&app, "group-viewer").await;
+
+    assert_eq!(
+        call(&app, "GET", "/api/spaces/eng", &group_editor, None).await,
+        200
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/spaces/eng", &group_viewer, None).await,
+        200
+    );
+
+    // Removing group-editor from Platform (group 1) takes effect on the next request.
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            "/api/admin/groups/1/members/group-editor",
+            &admin,
+            None
+        )
+        .await,
+        200
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/spaces/eng", &group_editor, None).await,
+        404
+    );
+
+    // Soft-deleting Readers (group 2) takes effect on the next request.
+    assert_eq!(
+        call(&app, "DELETE", "/api/admin/groups/2", &admin, None).await,
+        200
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/spaces/eng", &group_viewer, None).await,
         404
     );
 }

@@ -1,8 +1,8 @@
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::spaces::Role;
-use crate::domain::{Result, SpaceId, UserId};
-use crate::store::{Member, Space, SpaceStore, SpaceView};
+use crate::domain::{GroupId, Result, SpaceId, UserId};
+use crate::store::{Member, Space, SpaceGroup, SpaceStore, SpaceView};
 
 use super::{SqliteTx, storage_err};
 
@@ -211,6 +211,70 @@ impl SpaceStore for SqliteTx<'_> {
         out.sort_by(|a, b| a.username.cmp(&b.username));
         Ok(out)
     }
+
+    fn set_group_role(&mut self, space: SpaceId, group: GroupId, role: Role) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO space_roles (space_id, group_id, role) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (space_id, group_id) WHERE group_id IS NOT NULL DO UPDATE SET role = ?3",
+                params![space.0, group.0, role.as_str()],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn group_role(&mut self, space: SpaceId, group: GroupId) -> Result<Option<Role>> {
+        let role: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT role FROM space_roles WHERE space_id = ?1 AND group_id = ?2",
+                params![space.0, group.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage_err)?;
+        Ok(role.as_deref().map(parse_role))
+    }
+
+    fn remove_group_role(&mut self, space: SpaceId, group: GroupId) -> Result<bool> {
+        let n = self
+            .conn
+            .execute(
+                "DELETE FROM space_roles WHERE space_id = ?1 AND group_id = ?2",
+                params![space.0, group.0],
+            )
+            .map_err(storage_err)?;
+        Ok(n > 0)
+    }
+
+    fn space_groups(&mut self, space: SpaceId) -> Result<Vec<SpaceGroup>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT g.id, g.name, g.description, r.role,
+                        (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id)
+                 FROM space_roles r
+                 JOIN groups g ON g.id = r.group_id AND g.deleted_at IS NULL
+                 WHERE r.space_id = ?1
+                 ORDER BY g.name COLLATE NOCASE, g.id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                let role_str: String = r.get(3)?;
+                let count: i64 = r.get(4)?;
+                Ok(SpaceGroup {
+                    group_id: GroupId(r.get(0)?),
+                    name: r.get(1)?,
+                    description: r.get(2)?,
+                    role: parse_role(&role_str),
+                    member_count: count as u32,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
 }
 
 #[cfg(test)]
@@ -219,27 +283,63 @@ mod tests {
 
     use super::*;
     use crate::store::sqlite::migrate;
+    use crate::store::{GroupStore, NewGroup, NewSpace, NewUser, PeopleStore};
 
-    // Groups and space deletion have no store methods yet (tickets 16 and 30), so the
-    // SQL for them is checked with raw rows.
+    // Space deletion has no store method yet (ticket 30), so deleted spaces use raw SQL here.
     #[test]
     fn group_roles_count_until_the_group_is_deleted_and_deleted_spaces_are_hidden() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
-        conn.execute_batch(
-            "INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (1,'bob','Bob','h',1);
-             INSERT INTO spaces (id, key, name, created_at) VALUES (1,'eng','Eng',1),(2,'ops','Ops',1),(3,'old','Old',1);
-             INSERT INTO groups (id, name, created_at) VALUES (1,'g',1);
-             INSERT INTO group_members VALUES (1,1);
-             INSERT INTO space_roles (space_id, user_id, role) VALUES (1,1,'viewer');
-             INSERT INTO space_roles (space_id, group_id, role) VALUES (1,1,'admin'),(2,1,'viewer'),(3,1,'admin');
-             UPDATE spaces SET deleted_at = 9 WHERE id = 3;",
-        )
-        .unwrap();
+        let mut tx = SqliteTx { conn: &conn };
+        let bob = tx
+            .create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "h".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 1,
+            })
+            .unwrap();
+        let eng = tx
+            .create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Eng".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let ops = tx
+            .create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Ops".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let old = tx
+            .create_space(&NewSpace {
+                key: "old".into(),
+                name: "Old".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let g = tx
+            .create_group(&NewGroup {
+                name: "g".into(),
+                description: String::new(),
+                created_at: 1,
+            })
+            .unwrap();
+        tx.add_group_member(g, bob).unwrap();
+        tx.set_user_role(eng, bob, Role::Viewer).unwrap();
+        tx.set_group_role(eng, g, Role::Admin).unwrap();
+        tx.set_group_role(ops, g, Role::Viewer).unwrap();
+        tx.set_group_role(old, g, Role::Admin).unwrap();
+        conn.execute("UPDATE spaces SET deleted_at = 9 WHERE id = ?1", [old.0])
+            .unwrap();
         let mut tx = SqliteTx { conn: &conn };
         let got = |tx: &mut SqliteTx<'_>| {
-            tx.spaces_for(UserId(1), false)
+            tx.spaces_for(bob, false)
                 .unwrap()
                 .into_iter()
                 .map(|v| (v.space.key, v.role))
@@ -249,12 +349,10 @@ mod tests {
             got(&mut tx),
             [("eng".into(), Role::Admin), ("ops".into(), Role::Viewer)]
         );
-        assert!(tx.space_for(UserId(1), true, "old").unwrap().is_none());
+        assert!(tx.space_for(bob, true, "old").unwrap().is_none());
         assert!(tx.space_key_taken("old").unwrap());
 
-        conn.execute("UPDATE groups SET deleted_at = 5", [])
-            .unwrap();
-        let mut tx = SqliteTx { conn: &conn };
+        tx.soft_delete_group(g, 5).unwrap();
         assert_eq!(got(&mut tx), [("eng".into(), Role::Viewer)]);
     }
 
@@ -263,32 +361,57 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
-        conn.execute_batch(
-            "INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (1,'bob','Bob','h',1),(2,'cy','Cy','h',1);
-             INSERT INTO spaces (id, key, name, created_at) VALUES (1,'eng','Eng',1);
-             INSERT INTO groups (id, name, created_at) VALUES (1,'Platform',1);
-             INSERT INTO group_members VALUES (1,1),(1,2);
-             INSERT INTO space_roles (space_id, user_id, role) VALUES (1,1,'viewer');
-             INSERT INTO space_roles (space_id, group_id, role) VALUES (1,1,'admin');",
-        )
-        .unwrap();
         let mut tx = SqliteTx { conn: &conn };
-        assert_eq!(tx.space_admin_count(SpaceId(1)).unwrap(), 2);
-        let m = tx.space_members(SpaceId(1)).unwrap();
+        let bob = tx
+            .create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "h".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 1,
+            })
+            .unwrap();
+        let cy = tx
+            .create_user(&NewUser {
+                username: "cy".into(),
+                display_name: "Cy".into(),
+                password_hash: "h".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 1,
+            })
+            .unwrap();
+        let eng = tx
+            .create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Eng".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let g = tx
+            .create_group(&NewGroup {
+                name: "Platform".into(),
+                description: String::new(),
+                created_at: 1,
+            })
+            .unwrap();
+        tx.add_group_member(g, bob).unwrap();
+        tx.add_group_member(g, cy).unwrap();
+        tx.set_user_role(eng, bob, Role::Viewer).unwrap();
+        tx.set_group_role(eng, g, Role::Admin).unwrap();
+        assert_eq!(tx.space_admin_count(eng).unwrap(), 2);
+        let m = tx.space_members(eng).unwrap();
         assert_eq!(m[0].username, "bob");
         assert_eq!(m[0].direct, Some(Role::Viewer));
         assert_eq!(m[0].groups, [("Platform".to_string(), Role::Admin)]);
         assert_eq!(m[0].role, Role::Admin);
         assert_eq!(m[1].direct, None);
 
-        conn.execute("UPDATE users SET deactivated_at = 3 WHERE id = 2", [])
-            .unwrap();
-        let mut tx = SqliteTx { conn: &conn };
-        assert_eq!(tx.space_admin_count(SpaceId(1)).unwrap(), 1);
-        conn.execute("UPDATE groups SET deleted_at = 5", [])
-            .unwrap();
-        let mut tx = SqliteTx { conn: &conn };
-        assert_eq!(tx.space_admin_count(SpaceId(1)).unwrap(), 0);
-        assert_eq!(tx.space_members(SpaceId(1)).unwrap().len(), 1);
+        tx.set_deactivated(cy, Some(3)).unwrap();
+        assert_eq!(tx.space_admin_count(eng).unwrap(), 1);
+        tx.soft_delete_group(g, 5).unwrap();
+        assert_eq!(tx.space_admin_count(eng).unwrap(), 0);
+        assert_eq!(tx.space_members(eng).unwrap().len(), 1);
     }
 }

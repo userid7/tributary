@@ -13,10 +13,10 @@ pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 use crate::domain::spaces::Role;
-use crate::domain::{PageId, Result, SpaceId, UserId};
+use crate::domain::{GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
-pub trait Tx: PageStore + PeopleStore + SpaceStore {}
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore {}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,4 +267,69 @@ pub trait SpaceStore {
     fn space_admin_count(&mut self, space: SpaceId) -> Result<u32>;
     /// Active users with a direct or group role, by username.
     fn space_members(&mut self, space: SpaceId) -> Result<Vec<Member>>;
+    /// Sets or replaces a group's role in the space.
+    fn set_group_role(&mut self, space: SpaceId, group: GroupId, role: Role) -> Result<()>;
+    /// The group's role row in the space, if any.
+    fn group_role(&mut self, space: SpaceId, group: GroupId) -> Result<Option<Role>>;
+    /// Deletes the group's role row. False when there was none.
+    fn remove_group_role(&mut self, space: SpaceId, group: GroupId) -> Result<bool>;
+    /// Live groups with a role in the space, ordered by name.
+    fn space_groups(&mut self, space: SpaceId) -> Result<Vec<SpaceGroup>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewGroup {
+    pub name: String,
+    pub description: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    pub id: GroupId,
+    pub name: String,
+    pub description: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupSummary {
+    pub group: Group,
+    pub member_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    pub user_id: UserId,
+    pub username: String,
+    pub display_name: String,
+    pub deactivated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceGroup {
+    pub group_id: GroupId,
+    pub name: String,
+    pub description: String,
+    pub role: Role,
+    pub member_count: u32,
+}
+
+pub trait GroupStore {
+    fn create_group(&mut self, g: &NewGroup) -> Result<GroupId>;
+    fn group(&mut self, id: GroupId) -> Result<Option<Group>>;
+    /// Live group matching `name` ignoring case.
+    fn group_by_name(&mut self, name: &str) -> Result<Option<Group>>;
+    /// Live groups ordered by name ignoring case, with member counts.
+    fn list_groups(&mut self) -> Result<Vec<GroupSummary>>;
+    fn rename_group(&mut self, id: GroupId, name: &str) -> Result<bool>;
+    fn soft_delete_group(&mut self, id: GroupId, at: i64) -> Result<bool>;
+    /// Returns true if added, false if already a member.
+    fn add_group_member(&mut self, group: GroupId, user: UserId) -> Result<bool>;
+    /// Returns true if removed, false if not a member.
+    fn remove_group_member(&mut self, group: GroupId, user: UserId) -> Result<bool>;
+    /// Members of the group ordered by username.
+    fn group_members(&mut self, group: GroupId) -> Result<Vec<GroupMember>>;
+    /// Live spaces where this group has a role, ordered by space name.
+    fn group_spaces(&mut self, group: GroupId) -> Result<Vec<SpaceView>>;
 }

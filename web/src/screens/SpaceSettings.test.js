@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { clearToasts } from '../ui/toast.svelte.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -26,9 +27,15 @@ const people = [
   { username: 'cy', display_name: 'Cy', role: 'viewer', direct: null, groups: [{ name: 'Readers', role: 'viewer' }] },
 ]
 
-// A server that remembers: the space, and the member list.
-function server({ role = 'admin', members = people } = {}) {
-  const state = { space: view(role), members: structuredClone(members), calls: [] }
+// A server that remembers: the space, the member list, and space groups.
+function server({ role = 'admin', members = people, groups = [], availableGroups = [] } = {}) {
+  const state = {
+    space: view(role),
+    members: structuredClone(members),
+    groups: structuredClone(groups),
+    availableGroups: structuredClone(availableGroups),
+    calls: [],
+  }
   as((url, init) => {
     state.calls.push([init.method ?? 'GET', url, init.body ? JSON.parse(init.body) : undefined])
     if (url === '/api/spaces/eng' && init.method === 'GET') return json(200, { space: state.space })
@@ -38,7 +45,11 @@ function server({ role = 'admin', members = people } = {}) {
       return json(200, { space: state.space })
     }
     if (url === '/api/spaces/eng/members' && init.method === 'GET') return json(200, { members: state.members })
+    if (url === '/api/spaces/eng/groups' && init.method === 'GET') {
+      return json(200, { groups: state.groups, available_groups: state.availableGroups })
+    }
     if (url.startsWith('/api/spaces/eng/members/') && init.method !== 'GET') return state.change?.(url, init) ?? json(200, { ok: true })
+    if (url.startsWith('/api/spaces/eng/groups/') && init.method !== 'GET') return state.change?.(url, init) ?? json(200, { ok: true })
   })
   return state
 }
@@ -124,7 +135,10 @@ describe('Space settings', () => {
 })
 
 describe('Space members', () => {
-  beforeEach(() => visit('/s/eng/settings/members'))
+  beforeEach(() => {
+    clearToasts()
+    visit('/s/eng/settings/members')
+  })
 
   it('lists everyone with their effective role and every grant, group-only rows have no role control', async () => {
     server()
@@ -202,5 +216,49 @@ describe('Space members', () => {
     expect(await screen.findByText('This space needs at least one admin.')).toBeTruthy()
     expect(screen.getByText('Nothing changed.')).toBeTruthy()
     expect(within(await screen.findByRole('table')).getAllByText('Alice').length).toBeGreaterThan(0)
+  })
+
+  it('lists group rows with a group tag and lets an admin change a group role', async () => {
+    const s = server({
+      groups: [{ id: 1, name: 'Platform', description: '', role: 'editor', member_count: 2 }],
+      availableGroups: [{ id: 2, name: 'Readers', description: '', member_count: 1 }],
+    })
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    expect(within(table).getAllByText('Platform').length).toBeGreaterThan(0)
+    expect(within(table).getByText('group')).toBeTruthy()
+    expect(within(table).getByText('2 members')).toBeTruthy()
+
+    await fireEvent.change(within(table).getByLabelText('Role for Platform'), { target: { value: 'admin' } })
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/spaces/eng/groups/1')).toBe(true))
+    expect(s.calls.find((c) => c[1] === '/api/spaces/eng/groups/1')[2]).toEqual({ role: 'admin' })
+    expect(await screen.findByText('Role changed.')).toBeTruthy()
+  })
+
+  it('adds an available group with a role', async () => {
+    const s = server({
+      groups: [{ id: 1, name: 'Platform', description: '', role: 'editor', member_count: 2 }],
+      availableGroups: [{ id: 2, name: 'Readers', description: '', member_count: 1 }],
+    })
+    render(App)
+    await fireEvent.change(await screen.findByLabelText('Group'), { target: { value: '2' } })
+    await fireEvent.change(screen.getByLabelText('Group role'), { target: { value: 'viewer' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add group' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/spaces/eng/groups/2')).toBe(true))
+    expect(s.calls.find((c) => c[1] === '/api/spaces/eng/groups/2')[2]).toEqual({ role: 'viewer' })
+    expect(await screen.findByText('Readers added.')).toBeTruthy()
+  })
+
+  it('removes a group after inline confirm', async () => {
+    const s = server({
+      groups: [{ id: 1, name: 'Platform', description: '', role: 'editor', member_count: 2 }],
+    })
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Members and roles' })
+    await fireEvent.click(within(table).getByRole('button', { name: 'Remove Platform' }))
+    expect(await screen.findByText('Members who only have access through Platform lose access to Engineering at once.')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove access' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/spaces/eng/groups/1')).toBe(true))
+    expect(await screen.findByText('Access removed.')).toBeTruthy()
   })
 })

@@ -1,4 +1,5 @@
 mod auth;
+mod groups;
 mod spaces;
 mod users;
 
@@ -126,6 +127,23 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route(
             "/spaces/{key}/members/{username}",
             put(spaces::set_member).delete(spaces::remove_member),
+        )
+        .route("/spaces/{key}/groups", get(spaces::groups))
+        .route(
+            "/spaces/{key}/groups/{group_id}",
+            put(spaces::set_group).delete(spaces::remove_group),
+        )
+        .route("/admin/groups", get(groups::list).post(groups::create))
+        .route(
+            "/admin/groups/{id}",
+            get(groups::detail)
+                .patch(groups::rename)
+                .delete(groups::delete),
+        )
+        .route("/admin/groups/{id}/members", put(groups::add_member))
+        .route(
+            "/admin/groups/{id}/members/{username}",
+            axum::routing::delete(groups::remove_member),
         )
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
@@ -1244,5 +1262,416 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    // ---- admin groups and space group roles ----
+
+    #[tokio::test]
+    async fn admin_groups_endpoints_hide_from_non_admins_and_unauthenticated() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1))
+            .await
+            .unwrap();
+        let bob = session_for(&app, "bob").await;
+
+        for (method, path, body) in [
+            ("GET", "/api/admin/groups", None),
+            ("POST", "/api/admin/groups", Some(json!({ "name": "Platform" }))),
+            ("GET", "/api/admin/groups/1", None),
+            ("PATCH", "/api/admin/groups/1", Some(json!({ "name": "Core" }))),
+            ("DELETE", "/api/admin/groups/1", None),
+            (
+                "PUT",
+                "/api/admin/groups/1/members",
+                Some(json!({ "username": "bob" })),
+            ),
+            ("DELETE", "/api/admin/groups/1/members/bob", None),
+        ] {
+            let unauth = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::HOST, "wiki.example.com")
+                        .header("sec-fetch-site", "same-origin")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(
+                            body.clone()
+                                .map_or_else(Body::empty, |b| Body::from(b.to_string())),
+                        )
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED, "{method} {path}");
+
+            let non_admin = app
+                .clone()
+                .oneshot(authed(method, path, &bob, body))
+                .await
+                .unwrap();
+            assert_eq!(
+                non_admin.status(),
+                StatusCode::NOT_FOUND,
+                "non-admin must see 404 on {method} {path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn admin_groups_crud_name_rules_duplicate_nocase_members_and_soft_delete() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1))
+            .await
+            .unwrap();
+        let alice = session_for(&app, "alice").await;
+        let bob = session_for(&app, "bob").await;
+
+        // Create space eng.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces",
+                    &alice,
+                    Some(json!({ "key": "eng", "name": "Engineering" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+
+        // Name rules: blank and >80 rejected.
+        for bad in ["   ", &"x".repeat(81)] {
+            let res = app
+                .clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/admin/groups",
+                    &alice,
+                    Some(json!({ "name": bad })),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        // Create group.
+        let res = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/groups",
+                &alice,
+                Some(json!({ "name": "Platform", "description": "Core infra" })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let created = json_body(res).await;
+        let gid = created["group"]["id"].as_i64().unwrap();
+        assert_eq!(created["group"]["name"], "Platform");
+        assert_eq!(created["group"]["member_count"], 0);
+
+        // Duplicate ignoring case rejected.
+        let dup = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/groups",
+                &alice,
+                Some(json!({ "name": "platform" })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(dup.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Add member + give group editor role in eng.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/admin/groups/{gid}/members"),
+                    &alice,
+                    Some(json!({ "username": "bob" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/spaces/eng/groups/{gid}"),
+                    &alice,
+                    Some(json!({ "role": "editor" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Bob now sees eng with editor role.
+        let bob_eng = app
+            .clone()
+            .oneshot(authed("GET", "/api/spaces/eng", &bob, None))
+            .await
+            .unwrap();
+        assert_eq!(bob_eng.status(), StatusCode::OK);
+        assert_eq!(json_body(bob_eng).await["space"]["role"], "editor");
+
+        // Detail shows member and space.
+        let detail = json_body(
+            app.clone()
+                .oneshot(authed("GET", &format!("/api/admin/groups/{gid}"), &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(detail["members"][0]["username"], "bob");
+        assert_eq!(detail["spaces"][0]["key"], "eng");
+
+        // Rename group.
+        let renamed = app
+            .clone()
+            .oneshot(authed(
+                "PATCH",
+                &format!("/api/admin/groups/{gid}"),
+                &alice,
+                Some(json!({ "name": "Platform Core" })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(renamed.status(), StatusCode::OK);
+        assert_eq!(json_body(renamed).await["group"]["name"], "Platform Core");
+
+        // Soft delete stops Bob's role on the very next request.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "DELETE",
+                    &format!("/api/admin/groups/{gid}"),
+                    &alice,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("GET", &format!("/api/admin/groups/{gid}"), &alice, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("GET", "/api/spaces/eng", &bob, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Reusing deleted group's name works.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/admin/groups",
+                    &alice,
+                    Some(json!({ "name": "Platform Core" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+
+        // Audit events recorded for all changes.
+        let events = db.read(|tx| tx.audit_events(50)).await.unwrap();
+        let actions: Vec<_> = events.iter().map(|e| e.event.action.as_str()).collect();
+        for expected in [
+            "group.created",
+            "group.member_added",
+            "space.role_granted",
+            "group.renamed",
+            "group.deleted",
+        ] {
+            assert!(actions.contains(&expected), "missing audit action {expected}");
+        }
+    }
+
+    #[tokio::test]
+    async fn space_group_roles_enforce_last_admin_and_audit_space_id() {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1))
+            .await
+            .unwrap();
+        let alice = session_for(&app, "alice").await;
+        let bob = session_for(&app, "bob").await;
+
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces",
+                    &alice,
+                    Some(json!({ "key": "eng", "name": "Engineering" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+        let g = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/admin/groups",
+                    &alice,
+                    Some(json!({ "name": "Platform" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let gid = g["group"]["id"].as_i64().unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/admin/groups/{gid}/members"),
+                    &alice,
+                    Some(json!({ "username": "bob" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Give Platform admin, then demote alice to viewer: Platform is now the last admin.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/spaces/eng/groups/{gid}"),
+                    &alice,
+                    Some(json!({ "role": "admin" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    "/api/spaces/eng/members/alice",
+                    &alice,
+                    Some(json!({ "role": "viewer" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Lowering or removing Platform's admin role is refused by last-admin rule.
+        let lower = app
+            .clone()
+            .oneshot(authed(
+                "PUT",
+                &format!("/api/spaces/eng/groups/{gid}"),
+                &bob,
+                Some(json!({ "role": "editor" })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(lower.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            json_body(lower).await["message"],
+            "This space needs at least one admin."
+        );
+
+        let remove = app
+            .clone()
+            .oneshot(authed(
+                "DELETE",
+                &format!("/api/spaces/eng/groups/{gid}"),
+                &bob,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(remove.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Make alice admin again, then Platform can be lowered and removed.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    "/api/spaces/eng/members/alice",
+                    &bob,
+                    Some(json!({ "role": "admin" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/spaces/eng/groups/{gid}"),
+                    &alice,
+                    Some(json!({ "role": "editor" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let listed = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/spaces/eng/groups", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(listed["groups"][0]["name"], "Platform");
+        assert_eq!(listed["groups"][0]["role"], "editor");
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "DELETE",
+                    &format!("/api/spaces/eng/groups/{gid}"),
+                    &alice,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        let events = db.read(|tx| tx.audit_events(50)).await.unwrap();
+        for ev in events
+            .iter()
+            .filter(|e| e.event.action.starts_with("space.role_"))
+        {
+            assert!(ev.event.space_id.is_some(), "space_id missing on {}", ev.event.action);
+        }
     }
 }

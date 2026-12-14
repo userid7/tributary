@@ -3,10 +3,9 @@
 
 use serde_json::json;
 
-use crate::domain::SpaceId;
 use crate::domain::auth::Client;
-use crate::domain::{Error, Result};
-use crate::store::{Member, NewAuditEvent, NewSpace, SpaceView, Tx, User};
+use crate::domain::{Error, GroupId, Result, SpaceId};
+use crate::store::{GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User};
 
 pub const NAME_MAX_CHARS: usize = 80;
 pub const DESCRIPTION_MAX_CHARS: usize = 500;
@@ -261,6 +260,88 @@ pub fn remove_member(
     }
     let detail = json!({
         "user": target.username,
+        "before": before.as_str(),
+        "after": serde_json::Value::Null,
+    });
+    audit_space(tx, actor, client, now, "space.role_revoked", space, detail)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceGroups {
+    pub groups: Vec<SpaceGroup>,
+    pub available_groups: Vec<GroupSummary>,
+}
+
+/// Space admins. Live groups with a role here, plus other live groups that can be added.
+pub fn list_space_groups(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<SpaceGroups> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let groups = tx.space_groups(view.space.id)?;
+    let available_groups = tx
+        .list_groups()?
+        .into_iter()
+        .filter(|g| !groups.iter().any(|sg| sg.group_id == g.group.id))
+        .collect();
+    Ok(SpaceGroups {
+        groups,
+        available_groups,
+    })
+}
+
+/// Space admins. Gives a live group a role, or changes it. Lowering the last admin is refused.
+pub fn set_group_role(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    group_id: GroupId,
+    role: Role,
+    client: &Client,
+    now: i64,
+) -> Result<()> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let space = view.space.id;
+    let group = tx.group(group_id)?.ok_or(Error::NotFound)?;
+    let before = tx.group_role(space, group_id)?;
+    if before == Some(role) {
+        return Ok(());
+    }
+    tx.set_group_role(space, group_id, role)?;
+    if before == Some(Role::Admin) && tx.space_admin_count(space)? == 0 {
+        return Err(Error::Invalid(LAST_ADMIN));
+    }
+    let action = if before.is_some() {
+        "space.role_changed"
+    } else {
+        "space.role_granted"
+    };
+    let detail = json!({
+        "group": group.name,
+        "group_id": group_id.0,
+        "before": before.map(Role::as_str),
+        "after": role.as_str(),
+    });
+    audit_space(tx, actor, client, now, action, space, detail)
+}
+
+/// Space admins. Removes a group's role. Removing the last admin is refused.
+pub fn remove_group_role(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    group_id: GroupId,
+    client: &Client,
+    now: i64,
+) -> Result<()> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let space = view.space.id;
+    let group = tx.group(group_id)?.ok_or(Error::NotFound)?;
+    let before = tx.group_role(space, group_id)?.ok_or(Error::NotFound)?;
+    tx.remove_group_role(space, group_id)?;
+    if before == Role::Admin && tx.space_admin_count(space)? == 0 {
+        return Err(Error::Invalid(LAST_ADMIN));
+    }
+    let detail = json!({
+        "group": group.name,
+        "group_id": group_id.0,
         "before": before.as_str(),
         "after": serde_json::Value::Null,
     });
@@ -566,18 +647,66 @@ mod tests {
             let db = Db::open_in_memory().unwrap();
             let (alice, _, cy) = world(&db).await;
             let is_last = |r: Result<()>| matches!(r, Err(Error::Invalid(m)) if m == LAST_ADMIN);
-            db.exec_raw(
-                "INSERT INTO groups (id, name, created_at) VALUES (1,'Platform',1);
-                 INSERT INTO group_members SELECT 1, id FROM users WHERE username = 'cy';
-                 INSERT INTO space_roles (space_id, group_id, role)
-                   SELECT id, 1, 'admin' FROM spaces WHERE key = 'eng';",
-            );
+            let plat = db
+                .write({
+                    let a = alice.clone();
+                    move |tx| {
+                        let g = crate::domain::groups::create_group(
+                            tx,
+                            &a,
+                            "Platform",
+                            "",
+                            &Client::web(None),
+                            1,
+                        )?;
+                        crate::domain::groups::add_member(
+                            tx,
+                            &a,
+                            g.group.id,
+                            "cy",
+                            &Client::web(None),
+                            2,
+                        )?;
+                        set_group_role(
+                            tx,
+                            &a,
+                            "eng",
+                            g.group.id,
+                            Role::Admin,
+                            &Client::web(None),
+                            3,
+                        )?;
+                        Ok(g.group.id)
+                    }
+                })
+                .await
+                .unwrap();
             assert_eq!(role_of(&db, &cy).await, Some(Role::Admin));
             // alice is not the last admin while the group's admin counts.
             grant(&db, &alice, "alice", Role::Viewer).await.unwrap();
+            // Lowering or removing the group's admin role is refused when it is the last admin.
+            assert!(is_last(
+                db.write({
+                    let c = cy.clone();
+                    move |tx| set_group_role(tx, &c, "eng", plat, Role::Editor, &Client::web(None), 4)
+                })
+                .await
+            ));
+            assert!(is_last(
+                db.write({
+                    let c = cy.clone();
+                    move |tx| remove_group_role(tx, &c, "eng", plat, &Client::web(None), 4)
+                })
+                .await
+            ));
             grant(&db, &cy, "alice", Role::Admin).await.unwrap();
             // Removing the group removes cy's role and makes alice the last admin again.
-            db.exec_raw("UPDATE groups SET deleted_at = 9");
+            db.write({
+                let a = alice.clone();
+                move |tx| crate::domain::groups::delete_group(tx, &a, plat, &Client::web(None), 9)
+            })
+            .await
+            .unwrap();
             assert_eq!(role_of(&db, &cy).await, None);
             assert!(is_last(grant(&db, &alice, "alice", Role::Editor).await));
             assert!(is_last(revoke(&db, &alice, "alice").await));
@@ -731,6 +860,103 @@ mod tests {
                 revoke(&db, &alice, "bob").await,
                 Err(Error::NotFound)
             ));
+        });
+    }
+
+    #[test]
+    fn space_group_roles_audit_with_space_id_and_list_available_groups() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, _) = world(&db).await;
+            let (plat, ops_g) = db
+                .write({
+                    let a = alice.clone();
+                    move |tx| {
+                        let g1 = crate::domain::groups::create_group(
+                            tx,
+                            &a,
+                            "Platform",
+                            "",
+                            &Client::web(None),
+                            1,
+                        )?;
+                        let g2 = crate::domain::groups::create_group(
+                            tx,
+                            &a,
+                            "Ops",
+                            "",
+                            &Client::web(None),
+                            2,
+                        )?;
+                        Ok((g1.group.id, g2.group.id))
+                    }
+                })
+                .await
+                .unwrap();
+
+            // Non-member gets NotFound; viewer/editor gets RoleTooLow.
+            assert!(matches!(
+                db.read({
+                    let b = bob.clone();
+                    move |tx| list_space_groups(tx, &b, "eng")
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            grant(&db, &alice, "bob", Role::Editor).await.unwrap();
+            assert!(matches!(
+                db.write({
+                    let b = bob.clone();
+                    move |tx| set_group_role(tx, &b, "eng", plat, Role::Viewer, &Client::web(None), 10)
+                })
+                .await,
+                Err(Error::RoleTooLow)
+            ));
+
+            db.write({
+                let a = alice.clone();
+                move |tx| set_group_role(tx, &a, "eng", plat, Role::Viewer, &Client::web(None), 20)
+            })
+            .await
+            .unwrap();
+            let listed = db
+                .read({
+                    let a = alice.clone();
+                    move |tx| list_space_groups(tx, &a, "eng")
+                })
+                .await
+                .unwrap();
+            assert_eq!(listed.groups.len(), 1);
+            assert_eq!((listed.groups[0].group_id, listed.groups[0].role), (plat, Role::Viewer));
+            assert_eq!(listed.available_groups.len(), 1);
+            assert_eq!(listed.available_groups[0].group.id, ops_g);
+
+            // Same role is a no-op; changed role and removed role audit with space_id.
+            let before = db.read(|tx| tx.audit_events(50)).await.unwrap().len();
+            db.write({
+                let a = alice.clone();
+                move |tx| set_group_role(tx, &a, "eng", plat, Role::Viewer, &Client::web(None), 21)
+            })
+            .await
+            .unwrap();
+            assert_eq!(db.read(|tx| tx.audit_events(50)).await.unwrap().len(), before);
+
+            db.write({
+                let a = alice.clone();
+                move |tx| set_group_role(tx, &a, "eng", plat, Role::Editor, &Client::web(None), 22)
+            })
+            .await
+            .unwrap();
+            db.write({
+                let a = alice.clone();
+                move |tx| remove_group_role(tx, &a, "eng", plat, &Client::web(None), 23)
+            })
+            .await
+            .unwrap();
+            let e = last_event(&db).await;
+            assert_eq!(e.action, "space.role_revoked");
+            assert!(e.space_id.is_some());
+            assert_eq!(e.space_id.map(|s| s.0), e.target_id);
         });
     }
 }
