@@ -3,6 +3,7 @@ use std::fmt;
 
 pub mod auth;
 pub mod spaces;
+pub mod users;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserId(pub i64);
