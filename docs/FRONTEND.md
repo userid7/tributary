@@ -71,20 +71,20 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | Component | Props (main ones) | DESIGN.md |
 |---|---|---|
 | `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini, large (44 px, sign-in); `block` (full width); `icon`; `loading`; `href` (renders `<a>`) | §5.1, §5.14 |
-| `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `pressed`, `expanded` | §5.1 |
+| `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `size` (12, 14, 16 or 18), `pressed`, `expanded`, `disabled`, `onclick` | §5.1 |
 | `Icon` | `name` from the icon set, `size` 12, 14, 16 or 18 | §4.5 |
 | `Input`, `Textarea` | `label` (required, always visible), `error`, `hint`, `large` (44 px, sign-in) | §5.10, §5.14 |
-| `SearchField` | `shortcut` hint (`/`) | §5.2 |
-| `Avatar` | `name` (initials derived), `size` 24 or 30 | §5.2 |
-| `AvatarStack` | `names`, `max` | §5.5 |
-| `Tag` | `mono` | §5.3 via tag |
-| `Kbd` | key text | §5.2 |
+| `SearchField` | `label` (required, visually hidden), `value` (bindable), `placeholder`, `shortcut` (`/`), `disabled`, `oninput`, `onsubmit` (Escape clears) | §5.2 |
+| `Avatar` | `name` (initials derived), `size` 24 or 30, `decorative` | §5.2 |
+| `AvatarStack` | `names`, `max`, `size` 24 or 30, `label` (accessible list, `+N` overflow) | §5.5 |
+| `Tag` | `text`, `mono` | §5.3 via tag |
+| `Kbd` | `text` (key text in `<kbd>`) | §5.2 |
 | `Menu`, `MenuItem` | Menu: `label`, `variant`, `size`, `align`, `open`; item: `danger`, `disabled`, `onclick`. Arrow keys, Home, End; Escape and outside click close; built on `Popover` | §5.5 |
 | `Popover` | `label` (trigger text), `align` (start, end), `open`, `panelRole`; Escape closes, focus returns to the trigger | §5.9 |
 | `Dialog` | `title`, focus trap, Escape closes | §5.12 |
 | `Toast`, `ToastHost` | message, optional action, Dismiss | §5.5 |
-| `Toolbar`, `ToolbarButton` | `pressed`, roving tab index | §5.6 |
-| `Tree`, `TreeItem` | ARIA tree pattern, arrow keys, `selected`, `expanded` | §5.4 |
+| `Toolbar`, `ToolbarButton` | Toolbar: `label`, `orientation`, roving tab index, arrow/Home/End keys; ToolbarButton: `label`, `icon`, `size`, `pressed`, `disabled`, `onclick` | §5.6 |
+| `Tree`, `TreeItem` | `items` (`id`, `label`, `href`, `children`), `label`, `selected` (bindable), `expanded` (bindable), `onselect`, `ontoggle`; ARIA tree pattern, arrow/Home/End/Enter keys | §5.4 |
 | `EmptyState`, `ErrorState`, `Loading` | cause, next action, delay 300 ms | §6 |
 | `FormAlert` | `title`, `message`; renders `role="alert"` | §5.10 |
 | `ReadonlyField` | `label`, `value`, `hint`, `mono` | §5.10 |
@@ -233,9 +233,14 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **App modules:** `password.js` (the 12-character and match check), `strings/account.js`, and in `session.svelte.js` the `must_change` status plus `changePassword` and `saveProfile`. `/api/me` answering `403 password_change_required` sets that status.
 - **Showcase:** `dev/showcase/AccountShowcase.svelte` (NewPasswordFields states, the minimal and the account Header).
 
+### Built (`web/`, remaining primitives)
+
+- **Primitives (`web/src/ui/`):** `Icon` (18 inline SVG paths on a 16 px grid, sizes 12, 14, 16, 18), `IconButton` (34 px square ghost button, 44 px coarse pointer), `SearchField` (visually hidden label, `Kbd` shortcut hint, Enter submit, Escape clear), `Kbd`, `Tag` (`mono` option), `Avatar` (initials at 24 or 30 px, no images), `AvatarStack` (`+N` overflow and accessible list of names), `Toolbar` / `ToolbarButton` (roving tabindex, arrow/Home/End keys, 30 px buttons), and `Tree` / `TreeItem` (data-driven ARIA tree pattern, arrow/Home/End/Enter keys, one tab stop, 30 px rows, stream lines).
+- **Tokens (`web/src/styles/tokens.css`):** `--avatar-sm` (24 px) and `--avatar-md` (30 px).
+- **Showcase:** `web/src/dev/showcase/PrimitivesShowcase.svelte` rendered in `web/src/dev/Showcase.svelte`.
+
 ### Not yet built
 
-- **Remaining `ui/` primitives:** `Icon` and `IconButton` (pending ticket 06 icon decision), `Textarea`, `SearchField`, `Avatar`, `AvatarStack`, `Tag`, `Kbd`, `Toolbar` / `ToolbarButton`, `Tree` / `TreeItem`, `EmptyState`, `ErrorState`, and `Loading`.
 - **App modules:** `shortcuts.js`, and `strings/` for every screen except login.
 - **Feature layers:** the rest of `parts/` and `screens/` (real Home content), and `editor/`.
 
