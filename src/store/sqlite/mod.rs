@@ -1,4 +1,6 @@
 pub mod migrate;
+mod pages;
+mod people;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -21,8 +23,7 @@ struct DbInner {
 #[derive(Clone)]
 pub struct Db(Arc<DbInner>);
 
-struct SqliteTx<'a> {
-    #[allow(dead_code)]
+pub(super) struct SqliteTx<'a> {
     conn: &'a Connection,
 }
 

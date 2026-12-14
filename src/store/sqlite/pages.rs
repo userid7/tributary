@@ -1,0 +1,268 @@
+use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
+
+use crate::domain::{Error, PageId, Result, SpaceId, UserId};
+use crate::store::{Page, PageStore, PageWrite, Saved, TreeNode};
+
+use super::{SqliteTx, storage_err};
+
+impl PageStore for SqliteTx<'_> {
+    fn page(&mut self, id: PageId) -> Result<Option<Page>> {
+        self.conn
+            .query_row(
+                "SELECT id, space_id, parent_id, position, slug, title, body, version,
+                        created_by, created_at, updated_by, updated_via, updated_at
+                 FROM pages
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                [id.0],
+                |r| {
+                    Ok(Page {
+                        id: PageId(r.get(0)?),
+                        space_id: SpaceId(r.get(1)?),
+                        parent_id: r.get::<_, Option<i64>>(2)?.map(PageId),
+                        position: r.get(3)?,
+                        slug: r.get(4)?,
+                        title: r.get(5)?,
+                        body: r.get(6)?,
+                        version: r.get(7)?,
+                        created_by: UserId(r.get(8)?),
+                        created_at: r.get(9)?,
+                        updated_by: UserId(r.get(10)?),
+                        updated_via: r.get(11)?,
+                        updated_at: r.get(12)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn save_page(&mut self, w: &PageWrite) -> Result<Saved> {
+        let body_zstd =
+            zstd::encode_all(w.body.as_bytes(), 3).map_err(|e| Error::Storage(Box::new(e)))?;
+
+        match w.base_version {
+            None => {
+                if w.id.is_some() {
+                    return Err(Error::Invalid("id must be None when base_version is None"));
+                }
+                self.conn
+                    .execute(
+                        "INSERT INTO pages (
+                            space_id, parent_id, position, slug, title, body, version,
+                            created_by, created_at, updated_by, updated_via, updated_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?7, ?9, ?8)",
+                        params![
+                            w.space_id.0,
+                            w.parent_id.map(|p| p.0),
+                            w.position,
+                            w.slug,
+                            w.title,
+                            w.body,
+                            w.actor_id.0,
+                            w.now,
+                            w.via,
+                        ],
+                    )
+                    .map_err(map_page_write_err)?;
+
+                let page_id = PageId(self.conn.last_insert_rowid());
+                insert_version(self.conn, page_id, 1, w, &body_zstd)?;
+                Ok(Saved {
+                    id: page_id,
+                    version: 1,
+                })
+            }
+            Some(base) => {
+                let Some(page_id) = w.id else {
+                    return Err(Error::Invalid("id required for update"));
+                };
+                let new_version = base
+                    .checked_add(1)
+                    .ok_or(Error::Invalid("version overflow"))?;
+
+                let updated = self
+                    .conn
+                    .execute(
+                        "UPDATE pages
+                         SET slug = ?1, title = ?2, body = ?3, version = version + 1,
+                             updated_by = ?4, updated_via = ?5, updated_at = ?6
+                         WHERE id = ?7 AND version = ?8 AND deleted_at IS NULL",
+                        params![
+                            w.slug,
+                            w.title,
+                            w.body,
+                            w.actor_id.0,
+                            w.via,
+                            w.now,
+                            page_id.0,
+                            base,
+                        ],
+                    )
+                    .map_err(map_page_write_err)?;
+
+                if updated == 0 {
+                    let current: Option<u32> = self
+                        .conn
+                        .query_row(
+                            "SELECT version FROM pages WHERE id = ?1 AND deleted_at IS NULL",
+                            [page_id.0],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .map_err(storage_err)?;
+                    return Err(match current {
+                        Some(current) => Error::Conflict { current },
+                        None => Error::NotFound,
+                    });
+                }
+
+                insert_version(self.conn, page_id, new_version, w, &body_zstd)?;
+                Ok(Saved {
+                    id: page_id,
+                    version: new_version,
+                })
+            }
+        }
+    }
+
+    fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()> {
+        let updated = self
+            .conn
+            .execute(
+                "UPDATE pages SET deleted_at = ?1, deleted_by = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+                params![at, by.map(|u| u.0), id.0],
+            )
+            .map_err(storage_err)?;
+        if updated == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, parent_id, position, slug, title
+                 FROM pages
+                 WHERE space_id = ?1 AND deleted_at IS NULL
+                 ORDER BY parent_id NULLS FIRST, position, id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                Ok(TreeNode {
+                    id: PageId(r.get(0)?),
+                    parent_id: r.get::<_, Option<i64>>(1)?.map(PageId),
+                    position: r.get(2)?,
+                    slug: r.get(3)?,
+                    title: r.get(4)?,
+                })
+            })
+            .map_err(storage_err)?;
+
+        let mut nodes = Vec::new();
+        for row in rows {
+            nodes.push(row.map_err(storage_err)?);
+        }
+        Ok(nodes)
+    }
+}
+
+fn insert_version(
+    conn: &rusqlite::Connection,
+    page_id: PageId,
+    version: u32,
+    w: &PageWrite,
+    body_zstd: &[u8],
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO page_versions (page_id, version, title, body_zstd, author_id, via, summary, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            page_id.0,
+            version,
+            w.title,
+            body_zstd,
+            w.actor_id.0,
+            w.via,
+            w.summary,
+            w.now,
+        ],
+    )
+    .map_err(storage_err)?;
+    Ok(())
+}
+
+fn map_page_write_err(err: rusqlite::Error) -> Error {
+    if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
+        && sqlite_err.code == ErrorCode::ConstraintViolation
+    {
+        if sqlite_err.extended_code.get() == ffi::SQLITE_CONSTRAINT_UNIQUE {
+            return Error::Invalid("title taken");
+        }
+        return Error::Invalid("invalid reference");
+    }
+    storage_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::store::sqlite::Db;
+    use crate::store::{NewSpace, NewUser, PageWrite};
+
+    #[test]
+    fn save_page_stores_zstd_compressed_version_body() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let body = "# Heading\n\nBody text repeated repeated repeated.";
+
+        let saved = rt.block_on(async {
+            db.write(move |tx| {
+                let user = tx.create_user(&NewUser {
+                    username: "alice".into(),
+                    display_name: "Alice".into(),
+                    password_hash: "hash".into(),
+                    is_site_admin: false,
+                    created_at: 1,
+                })?;
+                let space = tx.create_space(&NewSpace {
+                    key: "eng".into(),
+                    name: "Eng".into(),
+                    created_at: 1,
+                })?;
+                tx.save_page(&PageWrite {
+                    id: None,
+                    space_id: space,
+                    parent_id: None,
+                    position: 0,
+                    slug: "heading".into(),
+                    title: "Heading".into(),
+                    body: body.into(),
+                    base_version: None,
+                    actor_id: user,
+                    via: None,
+                    summary: "init".into(),
+                    now: 1,
+                })
+            })
+            .await
+            .unwrap()
+        });
+
+        let raw: Vec<u8> = db.0.readers[0]
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT body_zstd FROM page_versions WHERE page_id = ?1 AND version = 1",
+                [saved.id.0],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let decoded = zstd::decode_all(&raw[..]).unwrap();
+        assert_eq!(String::from_utf8(decoded).unwrap(), body);
+    }
+}
