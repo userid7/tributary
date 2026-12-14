@@ -34,67 +34,80 @@ Dependencies point down only. `domain` knows the port. It never knows the adapte
 
 ```
 web/                   Svelte 5 + Vite app. src/ is the code, dist/ is the committed build. Layout: FRONTEND.md.
+migrations/
+  0001_initial.sql     SPEC §6 schema (without FTS5, which arrives in a later migration)
 src/
-  main.rs              config, wiring, runtime
-  api/                 axum JSON handlers for the Svelte app. Parse input, call domain, serialise.
-  assets.rs            embedded web/dist (Svelte + Vite build), index.html fallback
-  mcp/                 rmcp tools. Same domain calls as api/.
-  cli/                 trib subcommands
+  main.rs              entry point, module wiring, delegates to cli::run()
+  api/
+    mod.rs             [exists] axum router, error_response(), /api/health, 404 fallback
+  assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
+  mcp/                 [planned] rmcp tools. Same domain calls as api/.
+  cli/
+    mod.rs             [exists] Config, argument parsing, trib serve
   domain/
-    mod.rs             Ctx { actor, via, now }, Error, ids (PageId, SpaceId, UserId)
-    pages.rs           create, update, move, restore, delete (soft)
-    perms.rs           can(ctx, action, space) -> Result<()>
-    comments.rs
-    notify.rs          who gets told, what kind. Writes rows, never sends email.
-    markdown.rs        normalise (alerts, [[links]]), extract links and @mentions
+    mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId); Ctx planned
+    pages.rs           [planned] create, update, move, restore, delete (soft)
+    perms.rs           [planned] can(ctx, action, space) -> Result<()>
+    comments.rs        [planned]
+    notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
+    markdown.rs        [planned] normalise (alerts, [[links]]), extract links and @mentions
   store/
-    mod.rs             the port: Tx and its four traits, row types
-    contract.rs        tests every adapter must pass
+    mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
+    contract.rs        [exists] tests every adapter must pass
     sqlite/
-      mod.rs           Db: 1 writer + N readers, read()/write()
-      migrate.rs       PRAGMA user_version, migrations/*.sql
-      pages.rs people.rs talk.rs files.rs   one impl block per port trait
-    blobs.rs           BlobStore trait + FsBlobs
+      mod.rs           [exists] Db: 1 writer + 3 readers, open(), open_in_memory(), migrate(), read()/write()
+      migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql
+      pages.rs         [exists] PageStore impl (zstd level 3 version bodies)
+      people.rs        [exists] PeopleStore impl
+      talk.rs files.rs [planned]
+    blobs.rs           [planned] BlobStore trait + FsBlobs
 ```
 
 ## 4. The port
 
 The port is a few traits grouped by aggregate, not one repository per table. Methods are named for what the domain means, and return domain types. No SQL types, no rows, no `rusqlite::Error` cross it.
 
+Today `Tx` requires `PageStore + PeopleStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
+
 ```rust
 // src/store/mod.rs
-pub trait Tx: PageStore + PeopleStore + TalkStore + FileStore {}
+pub trait Tx: PageStore + PeopleStore {} // + TalkStore + FileStore [planned]
 
 pub trait PageStore {
-    fn page(&mut self, id: PageId) -> Result<Option<Page>>;
-    fn page_by_slug(&mut self, space: SpaceId, slug: &str) -> Result<Option<Page>>;
-    fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
-    /// Compare-and-swap. Writes the page row, the version, and the outgoing links
-    /// in one step. Returns Error::Conflict { current } if base_version is stale.
-    fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
-    fn history(&mut self, id: PageId) -> Result<Vec<VersionMeta>>;
-    fn version(&mut self, id: PageId, v: u32) -> Result<Option<Version>>;
-    fn backlinks(&mut self, id: PageId) -> Result<Vec<PageRef>>;
-    fn search(&mut self, q: &SearchQuery) -> Result<Vec<Hit>>;
-    fn recent(&mut self, spaces: &[SpaceId], limit: u32) -> Result<Vec<Change>>;
-    fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>;
-    fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: f64) -> Result<()>;
+    fn page(&mut self, id: PageId) -> Result<Option<Page>>;                          // [implemented]
+    fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;                   // [implemented]
+    /// Insert when base_version is None; compare-and-swap otherwise.
+    /// Writes the page row and a zstd-compressed version row in one step.
+    /// Returns Error::Conflict { current } if base_version is stale.
+    fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;                       // [implemented]
+    fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>; // [implemented]
+
+    fn page_by_slug(&mut self, space: SpaceId, slug: &str) -> Result<Option<Page>>; // [planned]
+    fn history(&mut self, id: PageId) -> Result<Vec<VersionMeta>>;                 // [planned]
+    fn version(&mut self, id: PageId, v: u32) -> Result<Option<Version>>;          // [planned]
+    fn backlinks(&mut self, id: PageId) -> Result<Vec<PageRef>>;                   // [planned]
+    fn search(&mut self, q: &SearchQuery) -> Result<Vec<Hit>>;                     // [planned]
+    fn recent(&mut self, spaces: &[SpaceId], limit: u32) -> Result<Vec<Change>>;   // [planned]
+    fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>; // [planned]
 }
 
 pub trait PeopleStore {
-    fn user(&mut self, id: UserId) -> Result<Option<User>>;
-    fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;
+    fn create_user(&mut self, u: &NewUser) -> Result<UserId>;                      // [implemented]
+    fn create_space(&mut self, s: &NewSpace) -> Result<SpaceId>;                   // [implemented]
+
+    fn user(&mut self, id: UserId) -> Result<Option<User>>;                        // [planned]
+    fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;            // [planned]
     /// Highest role across direct grants and groups. None means no access.
-    fn role(&mut self, user: UserId, space: SpaceId) -> Result<Option<Role>>;
-    fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
-    fn token(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;
-    // spaces, groups, grants, users: create/update in the same style
+    fn role(&mut self, user: UserId, space: SpaceId) -> Result<Option<Role>>;      // [planned]
+    fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;          // [planned]
+    fn token(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;              // [planned]
     /// Append-only. Called by every domain function that changes users, groups, spaces,
     /// roles or the page tree, in the same transaction (SPEC §13 Audit log).
-    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
-    fn audit_events(&mut self, q: &AuditQuery) -> Result<Vec<AuditEvent>>;
+    fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;                           // [planned]
+    fn audit_events(&mut self, q: &AuditQuery) -> Result<Vec<AuditEvent>>;         // [planned]
 }
 
+// [planned]
 pub trait TalkStore {
     fn comments(&mut self, page: PageId) -> Result<Vec<Comment>>;
     fn add_comment(&mut self, c: &NewComment) -> Result<CommentId>;
@@ -105,11 +118,13 @@ pub trait TalkStore {
     fn mark_read(&mut self, user: UserId, ids: &[NotificationId], at: i64) -> Result<()>;
 }
 
+// [planned]
 pub trait FileStore {
     fn attach(&mut self, a: &NewAttachment) -> Result<AttachmentId>;
     fn attachments(&mut self, page: PageId) -> Result<Vec<Attachment>>;
 }
 
+// [planned]
 pub trait BlobStore: Send + Sync {
     fn put(&self, bytes: &[u8]) -> Result<Sha256>;          // idempotent
     fn open(&self, sha: &Sha256) -> Result<Option<std::fs::File>>;
