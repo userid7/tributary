@@ -11,6 +11,12 @@ pub enum Command {
         display_name: Option<String>,
         site_admin: bool,
     },
+    UserResetPassword {
+        username: String,
+    },
+    UserDeactivate {
+        username: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -95,6 +101,16 @@ where
                 site_admin,
             })
         }
+        ["user", "reset-password", username] if !username.starts_with('-') => {
+            Ok(Command::UserResetPassword {
+                username: (*username).to_string(),
+            })
+        }
+        ["user", "deactivate", username] if !username.starts_with('-') => {
+            Ok(Command::UserDeactivate {
+                username: (*username).to_string(),
+            })
+        }
         _ => Err(()),
     }
 }
@@ -102,7 +118,7 @@ where
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
         eprintln!(
-            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username>"
+            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username>"
         );
         return 2;
     };
@@ -113,6 +129,23 @@ pub fn run() -> i32 {
             display_name,
             site_admin,
         } => match user_create(&username, display_name.as_deref(), site_admin) {
+            Ok(()) => 0,
+            Err(err) => {
+                eprintln!("error: {err}");
+                1
+            }
+        },
+        Command::UserResetPassword { username } => match user_reset_password(&username) {
+            Ok(temp_password) => {
+                println!("{temp_password}");
+                0
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                1
+            }
+        },
+        Command::UserDeactivate { username } => match user_deactivate(&username) {
             Ok(()) => 0,
             Err(err) => {
                 eprintln!("error: {err}");
@@ -151,15 +184,20 @@ fn read_password() -> Result<String, Box<dyn std::error::Error>> {
     Ok(first)
 }
 
+fn open_db() -> Result<Db, Box<dyn std::error::Error>> {
+    let cfg = Config::from_env()?;
+    let db = Db::open(cfg.data_dir.join("tributary.db"))?;
+    db.migrate()?;
+    Ok(db)
+}
+
 fn user_create(
     username: &str,
     display_name: Option<&str>,
     site_admin: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = Config::from_env()?;
     let password = read_password()?;
-    let db = Db::open(cfg.data_dir.join("tributary.db"))?;
-    db.migrate()?;
+    let db = open_db()?;
     create_user(
         &db,
         username,
@@ -174,6 +212,32 @@ fn user_create(
     Ok(())
 }
 
+fn user_reset_password(username: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let db = open_db()?;
+    let pw = reset_user_password(&db, username)?;
+    eprintln!("reset password for {username}; copy it now, it will not be shown again");
+    Ok(pw)
+}
+
+fn user_deactivate(username: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let db = open_db()?;
+    deactivate_user(&db, username)?;
+    eprintln!("deactivated {username}");
+    Ok(())
+}
+
+fn run_write<T: Send + 'static>(
+    db: &Db,
+    f: impl FnOnce(&mut dyn crate::store::Tx, i64) -> crate::domain::Result<T> + Send + 'static,
+) -> crate::domain::Result<T> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| crate::domain::Error::Storage(Box::new(e)))?;
+    let now = crate::api::now();
+    rt.block_on(db.write(move |tx| f(tx, now)))
+}
+
 /// Blocking: the CLI has no runtime of its own. The audit event names the CLI as actor.
 fn create_user(
     db: &Db,
@@ -182,20 +246,43 @@ fn create_user(
     password: &str,
     site_admin: bool,
 ) -> crate::domain::Result<()> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| crate::domain::Error::Storage(Box::new(e)))?;
-    let now = crate::api::now();
     let (username, display_name, password) = (
         username.to_string(),
         display_name.to_string(),
         password.to_string(),
     );
-    rt.block_on(db.write(move |tx| {
+    run_write(db, move |tx, now| {
         crate::domain::auth::create_user(tx, &username, &display_name, &password, site_admin, now)
             .map(|_| ())
-    }))
+    })
+}
+
+fn reset_user_password(db: &Db, username: &str) -> crate::domain::Result<String> {
+    let username = username.to_string();
+    let res = run_write(db, move |tx, now| {
+        crate::domain::users::reset_password(
+            tx,
+            crate::domain::users::Actor::Cli,
+            &username,
+            &crate::domain::auth::Client::default(),
+            now,
+        )
+    })?;
+    Ok(res.temporary_password)
+}
+
+fn deactivate_user(db: &Db, username: &str) -> crate::domain::Result<()> {
+    let username = username.to_string();
+    run_write(db, move |tx, now| {
+        crate::domain::users::deactivate(
+            tx,
+            crate::domain::users::Actor::Cli,
+            &username,
+            &crate::domain::auth::Client::default(),
+            now,
+        )
+        .map(|_| ())
+    })
 }
 
 fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
@@ -295,6 +382,85 @@ mod tests {
         assert_eq!(e.action, "user.created");
         assert_eq!(
             (e.actor_id, e.ip.clone(), e.actor_via.as_deref()),
+            (None, None, Some("cli"))
+        );
+    }
+
+    #[test]
+    fn parse_user_reset_password_and_deactivate() {
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "bob"]),
+            Ok(Command::UserResetPassword {
+                username: "bob".into()
+            })
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "deactivate", "bob"]),
+            Ok(Command::UserDeactivate {
+                username: "bob".into()
+            })
+        );
+        assert_eq!(parse_command(["trib", "user", "reset-password"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "a", "b"]),
+            Err(())
+        );
+        assert_eq!(parse_command(["trib", "user", "deactivate"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "user", "deactivate", "--flag"]),
+            Err(())
+        );
+    }
+
+    #[test]
+    fn reset_password_and_deactivate_cli_paths_use_cli_actor_and_domain_guards() {
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "alice", "Alice", "a long enough password", true).unwrap();
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+
+        let temp_pw = reset_user_password(&db, "bob").unwrap();
+        assert!(temp_pw.chars().count() >= 12);
+        deactivate_user(&db, "bob").unwrap();
+
+        // Last active site admin cannot be deactivated from CLI either.
+        assert!(matches!(
+            deactivate_user(&db, "alice"),
+            Err(crate::domain::Error::Invalid(m)) if m.contains("active site admin")
+        ));
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (bob, events) = rt
+            .block_on(db.read(|tx| Ok((tx.user_by_name("bob")?.unwrap(), tx.audit_events(10)?))))
+            .unwrap();
+        assert!(bob.must_change_password);
+        assert!(bob.deactivated_at.is_some());
+
+        let reset_ev = events
+            .iter()
+            .find(|e| e.event.action == "user.password_reset")
+            .unwrap();
+        assert_eq!(
+            (
+                reset_ev.event.actor_id,
+                reset_ev.event.ip.clone(),
+                reset_ev.event.actor_via.as_deref()
+            ),
+            (None, None, Some("cli"))
+        );
+        assert!(!reset_ev.event.detail.contains(&temp_pw));
+
+        let deact_ev = events
+            .iter()
+            .find(|e| e.event.action == "user.deactivated")
+            .unwrap();
+        assert_eq!(
+            (
+                deact_ev.event.actor_id,
+                deact_ev.event.ip.clone(),
+                deact_ev.event.actor_via.as_deref()
+            ),
             (None, None, Some("cli"))
         );
     }
