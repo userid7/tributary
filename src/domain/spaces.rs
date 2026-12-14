@@ -3,11 +3,14 @@
 
 use serde_json::json;
 
+use crate::domain::SpaceId;
 use crate::domain::auth::Client;
 use crate::domain::{Error, Result};
-use crate::store::{NewAuditEvent, NewSpace, SpaceView, Tx, User};
+use crate::store::{Member, NewAuditEvent, NewSpace, SpaceView, Tx, User};
 
 pub const NAME_MAX_CHARS: usize = 80;
+pub const DESCRIPTION_MAX_CHARS: usize = 500;
+pub const LAST_ADMIN: &str = "This space needs at least one admin.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
@@ -17,6 +20,15 @@ pub enum Role {
 }
 
 impl Role {
+    pub fn parse(s: &str) -> Option<Role> {
+        match s {
+            "viewer" => Some(Role::Viewer),
+            "editor" => Some(Role::Editor),
+            "admin" => Some(Role::Admin),
+            _ => None,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Role::Viewer => "viewer",
@@ -41,6 +53,17 @@ fn check_key(key: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Invalid("Enter a name for the space."));
+    }
+    if name.chars().count() > NAME_MAX_CHARS {
+        return Err(Error::Invalid("The name can be at most 80 characters."));
+    }
+    Ok(name)
+}
+
 /// Site admins only. The creator becomes the space's admin. The key is immutable.
 pub fn create_space(
     tx: &mut dyn Tx,
@@ -54,13 +77,7 @@ pub fn create_space(
         return Err(Error::Forbidden);
     }
     check_key(key)?;
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("Enter a name for the space."));
-    }
-    if name.chars().count() > NAME_MAX_CHARS {
-        return Err(Error::Invalid("The name can be at most 80 characters."));
-    }
+    let name = check_name(name)?;
     if tx.space_key_taken(key)? {
         return Err(Error::Invalid("That key is already taken. Choose another."));
     }
@@ -84,15 +101,168 @@ pub fn create_space(
         .ok_or(Error::NotFound)
 }
 
-/// The spaces this user can see, with their role in each.
+/// The spaces this user can see, with their role in each. A deactivated user has no role.
 pub fn list_spaces(tx: &mut dyn Tx, user: &User) -> Result<Vec<SpaceView>> {
+    if user.deactivated_at.is_some() {
+        return Ok(Vec::new());
+    }
     tx.spaces_for(user.id, user.is_site_admin)
 }
 
-/// A space you have no role in does not exist for you: `NotFound`, never `Forbidden`.
+/// THE effective-role check (SPEC section 8). Read from the store on every call, never
+/// cached. A space you have no role in does not exist for you: `NotFound`, never `Forbidden`.
 pub fn get_space(tx: &mut dyn Tx, user: &User, key: &str) -> Result<SpaceView> {
+    if user.deactivated_at.is_some() {
+        return Err(Error::NotFound);
+    }
     tx.space_for(user.id, user.is_site_admin, key)?
         .ok_or(Error::NotFound)
+}
+
+/// Every space-scoped domain function starts here. No role: `NotFound`. A role below `min`:
+/// `RoleTooLow`.
+pub fn require_role(tx: &mut dyn Tx, user: &User, key: &str, min: Role) -> Result<SpaceView> {
+    let view = get_space(tx, user, key)?;
+    if view.role < min {
+        return Err(Error::RoleTooLow);
+    }
+    Ok(view)
+}
+
+fn audit_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    client: &Client,
+    now: i64,
+    action: &str,
+    space: SpaceId,
+    detail: serde_json::Value,
+) -> Result<()> {
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        action: action.into(),
+        target_type: Some("space".into()),
+        target_id: Some(space.0),
+        detail: detail.to_string(),
+        ip: client.ip.clone(),
+    })
+}
+
+/// Space admins. Rename and describe; the key never changes. Audited with before and after
+/// values of the fields that changed. Saving without a change writes nothing.
+pub fn update_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    name: &str,
+    description: &str,
+    client: &Client,
+    now: i64,
+) -> Result<SpaceView> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let name = check_name(name)?;
+    let description = description.trim();
+    if description.chars().count() > DESCRIPTION_MAX_CHARS {
+        return Err(Error::Invalid(
+            "The description can be at most 500 characters.",
+        ));
+    }
+    let (mut before, mut after) = (json!({}), json!({}));
+    if name != view.space.name {
+        before["name"] = json!(view.space.name);
+        after["name"] = json!(name);
+    }
+    if description != view.space.description {
+        before["description"] = json!(view.space.description);
+        after["description"] = json!(description);
+    }
+    if after.as_object().is_some_and(|o| !o.is_empty()) {
+        tx.update_space(view.space.id, name, description)?;
+        let detail = json!({ "key": key, "before": before, "after": after });
+        audit_space(
+            tx,
+            actor,
+            client,
+            now,
+            "space.updated",
+            view.space.id,
+            detail,
+        )?;
+    }
+    get_space(tx, actor, key)
+}
+
+/// Space admins. Everyone with a direct or group role.
+pub fn list_members(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Vec<Member>> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    tx.space_members(view.space.id)
+}
+
+/// Space admins. Gives the user a direct role, or changes it. Saving the same role writes
+/// nothing. Lowering the last admin is refused and rolled back.
+pub fn set_member_role(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    username: &str,
+    role: Role,
+    client: &Client,
+    now: i64,
+) -> Result<()> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let space = view.space.id;
+    let target = tx
+        .user_by_name(&username.trim().to_lowercase())?
+        .filter(|u| u.deactivated_at.is_none())
+        .ok_or(Error::Invalid("No active user has that username."))?;
+    let before = tx.user_role(space, target.id)?;
+    if before == Some(role) {
+        return Ok(());
+    }
+    tx.set_user_role(space, target.id, role)?;
+    if before == Some(Role::Admin) && tx.space_admin_count(space)? == 0 {
+        return Err(Error::Invalid(LAST_ADMIN));
+    }
+    let action = if before.is_some() {
+        "space.role_changed"
+    } else {
+        "space.role_granted"
+    };
+    let detail = json!({
+        "user": target.username,
+        "before": before.map(Role::as_str),
+        "after": role.as_str(),
+    });
+    audit_space(tx, actor, client, now, action, space, detail)
+}
+
+/// Space admins. Removes the user's direct role. Removing the last admin is refused.
+pub fn remove_member(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    username: &str,
+    client: &Client,
+    now: i64,
+) -> Result<()> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    let space = view.space.id;
+    let target = tx
+        .user_by_name(&username.trim().to_lowercase())?
+        .ok_or(Error::NotFound)?;
+    let before = tx.user_role(space, target.id)?.ok_or(Error::NotFound)?;
+    tx.remove_user_role(space, target.id)?;
+    if before == Role::Admin && tx.space_admin_count(space)? == 0 {
+        return Err(Error::Invalid(LAST_ADMIN));
+    }
+    let detail = json!({
+        "user": target.username,
+        "before": before.as_str(),
+        "after": serde_json::Value::Null,
+    });
+    audit_space(tx, actor, client, now, "space.role_revoked", space, detail)
 }
 
 #[cfg(test)]
@@ -267,6 +437,296 @@ mod tests {
                 .await
                 .unwrap();
             assert!(matches!(missing, Err(Error::NotFound)));
+        });
+    }
+
+    // ---- roles, members, details (ticket 15) ----
+
+    async fn world(db: &Db) -> (User, User, User) {
+        let alice = user(db, "alice", true).await;
+        let bob = user(db, "bob", false).await;
+        let cy = user(db, "cy", false).await;
+        create(db, &alice, "eng", "Engineering").await.unwrap();
+        (alice, bob, cy)
+    }
+
+    async fn grant(db: &Db, actor: &User, who: &str, role: Role) -> Result<()> {
+        let (actor, who) = (actor.clone(), who.to_string());
+        db.write(move |tx| set_member_role(tx, &actor, "eng", &who, role, &Client::web(None), 60))
+            .await
+    }
+
+    async fn revoke(db: &Db, actor: &User, who: &str) -> Result<()> {
+        let (actor, who) = (actor.clone(), who.to_string());
+        db.write(move |tx| remove_member(tx, &actor, "eng", &who, &Client::web(None), 61))
+            .await
+    }
+
+    async fn role_of(db: &Db, u: &User) -> Option<Role> {
+        let u = u.clone();
+        db.read(move |tx| Ok(get_space(tx, &u, "eng").ok().map(|v| v.role)))
+            .await
+            .unwrap()
+    }
+
+    async fn last_event(db: &Db) -> crate::store::NewAuditEvent {
+        db.read(|tx| tx.audit_events(1))
+            .await
+            .unwrap()
+            .remove(0)
+            .event
+    }
+
+    #[test]
+    fn a_role_change_or_removal_takes_effect_on_the_very_next_call() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, _) = world(&db).await;
+            assert_eq!(role_of(&db, &bob).await, None);
+            grant(&db, &alice, "bob", Role::Editor).await.unwrap();
+            assert_eq!(role_of(&db, &bob).await, Some(Role::Editor));
+            grant(&db, &alice, "BOB", Role::Viewer).await.unwrap();
+            assert_eq!(role_of(&db, &bob).await, Some(Role::Viewer));
+            revoke(&db, &alice, "bob").await.unwrap();
+            assert_eq!(role_of(&db, &bob).await, None);
+        });
+    }
+
+    #[test]
+    fn only_space_admins_manage_and_everyone_else_gets_the_right_error() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, cy) = world(&db).await;
+            grant(&db, &alice, "bob", Role::Editor).await.unwrap();
+            // cy has no role: the space does not exist for cy.
+            assert!(matches!(
+                grant(&db, &cy, "cy", Role::Admin).await,
+                Err(Error::NotFound)
+            ));
+            let c = cy.clone();
+            let r = db.read(move |tx| list_members(tx, &c, "eng")).await;
+            assert!(matches!(r, Err(Error::NotFound)));
+            // bob is an editor: he can see the space but not manage it.
+            assert!(matches!(
+                grant(&db, &bob, "cy", Role::Viewer).await,
+                Err(Error::RoleTooLow)
+            ));
+            assert!(matches!(
+                revoke(&db, &bob, "alice").await,
+                Err(Error::RoleTooLow)
+            ));
+            let b = bob.clone();
+            let r = db
+                .write(move |tx| update_space(tx, &b, "eng", "X", "", &Client::web(None), 70))
+                .await;
+            assert!(matches!(r, Err(Error::RoleTooLow)));
+            // Site admins manage without a role row.
+            let a = alice.clone();
+            let m = db
+                .read(move |tx| list_members(tx, &a, "eng"))
+                .await
+                .unwrap();
+            assert_eq!(m.len(), 2);
+        });
+    }
+
+    #[test]
+    fn the_last_admin_cannot_be_removed_or_demoted_and_nothing_is_written() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, _) = world(&db).await;
+            let before = db.read(|tx| tx.audit_events(99)).await.unwrap().len();
+            let is_last = |r: Result<()>| matches!(r, Err(Error::Invalid(m)) if m == LAST_ADMIN);
+            assert!(is_last(revoke(&db, &alice, "alice").await));
+            assert!(is_last(grant(&db, &alice, "alice", Role::Editor).await));
+            assert_eq!(role_of(&db, &alice).await, Some(Role::Admin));
+            assert_eq!(
+                db.read(|tx| tx.audit_events(99)).await.unwrap().len(),
+                before
+            );
+            let direct = {
+                let a = alice.id;
+                db.read(move |tx| tx.spaces_for(a, false)).await.unwrap()
+            };
+            assert_eq!(direct[0].role, Role::Admin);
+
+            // A second admin frees the first.
+            grant(&db, &alice, "bob", Role::Admin).await.unwrap();
+            grant(&db, &alice, "alice", Role::Viewer).await.unwrap();
+            assert!(is_last(revoke(&db, &bob, "bob").await));
+            assert_eq!(role_of(&db, &bob).await, Some(Role::Admin));
+        });
+    }
+
+    #[test]
+    fn a_group_admin_counts_as_an_admin_and_stops_counting_when_removed() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, _, cy) = world(&db).await;
+            let is_last = |r: Result<()>| matches!(r, Err(Error::Invalid(m)) if m == LAST_ADMIN);
+            db.exec_raw(
+                "INSERT INTO groups (id, name, created_at) VALUES (1,'Platform',1);
+                 INSERT INTO group_members SELECT 1, id FROM users WHERE username = 'cy';
+                 INSERT INTO space_roles (space_id, group_id, role)
+                   SELECT id, 1, 'admin' FROM spaces WHERE key = 'eng';",
+            );
+            assert_eq!(role_of(&db, &cy).await, Some(Role::Admin));
+            // alice is not the last admin while the group's admin counts.
+            grant(&db, &alice, "alice", Role::Viewer).await.unwrap();
+            grant(&db, &cy, "alice", Role::Admin).await.unwrap();
+            // Removing the group removes cy's role and makes alice the last admin again.
+            db.exec_raw("UPDATE groups SET deleted_at = 9");
+            assert_eq!(role_of(&db, &cy).await, None);
+            assert!(is_last(grant(&db, &alice, "alice", Role::Editor).await));
+            assert!(is_last(revoke(&db, &alice, "alice").await));
+        });
+    }
+
+    #[test]
+    fn a_deactivated_user_has_no_role_anywhere() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, _, _) = world(&db).await;
+            assert_eq!(role_of(&db, &alice).await, Some(Role::Admin));
+            let id = alice.id;
+            db.write(move |tx| tx.set_deactivated(id, Some(80)))
+                .await
+                .unwrap();
+            let gone = db.read(move |tx| Ok(tx.user(id)?.unwrap())).await.unwrap();
+            assert_eq!(role_of(&db, &gone).await, None);
+            let g = gone.clone();
+            let listed = db.read(move |tx| list_spaces(tx, &g)).await.unwrap();
+            assert!(listed.is_empty());
+            assert!(matches!(
+                grant(&db, &gone, "alice", Role::Admin).await,
+                Err(Error::NotFound)
+            ));
+        });
+    }
+
+    #[test]
+    fn grants_changes_and_removals_are_audited_with_before_and_after() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, _, _) = world(&db).await;
+            let json = |e: crate::store::NewAuditEvent| {
+                serde_json::from_str::<serde_json::Value>(&e.detail).unwrap()
+            };
+            grant(&db, &alice, "bob", Role::Viewer).await.unwrap();
+            let e = last_event(&db).await;
+            assert_eq!(e.action, "space.role_granted");
+            assert_eq!(e.actor_id, Some(alice.id));
+            assert_eq!(e.target_type.as_deref(), Some("space"));
+            let d = json(e);
+            assert_eq!(
+                (
+                    d["user"].as_str(),
+                    d["before"].is_null(),
+                    d["after"].as_str()
+                ),
+                (Some("bob"), true, Some("viewer"))
+            );
+
+            grant(&db, &alice, "bob", Role::Editor).await.unwrap();
+            let e = last_event(&db).await;
+            assert_eq!(e.action, "space.role_changed");
+            let d = json(e);
+            assert_eq!(
+                (d["before"].as_str(), d["after"].as_str()),
+                (Some("viewer"), Some("editor"))
+            );
+
+            // Saving the same role is a no-op: no new event.
+            let n = db.read(|tx| tx.audit_events(99)).await.unwrap().len();
+            grant(&db, &alice, "bob", Role::Editor).await.unwrap();
+            assert_eq!(db.read(|tx| tx.audit_events(99)).await.unwrap().len(), n);
+
+            revoke(&db, &alice, "bob").await.unwrap();
+            let e = last_event(&db).await;
+            assert_eq!(e.action, "space.role_revoked");
+            let d = json(e);
+            assert_eq!(
+                (d["before"].as_str(), d["after"].is_null()),
+                (Some("editor"), true)
+            );
+
+            let a = alice.clone();
+            db.write(move |tx| {
+                update_space(
+                    tx,
+                    &a,
+                    "eng",
+                    " Platform ",
+                    "Plumbing",
+                    &Client::web(None),
+                    90,
+                )
+            })
+            .await
+            .unwrap();
+            let e = last_event(&db).await;
+            assert_eq!(e.action, "space.updated");
+            let d = json(e);
+            assert_eq!(
+                d["before"],
+                serde_json::json!({ "name": "Engineering", "description": "" })
+            );
+            assert_eq!(
+                d["after"],
+                serde_json::json!({ "name": "Platform", "description": "Plumbing" })
+            );
+        });
+    }
+
+    #[test]
+    fn details_are_validated_and_an_unchanged_save_writes_nothing() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, _, _) = world(&db).await;
+            let save = |name: &'static str, desc: String| {
+                let a = alice.clone();
+                let db = db.clone();
+                async move {
+                    db.write(move |tx| {
+                        update_space(tx, &a, "eng", name, &desc, &Client::web(None), 90)
+                    })
+                    .await
+                }
+            };
+            assert!(
+                matches!(save("  ", String::new()).await, Err(Error::Invalid(m)) if m.contains("name"))
+            );
+            assert!(
+                matches!(save("Eng", "d".repeat(501)).await, Err(Error::Invalid(m)) if m.contains("500"))
+            );
+            let n = db.read(|tx| tx.audit_events(99)).await.unwrap().len();
+            let v = save("Engineering", String::new()).await.unwrap();
+            assert_eq!(v.space.key, "eng");
+            assert_eq!(db.read(|tx| tx.audit_events(99)).await.unwrap().len(), n);
+        });
+    }
+
+    #[test]
+    fn unknown_and_deactivated_usernames_cannot_be_added() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, _) = world(&db).await;
+            assert!(matches!(
+                grant(&db, &alice, "nobody", Role::Viewer).await,
+                Err(Error::Invalid(_))
+            ));
+            let id = bob.id;
+            db.write(move |tx| tx.set_deactivated(id, Some(5)))
+                .await
+                .unwrap();
+            assert!(matches!(
+                grant(&db, &alice, "bob", Role::Viewer).await,
+                Err(Error::Invalid(_))
+            ));
+            assert!(matches!(
+                revoke(&db, &alice, "bob").await,
+                Err(Error::NotFound)
+            ));
         });
     }
 }

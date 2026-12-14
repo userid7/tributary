@@ -18,6 +18,7 @@ pub fn run(open: impl Fn() -> Db) {
         users_login_state_and_sessions(&open).await;
         audit_is_append_only_and_newest_first(&open).await;
         spaces_roles_and_visibility(&open).await;
+        space_members_admins_and_details(&open).await;
         profile_password_and_other_sessions(&open).await;
     });
 }
@@ -419,6 +420,119 @@ pub async fn spaces_roles_and_visibility(open: &impl Fn() -> Db) {
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+async fn space_members_admins_and_details(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let bob = db
+        .write(|tx| {
+            tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                created_at: 100,
+            })
+        })
+        .await
+        .unwrap();
+
+    // Nobody holds a role row yet: no admins, no members. The site admin flag does not count.
+    assert_eq!(
+        db.read(move |tx| tx.space_admin_count(eng)).await.unwrap(),
+        0
+    );
+    assert!(
+        db.read(move |tx| tx.space_members(eng))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        db.read(move |tx| tx.user_role(eng, bob)).await.unwrap(),
+        None
+    );
+
+    db.write(move |tx| {
+        tx.set_user_role(eng, alice, Role::Admin)?;
+        tx.set_user_role(eng, bob, Role::Viewer)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        db.read(move |tx| tx.space_admin_count(eng)).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        db.read(move |tx| tx.user_role(eng, bob)).await.unwrap(),
+        Some(Role::Viewer)
+    );
+    let members = db.read(move |tx| tx.space_members(eng)).await.unwrap();
+    let got: Vec<_> = members
+        .iter()
+        .map(|m| (m.username.as_str(), m.direct, m.role, m.groups.len()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("alice", Some(Role::Admin), Role::Admin, 0),
+            ("bob", Some(Role::Viewer), Role::Viewer, 0)
+        ]
+    );
+
+    // A deactivated user is neither a member nor an admin.
+    db.write(move |tx| tx.set_deactivated(alice, Some(5)))
+        .await
+        .unwrap();
+    assert_eq!(
+        db.read(move |tx| tx.space_admin_count(eng)).await.unwrap(),
+        0
+    );
+    assert_eq!(
+        db.read(move |tx| tx.space_members(eng))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    db.write(move |tx| tx.set_deactivated(alice, None))
+        .await
+        .unwrap();
+
+    // Removing a role row reports whether there was one.
+    assert!(
+        db.write(move |tx| tx.remove_user_role(eng, bob))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.remove_user_role(eng, bob))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        db.read(move |tx| tx.user_role(eng, bob)).await.unwrap(),
+        None
+    );
+
+    db.write(move |tx| tx.update_space(eng, "Platform", "All the plumbing"))
+        .await
+        .unwrap();
+    let v = db
+        .read(move |tx| tx.space_for(alice, true, "eng"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            v.space.name.as_str(),
+            v.space.description.as_str(),
+            v.space.key.as_str()
+        ),
+        ("Platform", "All the plumbing", "eng")
     );
 }
 

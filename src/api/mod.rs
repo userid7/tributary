@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 use tokio::sync::Semaphore;
@@ -63,6 +63,14 @@ pub fn error_response(err: Error) -> Response {
             Json(json!({ "code": "not_found", "message": "not found" })),
         )
             .into_response(),
+        Error::RoleTooLow => (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "forbidden",
+                "message": "Your role in this space does not allow that.",
+            })),
+        )
+            .into_response(),
         Error::Conflict { current } => (
             StatusCode::CONFLICT,
             Json(json!({ "code": "conflict", "message": "conflict", "current": current })),
@@ -112,7 +120,12 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/me", get(auth::me).patch(auth::update_profile))
         .route("/me/password", post(auth::change_password))
         .route("/spaces", get(spaces::list).post(spaces::create))
-        .route("/spaces/{key}", get(spaces::get))
+        .route("/spaces/{key}", get(spaces::get).patch(spaces::update))
+        .route("/spaces/{key}/members", get(spaces::members))
+        .route(
+            "/spaces/{key}/members/{username}",
+            put(spaces::set_member).delete(spaces::remove_member),
+        )
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state);
@@ -125,6 +138,9 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         ))
     }))
 }
+
+#[cfg(test)]
+mod permissions_test;
 
 #[cfg(test)]
 mod tests {

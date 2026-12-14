@@ -183,6 +183,20 @@ pub struct SpaceView {
     pub role: Role,
 }
 
+/// One person with access to a space, as the members list shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub user_id: UserId,
+    pub username: String,
+    pub display_name: String,
+    /// Their own role row, if any.
+    pub direct: Option<Role>,
+    /// Live groups that give them a role here: (group name, role).
+    pub groups: Vec<(String, Role)>,
+    /// The highest of `direct` and `groups`.
+    pub role: Role,
+}
+
 pub trait SpaceStore {
     /// Includes deleted spaces: the key stays taken until it is purged.
     fn space_key_taken(&mut self, key: &str) -> Result<bool>;
@@ -195,4 +209,14 @@ pub trait SpaceStore {
     /// None when the space does not exist or the user has no role in it.
     fn space_for(&mut self, user: UserId, site_admin: bool, key: &str)
     -> Result<Option<SpaceView>>;
+    /// The user's own role row in the space (not group roles, not the site admin flag).
+    fn user_role(&mut self, space: SpaceId, user: UserId) -> Result<Option<Role>>;
+    /// Deletes the user's own role row. False when there was none.
+    fn remove_user_role(&mut self, space: SpaceId, user: UserId) -> Result<bool>;
+    fn update_space(&mut self, space: SpaceId, name: &str, description: &str) -> Result<()>;
+    /// Active users who are admin here through a direct role or a live group. The site admin
+    /// flag does not count: the last-admin rule is about role rows (SPEC section 8).
+    fn space_admin_count(&mut self, space: SpaceId) -> Result<u32>;
+    /// Active users with a direct or group role, by username.
+    fn space_members(&mut self, space: SpaceId) -> Result<Vec<Member>>;
 }
