@@ -110,6 +110,7 @@
   --tile: 28px;
   --avatar-sm: 24px;
   --avatar-md: 30px;
+  --picker-max-h: 240px;
 }
 
 [data-theme="dark"] {

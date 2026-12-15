@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import App from './App.svelte'
+// The Showcase mounts parts that import these lazily; preloading them keeps those imports from
+// finishing (and loading CSS) after the test environment is torn down.
+import './parts/MermaidBlock.svelte'
+import './ui/CopyButton.svelte'
 import { route, go } from './app/router.svelte.js'
 import { pushToast, clearToasts } from './ui/toast.svelte.js'
 import { session } from './app/session.svelte.js'

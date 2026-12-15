@@ -186,6 +186,10 @@ pub trait PageStore {
     fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()>;
     /// Pages that link to `to`, live only, as written by the last save.
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
+    /// Moves a live page to `parent` (`None` for top level) at 0-based `position` among the
+    /// target parent's other live children, keeping old and new sibling positions dense `0..n`.
+    /// Does not create a `page_versions` row.
+    fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

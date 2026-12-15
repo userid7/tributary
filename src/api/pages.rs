@@ -189,6 +189,45 @@ pub async fn update(
     }
 }
 
+#[derive(Deserialize)]
+pub struct MoveBody {
+    #[serde(default)]
+    parent_id: Option<i64>,
+    #[serde(default)]
+    position: Option<i64>,
+}
+
+pub async fn move_page(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Json(body): Json<MoveBody>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    let moved = st
+        .db
+        .write(move |tx| {
+            pages::move_page(
+                tx,
+                &user,
+                &key,
+                PageId(id),
+                body.parent_id.map(PageId),
+                body.position.unwrap_or(i64::MAX),
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match moved {
+        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -464,5 +503,196 @@ mod tests {
         let kept = json_body(kept).await;
         assert_eq!(kept["page"]["version"], 3);
         assert_eq!(kept["page"]["updated_by"], "Bob");
+    }
+
+    #[tokio::test]
+    async fn move_endpoint_updates_breadcrumbs_and_tree_and_validates_roles_and_cycles() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed", PW, false, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Vw", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let app = router(
+            db.clone(),
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let ed_cookie = login(&app, "ed").await;
+        let vw_cookie = login(&app, "vw").await;
+        let nobody_cookie = login(&app, "nobody").await;
+
+        let post_json = |path: &str, cookie: Option<&str>, body: Value| {
+            let mut req = Request::post(path)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin");
+            if let Some(c) = cookie {
+                req = req.header(header::COOKIE, c);
+            }
+            req.body(Body::from(body.to_string())).unwrap()
+        };
+
+        let a = json_body(
+            app.clone()
+                .oneshot(post_json(
+                    "/api/spaces/eng/pages",
+                    Some(&ed_cookie),
+                    json!({ "title": "A", "markdown": "a" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let a_id = a["page"]["id"].as_i64().unwrap();
+        let b = json_body(
+            app.clone()
+                .oneshot(post_json(
+                    "/api/spaces/eng/pages",
+                    Some(&ed_cookie),
+                    json!({ "title": "B", "markdown": "b" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let b_id = b["page"]["id"].as_i64().unwrap();
+        let a1 = json_body(
+            app.clone()
+                .oneshot(post_json(
+                    "/api/spaces/eng/pages",
+                    Some(&ed_cookie),
+                    json!({ "title": "A1", "markdown": "a1", "parent_id": a_id }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let a1_id = a1["page"]["id"].as_i64().unwrap();
+
+        // Anonymous 401, viewer 403, no role 404.
+        let unauth = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{a1_id}/move"),
+                None,
+                json!({ "parent_id": b_id, "position": 0 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let viewer = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{a1_id}/move"),
+                Some(&vw_cookie),
+                json!({ "parent_id": b_id, "position": 0 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(viewer.status(), StatusCode::FORBIDDEN);
+
+        let hidden = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{a1_id}/move"),
+                Some(&nobody_cookie),
+                json!({ "parent_id": b_id, "position": 0 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+
+        // Move A1 under B -> 200 with fresh breadcrumbs and unchanged version.
+        let res = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{a1_id}/move"),
+                Some(&ed_cookie),
+                json!({ "parent_id": b_id, "position": 0 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let moved = json_body(res).await;
+        assert_eq!(moved["page"]["parent_id"], b_id);
+        assert_eq!(moved["page"]["version"], 1);
+        assert_eq!(
+            moved["page"]["breadcrumbs"],
+            json!([{ "id": b_id, "title": "B", "slug": "b" }])
+        );
+
+        // Self/descendant move -> 422.
+        let cycle = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{b_id}/move"),
+                Some(&ed_cookie),
+                json!({ "parent_id": a1_id, "position": 0 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(cycle.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(json_body(cycle).await["code"], "invalid");
+
+        // Move A1 to top level at position 1 (between A and B) -> empty breadcrumbs.
+        let res = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/spaces/eng/pages/{a1_id}/move"),
+                Some(&ed_cookie),
+                json!({ "parent_id": null, "position": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let top = json_body(res).await;
+        assert_eq!(top["page"]["parent_id"], Value::Null);
+        assert_eq!(top["page"]["breadcrumbs"], json!([]));
+
+        let tree_res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/spaces/eng/tree")
+                    .header(header::COOKIE, &vw_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            json_body(tree_res).await,
+            json!({
+                "pages": [
+                    { "id": a_id, "parent_id": null, "title": "A", "slug": "a", "position": 0 },
+                    { "id": a1_id, "parent_id": null, "title": "A1", "slug": "a1", "position": 1 },
+                    { "id": b_id, "parent_id": null, "title": "B", "slug": "b", "position": 2 },
+                ]
+            })
+        );
+
+        let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.event.action == "page.moved")
+                .count(),
+            2
+        );
     }
 }

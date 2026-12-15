@@ -256,7 +256,15 @@ fn table() -> Vec<Row> {
             Some(json!({ "markdown": "edited", "base_version": 1 })),
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
-        pending("move a page, restore an old version", "editor"),
+        live(
+            "move a page",
+            "editor",
+            "POST",
+            "/api/spaces/eng/pages/1/move",
+            Some(json!({ "parent_id": null, "position": 0 })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        pending("restore an old version", "editor"),
         pending("upload attachments", "editor"),
         pending("delete pages and attachments (to trash)", "editor"),
         pending("delete any comment", "admin"),
@@ -426,7 +434,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 23 * ACTORS.len());
+    assert_eq!(ran, 24 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -452,6 +460,11 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 "PUT",
                 "/pages/1",
                 Some(json!({ "markdown": "x", "base_version": 1 })),
+            ),
+            (
+                "POST",
+                "/pages/1/move",
+                Some(json!({ "parent_id": null, "position": 0 })),
             ),
         ] {
             let req = Request::builder()

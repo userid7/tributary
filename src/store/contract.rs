@@ -20,6 +20,7 @@ pub fn run(open: impl Fn() -> Db) {
         page_version_returns_each_saved_body(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
         title_lookup_ancestors_and_links(&open).await;
+        move_page_updates_parent_and_keeps_positions_dense(&open).await;
         users_login_state_and_sessions(&open).await;
         audit_is_append_only_and_newest_first(&open).await;
         spaces_roles_and_visibility(&open).await;
@@ -1384,4 +1385,137 @@ async fn title_lookup_ancestors_and_links(open: &impl Fn() -> Db) {
             .unwrap()
             .is_none()
     );
+}
+
+async fn move_page_updates_parent_and_keeps_positions_dense(open: &impl Fn() -> Db) {
+    use crate::domain::PageId;
+
+    let db = open();
+    let (user, eng) = seed_user_and_space(&db).await;
+    let (ops, a, b, c, a1, a2, a1a, del, other) = db
+        .write(move |tx| {
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            let mk =
+                |tx: &mut dyn Tx, sp: SpaceId, parent: Option<PageId>, pos: i64, title: &str| {
+                    let mut w = new_page(sp, user, title, title);
+                    w.parent_id = parent;
+                    w.position = pos;
+                    tx.save_page(&w).map(|s| s.id)
+                };
+            let a = mk(tx, eng, None, 0, "A")?;
+            let b = mk(tx, eng, None, 1, "B")?;
+            let c = mk(tx, eng, None, 2, "C")?;
+            let a1 = mk(tx, eng, Some(a), 0, "A1")?;
+            let a2 = mk(tx, eng, Some(a), 1, "A2")?;
+            let a1a = mk(tx, eng, Some(a1), 0, "A1a")?;
+            let del = mk(tx, eng, Some(b), 0, "Del")?;
+            tx.set_deleted(del, Some(user), 110)?;
+            let other = mk(tx, ops, None, 0, "Other")?;
+            Ok((ops, a, b, c, a1, a2, a1a, del, other))
+        })
+        .await
+        .unwrap();
+
+    // Move A1 under top level at position 1 (between A and B).
+    db.write(move |tx| tx.move_page(a1, None, 1))
+        .await
+        .expect("move A1 to root pos 1");
+
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let roots: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id.is_none())
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(roots, vec![(a, 0), (a1, 1), (b, 2), (c, 3)]);
+    let a_kids: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id == Some(a))
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(a_kids, vec![(a2, 0)]);
+
+    // Moving does not create a new page version.
+    let moved = db.read(move |tx| tx.page(a1)).await.unwrap().unwrap();
+    assert_eq!(moved.version, 1);
+    assert_eq!(moved.parent_id, None);
+    assert_eq!(moved.position, 1);
+
+    // Ancestors reflect the new hierarchy.
+    let up = db.read(move |tx| tx.ancestors(a1a)).await.unwrap();
+    assert_eq!(up.iter().map(|n| n.id).collect::<Vec<_>>(), vec![a1]);
+    assert!(
+        db.read(move |tx| tx.ancestors(a1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Reorder within same parent: move C from pos 3 to pos 0 at root.
+    db.write(move |tx| tx.move_page(c, None, 0)).await.unwrap();
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let roots: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id.is_none())
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(roots, vec![(c, 0), (a, 1), (a1, 2), (b, 3)]);
+
+    // Move B under A1 with large position clamps to end (after A1a).
+    db.write(move |tx| tx.move_page(b, Some(a1), 99))
+        .await
+        .unwrap();
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let roots: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id.is_none())
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(roots, vec![(c, 0), (a, 1), (a1, 2)]);
+    let a1_kids: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id == Some(a1))
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(a1_kids, vec![(a1a, 0), (b, 1)]);
+
+    // Refuses missing/deleted pages, self, descendants, cross-space parents, negative position, and read-only tx.
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(del, None, 0)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(PageId(9999), None, 0))
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(a1, Some(a1), 0)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(a1, Some(b), 0)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(a1, Some(other), 0)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(a1, Some(del), 0)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.move_page(a1, None, -1)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        db.read(move |tx| tx.move_page(a1, None, 0)).await,
+        Err(Error::Storage(_))
+    ));
+    let _ = ops;
 }

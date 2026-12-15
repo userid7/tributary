@@ -299,6 +299,85 @@ fn resolve_links(tx: &mut dyn Tx, actor: &User, here: &Space, md: &str) -> Resul
     Ok(out)
 }
 
+/// Editors and above. Moves a live page under `new_parent` (or to the top level when `None`)
+/// at 0-based `position` among the target parent's other live children, renumbering old and
+/// new siblings `0..n` without creating a new page version. Audits `page.moved` when parent
+/// or position changed.
+#[allow(clippy::too_many_arguments)]
+pub fn move_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    new_parent: Option<PageId>,
+    position: i64,
+    client: &Client,
+    now: i64,
+) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let space = view.space;
+    let old = tx
+        .page(id)?
+        .filter(|p| p.space_id == space.id)
+        .ok_or(Error::NotFound)?;
+    if position < 0 {
+        return Err(Error::Invalid("Position must be zero or greater."));
+    }
+    if new_parent == Some(id) {
+        return Err(Error::Invalid("A page cannot be moved under itself."));
+    }
+    let tree = tx.tree(space.id)?;
+    if let Some(p) = new_parent {
+        if !tree.iter().any(|n| n.id == p) {
+            return Err(Error::Invalid("Choose a parent page in this space."));
+        }
+        let parent_map: HashMap<PageId, Option<PageId>> =
+            tree.iter().map(|n| (n.id, n.parent_id)).collect();
+        let mut cur = Some(p);
+        let mut steps = 0usize;
+        while let Some(nid) = cur {
+            if nid == id {
+                return Err(Error::Invalid(
+                    "A page cannot be moved under one of its own child pages.",
+                ));
+            }
+            steps += 1;
+            if steps > tree.len() {
+                break;
+            }
+            cur = parent_map.get(&nid).copied().flatten();
+        }
+    }
+
+    tx.move_page(id, new_parent, position)?;
+    let after = tx.page(id)?.ok_or(Error::NotFound)?;
+    if (old.parent_id, old.position) != (after.parent_id, after.position) {
+        tx.audit(&NewAuditEvent {
+            at: now,
+            actor_id: Some(actor.id),
+            actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+            space_id: Some(space.id),
+            action: "page.moved".into(),
+            target_type: Some("page".into()),
+            target_id: Some(id.0),
+            detail: json!({
+                "title": after.title,
+                "before": {
+                    "parent_id": old.parent_id.map(|p| p.0),
+                    "position": old.position,
+                },
+                "after": {
+                    "parent_id": after.parent_id.map(|p| p.0),
+                    "position": after.position,
+                },
+            })
+            .to_string(),
+            ip: client.ip.clone(),
+        })?;
+    }
+    get_page(tx, actor, key, id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -761,6 +840,188 @@ mod tests {
             ));
             assert!(matches!(
                 edit(&db, &ed, PageId(999), None, "x", 1).await,
+                Err(Error::NotFound)
+            ));
+        });
+    }
+
+    async fn mv(
+        db: &Db,
+        u: &User,
+        key: &str,
+        id: PageId,
+        new_parent: Option<PageId>,
+        position: i64,
+    ) -> Result<PageView> {
+        let (u, key) = (u.clone(), key.to_string());
+        db.write(move |tx| {
+            move_page(
+                tx,
+                &u,
+                &key,
+                id,
+                new_parent,
+                position,
+                &Client::web(Some("198.51.100.7".into())),
+                120,
+            )
+        })
+        .await
+    }
+
+    #[test]
+    fn move_page_under_another_page_and_to_top_level_keeps_siblings_dense_and_updates_breadcrumbs()
+    {
+        block_on(async {
+            let (db, ed, ..) = world().await;
+            let a = make(&db, &ed, "eng", None, "A", "a").await.unwrap();
+            let b = make(&db, &ed, "eng", None, "B", "b").await.unwrap();
+            let c = make(&db, &ed, "eng", None, "C", "c").await.unwrap();
+            let a1 = make(&db, &ed, "eng", Some(a.page.id), "A1", "a1")
+                .await
+                .unwrap();
+            let a2 = make(&db, &ed, "eng", Some(a.page.id), "A2", "a2")
+                .await
+                .unwrap();
+
+            // Move A1 from A to under B at position 0.
+            let moved = mv(&db, &ed, "eng", a1.page.id, Some(b.page.id), 0)
+                .await
+                .unwrap();
+            assert_eq!(moved.page.parent_id, Some(b.page.id));
+            assert_eq!(moved.page.position, 0);
+            assert_eq!(moved.page.version, 1);
+            let crumbs: Vec<_> = moved.breadcrumbs.iter().map(|n| n.title.as_str()).collect();
+            assert_eq!(crumbs, ["B"]);
+
+            // A's remaining child A2 is renumbered to position 0.
+            let space_id = a.page.space_id;
+            let tree = db.read(move |tx| tx.tree(space_id)).await.unwrap();
+            let a_kids: Vec<_> = tree
+                .iter()
+                .filter(|n| n.parent_id == Some(a.page.id))
+                .map(|n| (n.id, n.position))
+                .collect();
+            assert_eq!(a_kids, vec![(a2.page.id, 0)]);
+
+            // Move A1 to top level at position 1 (between A and B).
+            let root_moved = mv(&db, &ed, "eng", a1.page.id, None, 1).await.unwrap();
+            assert_eq!(root_moved.page.parent_id, None);
+            assert_eq!(root_moved.page.position, 1);
+            assert!(root_moved.breadcrumbs.is_empty());
+
+            let tree = db.read(move |tx| tx.tree(space_id)).await.unwrap();
+            let roots: Vec<_> = tree
+                .iter()
+                .filter(|n| n.parent_id.is_none())
+                .map(|n| (n.id, n.position))
+                .collect();
+            assert_eq!(
+                roots,
+                vec![
+                    (a.page.id, 0),
+                    (a1.page.id, 1),
+                    (b.page.id, 2),
+                    (c.page.id, 3)
+                ]
+            );
+
+            // Both moves were audited with page.moved, space_id, and before/after parent_id & position.
+            let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            let moved_events: Vec<_> = events
+                .iter()
+                .filter(|e| e.event.action == "page.moved")
+                .collect();
+            assert_eq!(moved_events.len(), 2);
+            let latest = &moved_events[0].event;
+            assert_eq!(latest.space_id, Some(a.page.space_id));
+            assert_eq!(latest.target_type.as_deref(), Some("page"));
+            assert_eq!(latest.target_id, Some(a1.page.id.0));
+            let detail: serde_json::Value = serde_json::from_str(&latest.detail).unwrap();
+            assert_eq!(
+                detail["before"],
+                json!({ "parent_id": b.page.id.0, "position": 0 })
+            );
+            assert_eq!(
+                detail["after"],
+                json!({ "parent_id": serde_json::Value::Null, "position": 1 })
+            );
+
+            // Moving to the exact same parent and position is a no-op and writes no extra audit event.
+            mv(&db, &ed, "eng", a1.page.id, None, 1).await.unwrap();
+            let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| e.event.action == "page.moved")
+                    .count(),
+                2
+            );
+        });
+    }
+
+    #[test]
+    fn move_page_refuses_self_descendant_foreign_parent_and_enforces_roles() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let a = make(&db, &ed, "eng", None, "A", "").await.unwrap();
+            let b = make(&db, &ed, "eng", Some(a.page.id), "B", "")
+                .await
+                .unwrap();
+            let c = make(&db, &ed, "eng", Some(b.page.id), "C", "")
+                .await
+                .unwrap();
+
+            // Foreign page in hr space.
+            let ed_id = ed.id;
+            let hr_page = db
+                .write(move |tx| {
+                    let hr = tx.space_id_by_key("hr")?.unwrap();
+                    tx.save_page(&PageWrite {
+                        id: None,
+                        space_id: hr,
+                        parent_id: None,
+                        position: 0,
+                        slug: "hr-doc".into(),
+                        title: "HR Doc".into(),
+                        body: String::new(),
+                        base_version: None,
+                        actor_id: ed_id,
+                        via: None,
+                        summary: String::new(),
+                        now: 1,
+                    })
+                })
+                .await
+                .unwrap()
+                .id;
+
+            assert!(matches!(
+                mv(&db, &ed, "eng", a.page.id, Some(a.page.id), 0).await,
+                Err(Error::Invalid(m)) if m.contains("itself")
+            ));
+            assert!(matches!(
+                mv(&db, &ed, "eng", a.page.id, Some(c.page.id), 0).await,
+                Err(Error::Invalid(m)) if m.contains("child")
+            ));
+            assert!(matches!(
+                mv(&db, &ed, "eng", a.page.id, Some(hr_page), 0).await,
+                Err(Error::Invalid(_))
+            ));
+            assert!(matches!(
+                mv(&db, &ed, "eng", a.page.id, None, -1).await,
+                Err(Error::Invalid(_))
+            ));
+            assert!(matches!(
+                mv(&db, &vw, "eng", b.page.id, None, 0).await,
+                Err(Error::RoleTooLow)
+            ));
+            assert!(matches!(
+                mv(&db, &nobody, "eng", b.page.id, None, 0).await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                mv(&db, &ed, "hr", b.page.id, None, 0).await,
                 Err(Error::NotFound)
             ));
         });

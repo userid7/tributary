@@ -11,6 +11,7 @@
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
+  import { treeState, refreshTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/account.js'
   import { space as sp } from '../app/strings/spaces.js'
@@ -20,11 +21,14 @@
 
   let status = $state('loading')
   let page = $state(null)
+  let MoveDialog = $state(null)
+  let moveOpen = $state(false)
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
+  let tree = $derived(treeState(params.key))
   let crumbs = $derived(
     page
       ? [
@@ -36,6 +40,7 @@
   )
 
   async function load(key, pageId) {
+    moveOpen = false
     if (!Number.isInteger(pageId)) {
       status = 'missing'
       return
@@ -50,6 +55,27 @@
     } else {
       status = res.status === 404 ? 'missing' : 'error'
     }
+  }
+
+  function openMove() {
+    moveOpen = true
+    if (!MoveDialog) {
+      import('../parts/MoveDialog.svelte').then((m) => {
+        MoveDialog = m.default
+      })
+    }
+  }
+
+  async function handleMove(parentId, position) {
+    const res = await api.post(
+      `/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}/move`,
+      { parent_id: parentId, position },
+    )
+    if (res.ok) {
+      page = res.data.page
+      await refreshTree(params.key)
+    }
+    return res
   }
 
   $effect(() => {
@@ -85,6 +111,7 @@
         <h1 class="title">{page.title}</h1>
         {#if canEdit}
           <div class="title-actions">
+            <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
             <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
             <Button variant="primary" href={`${base}/p/${page.id}-${page.slug}/edit`}>{t.edit}</Button>
           </div>
@@ -108,6 +135,17 @@
         closeDialogLabel={c.close}
       />
     </article>
+    {#if MoveDialog}
+      <MoveDialog
+        bind:open={moveOpen}
+        spaceKey={params.key}
+        {page}
+        pages={tree.pages}
+        treeStatus={tree.status}
+        onretry={() => refreshTree(params.key)}
+        onmove={handleMove}
+      />
+    {/if}
   {/if}
   </main>
 </div>
