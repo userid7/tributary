@@ -1364,12 +1364,13 @@ async fn move_page_updates_parent_and_keeps_positions_dense(open: &impl Fn() -> 
                 name: "Operations".into(),
                 created_at: 100,
             })?;
-            let mk = |tx: &mut dyn Tx, sp: SpaceId, parent: Option<PageId>, pos: i64, title: &str| {
-                let mut w = new_page(sp, user, title, title);
-                w.parent_id = parent;
-                w.position = pos;
-                tx.save_page(&w).map(|s| s.id)
-            };
+            let mk =
+                |tx: &mut dyn Tx, sp: SpaceId, parent: Option<PageId>, pos: i64, title: &str| {
+                    let mut w = new_page(sp, user, title, title);
+                    w.parent_id = parent;
+                    w.position = pos;
+                    tx.save_page(&w).map(|s| s.id)
+                };
             let a = mk(tx, eng, None, 0, "A")?;
             let b = mk(tx, eng, None, 1, "B")?;
             let c = mk(tx, eng, None, 2, "C")?;
@@ -1412,7 +1413,12 @@ async fn move_page_updates_parent_and_keeps_positions_dense(open: &impl Fn() -> 
     // Ancestors reflect the new hierarchy.
     let up = db.read(move |tx| tx.ancestors(a1a)).await.unwrap();
     assert_eq!(up.iter().map(|n| n.id).collect::<Vec<_>>(), vec![a1]);
-    assert!(db.read(move |tx| tx.ancestors(a1)).await.unwrap().is_empty());
+    assert!(
+        db.read(move |tx| tx.ancestors(a1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // Reorder within same parent: move C from pos 3 to pos 0 at root.
     db.write(move |tx| tx.move_page(c, None, 0)).await.unwrap();
@@ -1448,7 +1454,8 @@ async fn move_page_updates_parent_and_keeps_positions_dense(open: &impl Fn() -> 
         Err(Error::NotFound)
     ));
     assert!(matches!(
-        db.write(move |tx| tx.move_page(PageId(9999), None, 0)).await,
+        db.write(move |tx| tx.move_page(PageId(9999), None, 0))
+            .await,
         Err(Error::NotFound)
     ));
     assert!(matches!(

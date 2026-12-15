@@ -21,6 +21,7 @@
   import PagesShowcase from './showcase/PagesShowcase.svelte'
   import PageTreeShowcase from './showcase/PageTreeShowcase.svelte'
   import EditorShowcase from './showcase/EditorShowcase.svelte'
+  import MoveShowcase from './showcase/MoveShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -195,6 +196,7 @@
   <PagesShowcase />
   <PageTreeShowcase />
   <EditorShowcase />
+  <MoveShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

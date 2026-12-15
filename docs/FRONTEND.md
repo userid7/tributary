@@ -316,3 +316,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
 - **Not done here:** the conflict screen (ticket 21), callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+
+### Built (`web/`, ticket 25: move pages)
+
+- **Page view action:** `Page.svelte` shows a ghost **Move to** button beside **New page** for editors and admins only. Clicking it lazily loads `parts/MoveDialog.svelte` via `import()`, keeping `Page.svelte` at 34.8 KB of 35 KB gzipped.
+- **Parts:** `TreePicker` (radiogroup of the space's page tree with **Top level** first, 1 px `--line` stream lines, arrow/Home/End keyboard navigation skipping disabled items, loading/empty/error states, and disabled states for the current page `"This page"` and its descendants `"Child of this page"`), and `MoveDialog` (built on `Dialog`: `TreePicker`, `Select` for `First` and `After <sibling>` excluding the moved page, live `"New place:"` breadcrumb preview, `FormAlert` for 422/network errors, Escape closes and returns focus to the trigger, and success toast).
+- **Cache and breadcrumbs:** on success, `Page.svelte` updates `page` with the server response (fresh `breadcrumbs`) and calls `refreshTree(spaceKey)` in `app/spaceTree.svelte.js`.
+- **Tokens & Strings:** `tokens.css` adds `--picker-max-h` (240 px); `strings/pages.js` adds `pageView.moveTo`; `strings/move.js` holds all lazy `MoveDialog` and `TreePicker` strings so other screens do not grow.
+- **Showcase:** `dev/showcase/MoveShowcase.svelte` (interactive `MoveDialog` in ready, loading, tree error, and refused-move states, plus inline `TreePicker` states).
