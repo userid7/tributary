@@ -36,6 +36,7 @@ pub fn run(open: impl Fn() -> Db) {
         backlinks_enforces_visibility_and_live_pages(&open).await;
         page_trash_subtree_list_restore_and_purge(&open).await;
         space_delete_list_and_restore(&open).await;
+        api_tokens_store_only_the_hash_and_track_use(&open).await;
     });
 }
 
@@ -2570,5 +2571,66 @@ async fn space_delete_list_and_restore(open: &impl Fn() -> Db) {
         .unwrap()
         .len(),
         1
+    );
+}
+
+async fn api_tokens_store_only_the_hash_and_track_use(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, _) = seed_user_and_space(&db).await;
+    let a = db
+        .write(move |tx| tx.create_token(alice, "Claude Code", &[1; 32], 10))
+        .await
+        .unwrap();
+    let second = db
+        .write(move |tx| tx.create_token(alice, "Codex", &[2; 32], 20))
+        .await
+        .unwrap();
+    assert_eq!(
+        (a.last_used_at, a.revoked_at, &a.client_last_seen),
+        (None, None, &None)
+    );
+
+    // Newest first.
+    let live = db.read(move |tx| tx.live_tokens(alice)).await.unwrap();
+    assert_eq!(
+        live.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["Codex", "Claude Code"]
+    );
+    assert_eq!(
+        db.read(|tx| tx.token_by_hash(&[1; 32])).await.unwrap(),
+        Some(a.clone())
+    );
+    assert_eq!(
+        db.read(|tx| tx.token_by_hash(&[9; 32])).await.unwrap(),
+        None
+    );
+
+    let id = a.id;
+    db.write(move |tx| {
+        tx.touch_token(id, 50)?;
+        tx.set_token_client(id, "claude-code")?;
+        tx.revoke_token(id, 60)
+    })
+    .await
+    .unwrap();
+    let got = db.read(move |tx| tx.token(id)).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            got.last_used_at,
+            got.revoked_at,
+            got.client_last_seen.as_deref()
+        ),
+        (Some(50), Some(60), Some("claude-code"))
+    );
+    // Revoked keys leave the live list but stay findable by hash.
+    let live = db.read(move |tx| tx.live_tokens(alice)).await.unwrap();
+    assert_eq!(live, vec![second]);
+    assert!(
+        db.read(|tx| tx.token_by_hash(&[1; 32]))
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked_at
+            .is_some()
     );
 }

@@ -2,11 +2,25 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Result, SpaceId, UserId};
 use crate::store::{
-    AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore, Session,
-    User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
+    ApiToken, AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore,
+    Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
+
+const TOKEN_COLS: &str = "SELECT id, user_id, name, created_at, last_used_at, revoked_at, client_last_seen FROM api_tokens";
+
+fn token_row(r: &Row) -> rusqlite::Result<ApiToken> {
+    Ok(ApiToken {
+        id: r.get(0)?,
+        user_id: UserId(r.get(1)?),
+        name: r.get(2)?,
+        created_at: r.get(3)?,
+        last_used_at: r.get(4)?,
+        revoked_at: r.get(5)?,
+        client_last_seen: r.get(6)?,
+    })
+}
 
 impl PeopleStore for SqliteTx<'_> {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId> {
@@ -237,6 +251,91 @@ impl PeopleStore for SqliteTx<'_> {
     fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()> {
         self.conn
             .execute("DELETE FROM sessions WHERE id_hash = ?1", [&id_hash[..]])
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn create_token(
+        &mut self,
+        user: UserId,
+        name: &str,
+        hash: &[u8; 32],
+        now: i64,
+    ) -> Result<ApiToken> {
+        self.conn
+            .execute(
+                "INSERT INTO api_tokens (hash, user_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![&hash[..], user.0, name, now],
+            )
+            .map_err(storage_err)?;
+        Ok(ApiToken {
+            id: self.conn.last_insert_rowid(),
+            user_id: user,
+            name: name.into(),
+            created_at: now,
+            last_used_at: None,
+            revoked_at: None,
+            client_last_seen: None,
+        })
+    }
+
+    fn live_tokens(&mut self, user: UserId) -> Result<Vec<ApiToken>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "{TOKEN_COLS} WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY id DESC"
+            ))
+            .map_err(storage_err)?;
+        stmt.query_map([user.0], token_row)
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn token_by_hash(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>> {
+        self.conn
+            .query_row(
+                &format!("{TOKEN_COLS} WHERE hash = ?1"),
+                [&hash[..]],
+                token_row,
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn token(&mut self, id: i64) -> Result<Option<ApiToken>> {
+        self.conn
+            .query_row(&format!("{TOKEN_COLS} WHERE id = ?1"), [id], token_row)
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn revoke_token(&mut self, id: i64, now: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE api_tokens SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id, now],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn touch_token(&mut self, id: i64, now: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE api_tokens SET last_used_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn set_token_client(&mut self, id: i64, client: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE api_tokens SET client_last_seen = ?2 WHERE id = ?1",
+                params![id, client],
+            )
             .map_err(storage_err)?;
         Ok(())
     }

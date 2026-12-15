@@ -198,6 +198,19 @@ pub struct Session {
     pub expires_at: i64,
 }
 
+/// An API key. Only the sha256 of the secret is stored (SPEC section 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiToken {
+    pub id: i64,
+    pub user_id: UserId,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+    /// MCP client name the agent announced, without version. Self-reported.
+    pub client_last_seen: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAuditEvent {
     pub at: i64,
@@ -418,6 +431,21 @@ pub trait PeopleStore {
     fn create_session(&mut self, s: &Session) -> Result<()>;
     fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
     fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()>;
+    fn create_token(
+        &mut self,
+        user: UserId,
+        name: &str,
+        hash: &[u8; 32],
+        now: i64,
+    ) -> Result<ApiToken>;
+    /// The user's keys that are not revoked, newest first.
+    fn live_tokens(&mut self, user: UserId) -> Result<Vec<ApiToken>>;
+    /// Revoked keys included.
+    fn token_by_hash(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;
+    fn token(&mut self, id: i64) -> Result<Option<ApiToken>>;
+    fn revoke_token(&mut self, id: i64, now: i64) -> Result<()>;
+    fn touch_token(&mut self, id: i64, now: i64) -> Result<()>;
+    fn set_token_client(&mut self, id: i64, client: &str) -> Result<()>;
     /// Append-only (SPEC section 13, Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.
