@@ -6,6 +6,7 @@
 //! `#[tool_router(router = xyz_router, vis = "pub(super)")] impl Wiki { ... }` block and add
 //! `+ Self::xyz_router()` to `Wiki::new`. No other shared file changes.
 
+mod read;
 mod spaces;
 
 use std::sync::Arc;
@@ -39,14 +40,16 @@ const CLIENT_FIELD_MAX: usize = 100;
 #[derive(Clone)]
 pub struct Wiki {
     db: Db,
+    base_url: String,
     tool_router: ToolRouter<Wiki>,
 }
 
 impl Wiki {
-    fn new(db: Db) -> Self {
+    fn new(db: Db, base_url: &str) -> Self {
         Self {
             db,
-            tool_router: Self::spaces_router(),
+            base_url: base_url.trim_end_matches('/').to_string(),
+            tool_router: Self::spaces_router() + Self::read_router(),
         }
     }
 }
@@ -245,7 +248,7 @@ pub fn router(db: Db, base_url: &str, trust_proxy: bool) -> Router {
         .with_json_response(true)
         .with_allowed_hosts(hosts)
         .with_allowed_origins(origins);
-    let wiki = Wiki::new(db.clone());
+    let wiki = Wiki::new(db.clone(), base_url);
     let svc = StreamableHttpService::new(
         move || Ok(wiki.clone()),
         Arc::new(NeverSessionManager::default()),
@@ -260,5 +263,7 @@ pub fn router(db: Db, base_url: &str, trust_proxy: bool) -> Router {
         .route("/SKILL.md", get(skill))
 }
 
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 mod tests;
