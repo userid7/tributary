@@ -22,6 +22,9 @@ pub struct Client {
     /// The API key's name when an agent acts with a key (SPEC section 12). It is the
     /// `via` label on page versions and audit events; `None` for the browser and the CLI.
     pub via: Option<String>,
+    /// The MCP client name and version the agent announced, e.g. `claude-code 2.1`.
+    /// Self-reported; written as `actor_client` on the audit events it causes.
+    pub agent: Option<String>,
 }
 
 impl Client {
@@ -30,6 +33,7 @@ impl Client {
             web: true,
             ip,
             via: None,
+            agent: None,
         }
     }
 
@@ -117,6 +121,7 @@ fn event(
         at: now,
         actor_id: actor,
         actor_via: Some(client.label()),
+        actor_client: client.agent.clone(),
         action: action.into(),
         target_type: actor.map(|_| "user".into()),
         target_id: actor.map(|u| u.0),

@@ -59,6 +59,7 @@ fn audit_group(
         at: now,
         actor_id: Some(actor.id),
         actor_via: Some(client.label()),
+        actor_client: client.agent.clone(),
         space_id: None,
         action: action.into(),
         target_type: Some("group".into()),

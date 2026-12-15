@@ -36,6 +36,7 @@ fn audit(
         at: now,
         actor_id: Some(actor.id),
         actor_via: Some(client.label()),
+        actor_client: client.agent.clone(),
         action: action.into(),
         target_type: Some("token".into()),
         target_id: Some(token.id),

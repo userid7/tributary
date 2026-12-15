@@ -343,8 +343,8 @@ impl PeopleStore for SqliteTx<'_> {
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()> {
         self.conn
             .execute(
-                "INSERT INTO audit_events (at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO audit_events (at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id, actor_client)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     e.at,
                     e.actor_id.map(|u| u.0),
@@ -355,6 +355,7 @@ impl PeopleStore for SqliteTx<'_> {
                     e.detail,
                     e.ip,
                     e.space_id.map(|s| s.0),
+                    e.actor_client,
                 ],
             )
             .map_err(storage_err)?;
@@ -365,7 +366,7 @@ impl PeopleStore for SqliteTx<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id
+                "SELECT id, at, actor_id, actor_via, action, target_type, target_id, detail, ip, space_id, actor_client
                  FROM audit_events ORDER BY id DESC LIMIT ?1",
             )
             .map_err(storage_err)?;
@@ -383,6 +384,7 @@ impl PeopleStore for SqliteTx<'_> {
                         detail: r.get(7)?,
                         ip: r.get(8)?,
                         space_id: r.get::<_, Option<i64>>(9)?.map(SpaceId),
+                        actor_client: r.get(10)?,
                     },
                 })
             })
@@ -498,7 +500,8 @@ fn build_audit_query(q: &AuditQuery) -> (String, Vec<rusqlite::types::Value>) {
                     WHEN 'page' THEN tp.title
                     WHEN 'token' THEN tt.name
                     ELSE NULL
-                END AS target_label
+                END AS target_label,
+                a.actor_client
          FROM audit_events a
          LEFT JOIN users u ON u.id = a.actor_id
          LEFT JOIN spaces s ON s.id = a.space_id
@@ -528,6 +531,7 @@ fn read_audit_entry(r: &Row<'_>) -> rusqlite::Result<AuditEntry> {
                 detail: r.get(7)?,
                 ip: r.get(8)?,
                 space_id: r.get::<_, Option<i64>>(9)?.map(SpaceId),
+                actor_client: r.get(15)?,
             },
         },
         actor_username: r.get(10)?,
