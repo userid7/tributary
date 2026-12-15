@@ -105,7 +105,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 |---|---|---|
 | `Header` | every screen | §5.2 |
 | `SpaceSwitcher` | sidebar | §5.2 |
-| `PageTree` | sidebar | §5.4, stream lines §3 |
+| `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
 | `ActorLine` | page title, versions, comments, inbox | §5.3 |
 | `PageActions` | page view title row | §5.5 |
@@ -294,3 +294,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **States:** loading rows, 404 ("doesn't exist, or you don't have access"), server error with Try again; the create form keeps the text on failure and shows a title error under the field.
 - **Budget:** `Page` first load is 32.6 KB of 35 KB gzipped. `PageContent` imports `MermaidBlock` (and with it `Dialog`) only when a page has a diagram; that brought the screen back under budget after the ticket 16 and 17 merges grew the entry chunk.
 - **Showcase:** `dev/showcase/PagesShowcase.svelte` (Breadcrumbs nested and top-level, ActorLine for a person and an agent).
+
+### Built (`web/`, ticket 19: page tree)
+
+- **App modules:** `app/spaceTree.svelte.js` (`nestPages`, `ancestorsOf`, `topLevelPages`, and a module-level cache keyed by space key that resets when the signed-in user changes and refreshes after creating a page), plus `tree` copy in `app/strings/pages.js` and `subpages` in `app/strings/spaces.js`.
+- **Primitives (`ui/`):** `TreeItem` marks the selected page link with `aria-current="page"` and ignores modifier-key clicks in row activation.
+- **Parts:** `PageTree` (built on `ui/Tree`: stream lines, ancestor auto-expansion, keyboard navigation, 300 ms skeleton loading, empty and error states, and `< 1024 px` "Pages" button opening a focus-trapped Escape-closable drawer that closes on page open and returns focus to the trigger), `SpaceTree` (loads `PageTree` lazily via `import('./PageTree.svelte')` and caches the resolved component so screen first loads stay under 35 KB), and `SpaceHome` top-level page list when pages exist.
+- **Screens:** `Space`, `Page`, and `NewPage` render `SpaceTree` in a left column at `>= 1024 px` and stack the mobile trigger bar below `1024 px`.
+- **Showcase:** `dev/showcase/PageTreeShowcase.svelte` (empty editor/viewer, loading, error, collapsed, expanded, deep nesting, current page, and interactive drawer).

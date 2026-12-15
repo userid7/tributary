@@ -307,6 +307,7 @@ Edited by Hanan Abiyyi · via Claude Code · v14 · 2 hours ago
 - **Rows:** 30 px, `--r-1`, `--hover` on hover.
 - **Selected page:** `--sel-bg` row, `--action` text, weight 600, plus a 2 px `--action` mark on the stream line at that level. The mark sits on the line, so it marks real state, not decoration.
 - **Keyboard:** arrow keys move between items, Right and Left expand and collapse, Enter opens.
+- **Built in ticket 19:** `PageTree` built on `ui/Tree` (ARIA `tree`/`treeitem`/`group`, 1 px `--line` stream lines, `aria-current="page"` on the current page's link, ancestors auto-expanded). At `< 1024 px` a "Pages" button opens it as a focus-trapped drawer that closes on Escape or after a page is opened and returns focus to the button. Empty, loading (300 ms delayed skeleton rows) and error states match §6.
 
 ### 5.5 Page view (focal point: the text)
 
