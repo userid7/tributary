@@ -362,6 +362,31 @@ fn table() -> Vec<Row> {
             None,
             [404, 404, 404, 404, 200, 401, 404, 404, 404],
         ),
+        live(
+            "list my API keys",
+            "any user",
+            "GET",
+            "/api/me/tokens",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
+            "create an API key",
+            "any user",
+            "POST",
+            "/api/me/tokens",
+            Some(json!({ "name": "Claude Code" })),
+            [201, 201, 201, 201, 201, 401, 201, 201, 201],
+        ),
+        // Someone else's key and a missing key look the same.
+        live(
+            "revoke an API key that is not mine",
+            "owner of the key",
+            "DELETE",
+            "/api/me/tokens/999",
+            None,
+            [404, 404, 404, 404, 404, 401, 404, 404, 404],
+        ),
     ]
 }
 
@@ -548,7 +573,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 36 * ACTORS.len());
+    assert_eq!(ran, 39 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -678,4 +703,64 @@ async fn a_deleted_group_and_removed_membership_stop_working_on_the_next_request
         call(&app, "GET", "/api/spaces/eng", &group_viewer, None).await,
         404
     );
+}
+
+/// A key acts with exactly its owner's permissions, read on every request: the same rows,
+/// the same answers as the owner's session, and a deactivated owner's key is 401.
+#[tokio::test]
+async fn an_api_key_gets_exactly_its_owners_permissions() {
+    let rows = table();
+    for action in [
+        "see the space",
+        "rename space",
+        "list members",
+        "view site audit log",
+    ] {
+        let row = rows.iter().find(|r| r.action == action).unwrap();
+        let (method, path, body) = row.request.clone().unwrap();
+        for (i, actor) in ACTORS.iter().enumerate() {
+            let (app, db) = world().await;
+            let secret = db
+                .write({
+                    let actor = actor.to_string();
+                    move |tx| {
+                        let user = tx.user_by_name(&actor)?.unwrap();
+                        crate::domain::tokens::create_token(
+                            tx,
+                            &user,
+                            "Claude Code",
+                            &crate::domain::auth::Client::web(None),
+                            2,
+                        )
+                        .map(|(_, secret)| secret)
+                    }
+                })
+                .await
+                .unwrap();
+            if *actor == "deactivated" {
+                db.write(|tx| {
+                    let id = tx.user_by_name("deactivated")?.unwrap().id;
+                    tx.set_deactivated(id, Some(5))
+                })
+                .await
+                .unwrap();
+            }
+            let mut req = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::AUTHORIZATION, format!("Bearer {secret}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    body.clone()
+                        .map_or_else(Body::empty, |b| Body::from(b.to_string())),
+                )
+                .unwrap();
+            req.extensions_mut().insert(axum::extract::ConnectInfo(
+                PEER.parse::<std::net::SocketAddr>().unwrap(),
+            ));
+            let got = app.oneshot(req).await.unwrap().status().as_u16();
+            assert_eq!(got, row.expect[i], "key of {actor}: {method} {path}");
+        }
+    }
 }

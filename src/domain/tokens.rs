@@ -114,6 +114,7 @@ pub fn needs_touch(token: &ApiToken, now: i64) -> bool {
 
 /// `lookup_token`, then records the use (throttled). Needs a write transaction; the API
 /// looks up on a reader and only writes when `needs_touch`.
+#[allow(dead_code)] // the MCP endpoint (ticket 09) authenticates through it
 pub fn authenticate_token(tx: &mut dyn Tx, secret: &str, now: i64) -> Result<(User, ApiToken)> {
     let (user, mut token) = lookup_token(tx, secret)?;
     if needs_touch(&token, now) {
