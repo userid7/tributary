@@ -270,6 +270,14 @@ fn table() -> Vec<Row> {
             None,
             [200, 200, 200, 200, 200, 401, 200, 200, 200],
         ),
+        live(
+            "quick switcher (visible spaces only)",
+            "viewer",
+            "GET",
+            "/api/switch?q=seed",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
         pending("comment, reply, watch", "viewer"),
         live(
             "create a page",
@@ -570,7 +578,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 37 * ACTORS.len());
+    assert_eq!(ran, 38 * ACTORS.len());
 }
 
 #[tokio::test]
