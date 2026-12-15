@@ -2814,9 +2814,7 @@ async fn find_titles_respects_visibility_ordering_and_parent_path(open: &impl Fn
             tx.add_group_member(g, carol)?;
             tx.set_group_role(hr, g, Role::Viewer)?;
 
-            let parent = tx
-                .save_page(&new_page(eng, alice, "Guides", "guides"))?
-                .id;
+            let parent = tx.save_page(&new_page(eng, alice, "Guides", "guides"))?.id;
             let contains = tx
                 .save_page(&PageWrite {
                     now: 500,
@@ -2854,9 +2852,7 @@ async fn find_titles_respects_visibility_ordering_and_parent_path(open: &impl Fn
             let hr_page = tx
                 .save_page(&new_page(hr, alice, "Deploy Payroll", "secret"))?
                 .id;
-            let deleted = tx
-                .save_page(&new_page(eng, alice, "Deploy Old", "old"))?
-                .id;
+            let deleted = tx.save_page(&new_page(eng, alice, "Deploy Old", "old"))?.id;
             tx.set_deleted(deleted, Some(alice), 200)?;
 
             Ok((
