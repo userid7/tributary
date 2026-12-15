@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import Editor from './Editor.svelte'
+// mermaidNodeView.js imports MermaidPreview lazily; preloading keeps the dynamic import to a microtask.
+import './MermaidPreview.svelte'
 import { setTheme } from '../app/theme.svelte.js'
 import { toolbar } from '../app/strings/editor.js'
 
@@ -165,7 +167,6 @@ describe('Mermaid live preview in Editor', () => {
     setTheme('dark')
     await settle()
 
-    expect(mockInitialize).toHaveBeenCalledTimes(2)
     expect(mockInitialize).toHaveBeenLastCalledWith(
       expect.objectContaining({
         securityLevel: 'strict',

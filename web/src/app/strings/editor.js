@@ -39,3 +39,11 @@ export const toolbar = {
   table: 'Insert table',
   codeBlock: 'Code block',
 }
+
+export const mermaidEditor = {
+  diagram: 'Mermaid diagram',
+  preview: 'Live preview',
+  rendering: 'Rendering diagram…',
+  errorTitle: 'Diagram error',
+  empty: 'Type Mermaid syntax above to preview.',
+}
