@@ -151,6 +151,7 @@
     flex: 1;
     max-width: var(--search-max-w);
     min-width: 0;
+    margin: 0 auto;
   }
 
   .desktop {
@@ -178,6 +179,7 @@
   @media (max-width: 639px) {
     .search-wrap {
       flex: 0 0 auto;
+      margin: 0 0 0 auto;
     }
 
     .desktop {
