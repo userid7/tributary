@@ -46,7 +46,7 @@ Each of these is a later decision, not a "maybe this sprint".
 | Language | Rust (edition 2024, MSRV 1.89) |
 | Deployment | One static binary. A container image is optional and wraps the same binary. |
 | RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. M1 release build on Windows (2026-12-15, fresh database, one space, a 220 KB page and 50 small pages): 9.5 MB after setup, 26.2 MB peak working set, 13.8 MB after 400 parallel loads of the big page. Responses (p50 / p95, 100 requests each, local curl): page JSON for the big page 9.2 / 31.9 ms, a small page 2.1 / 14.2 ms, tree 1.9 / 21.6 ms, app shell 1.2 / 22.5 ms, search 5.5 / 24.1 ms. Target: under 50 ms. Load test (2026-12-15, `scripts/loadtest.py`, 4 spaces, 10,000 pages, 30 users, 109 MB database, client and server on one 8-core Windows laptop, each simulated user sending requests back to back): 10 users gave 211 requests/s with page views at 13 / 44 ms, tree 44 / 86 ms, saves 48 / 114 ms and search 226 / 324 ms, peak 54 MB. 60 users gave 144 requests/s, the CPU is the limit, page views at 299 / 566 ms, peak 79 MB. No errors at any level. Search is the slowest call because every test page shares the same words; real pages match far fewer. Linux numbers still to measure. |
-| Speed | Performance is a release requirement, not a later polish. Budgets, checked by `scripts/loadtest.py` on its 10,000-page corpus with 10 users sending requests back to back (p95): page view 50 ms, page tree 50 ms, quick switcher 20 ms, search 100 ms, save 150 ms. With 60 users: no errors and peak RSS under 100 MB. Every MCP tool meets the budget of the API call it shares a domain function with. A change that breaks a budget is fixed before it merges. Owner decision, 2026-12-15. |
+| Speed | Performance is a release requirement, not a later polish. Budgets, checked by `scripts/loadtest.py` on its 10,000-page corpus with 10 users sending requests back to back (p95): page view 50 ms, page tree 50 ms, quick switcher 20 ms, search 100 ms, save 150 ms. With 60 users: no errors and peak RSS under 100 MB. Every MCP tool meets the budget of the API call it shares a domain function with. A change that breaks a budget is fixed before it merges. `LOADTEST_CORPUS` points the load test at the search benchmark's 2,400-page corpus and queries instead of its 15-word pages (see `docs/research/2026-12-15-search-benchmark.md`). Owner decision, 2026-12-15. |
 | Storage | One SQLite file plus one attachments folder |
 | Runtime dependencies | None. No Node, no Postgres, no Redis. |
 | Licence | AGPL-3.0 |
@@ -441,7 +441,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 - **Endpoint:** `POST {TRIB_BASE_URL}/mcp`, Streamable HTTP, stateless.
 - **Auth:** `Authorization: Bearer trib_...`. The key's name becomes the `via` label on everything the agent does, visible to everyone who can see that content.
-- **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI.
+- **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI. The UI shows client names without versions (owner decision 2026-12-15): a known client shows its name from the Connect an agent list (`claude-code` shows as "Claude Code"), an unknown one shows the name it announced; the audit log keeps name and version.
 - **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`. Without that, rmcp rejects every non-localhost request.
 
 **Tools** (all go through the same domain functions as the UI, so permissions are identical):
@@ -485,7 +485,7 @@ Setting up an agent must take one copy and one paste. A guided page under Profil
 3. **Copy one of two things,** both prefilled with this server's URL and the new key, shown once:
    - the exact setup command or config snippet for that agent, or
    - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
-4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: claude-code 2.1 made its first call." (the client name it announced). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
+4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: Claude Code made its first call." (the client name it announced, without its version). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
 
 The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left. Key names are unique per person, ignoring case.
 

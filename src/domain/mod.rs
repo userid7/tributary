@@ -7,6 +7,8 @@ pub mod diff;
 pub mod groups;
 pub mod pages;
 pub mod search;
+#[cfg(test)]
+mod search_bench;
 pub mod spaces;
 pub mod users;
 

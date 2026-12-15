@@ -496,13 +496,14 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 
 ### 5.23 API keys and Connect an agent (M2)
 
-- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used (with "Last seen as <client> <version>" or "No agent has used it yet"), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client name is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
+- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used ("Never used" in `--ink-muted` until the first call), Client last seen (the client name without its version, in plain text; Claude Desktop and T3 Code show "mcp-remote", the bridge that connects for them; or "None yet" in `--ink-muted`), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client last seen is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
 - **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" and "It can't", ending "Same permissions as you, never more."
 - **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
   1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
   2. Name the key: defaults to the agent's name. The visible hint (never a tooltip) says the name is the agent's identity and everyone who can see your edits sees it as "<your name> · via <key name>". After creation it becomes the secret reveal (§5.11) and repeats that sentence.
   3. Connect it: in-page tabs (`role="tablist"`, arrow keys) for the setup command or config and for a prompt to paste into the agent. Snippets wrap instead of scrolling, so the key is never hidden. A primary Copy and "Copy it now. You won't see this key again." Clients that can't configure themselves get a note and "Show the config" instead of a prompt.
-  4. Check the connection: Waiting (static clock icon, no animation), Connected (TIP look, client name), No call after 2 minutes (IMPORTANT look, three causes with fixes), or Key revoked (CAUTION look, Start again).
+  4. Check the connection: Waiting (static clock icon, no animation, "it checks every 5 seconds"), Connected (TIP look, "Connected: <client> made its first call."), No call after 2 minutes (IMPORTANT look, "Still checking", then four causes, each with its fix: no call yet because the agent hasn't loaded the server, the URL is wrong, the agent's machine can't reach the server (open `/SKILL.md` there), the key was pasted wrong), Check failed (CAUTION look: this page lost touch with the wiki, it keeps trying every 5 seconds), or Key revoked (CAUTION look, Start again). Checking never stops while the page is open.
+- **Placeholders on the board and in docs:** host `https://wiki.example.com`, key `trib_XXXXXXXXXXXX`. The real page fills in `TRIB_BASE_URL` and the new key. Setup text per client is the SPEC §12 table; Antigravity also shows the `agy mcp add` command as an alternative to the config file.
 
 ## 6. States (R-27)
 
@@ -534,6 +535,7 @@ Every list and every data view has three states written out. Each one names the 
 | History | "This page has one version so far, v1." | "Loading versions…" | as above |
 | API keys | "No API keys yet. A key lets an agent like Claude Code or Codex search, read and edit this wiki for you, with exactly your permissions. Everything it changes is marked with the key's name, like 'via Claude Code'." + Connect an agent | "Loading your API keys…" | "Couldn't load your API keys. Reload the page, or check that the server is running." + Load keys again |
 | Create key | n/a | "Creating key…" | "Key not created. Your choices are kept. Check your connection and try again." |
+| Connection check | "Waiting for the first call from <key name>. Leave this page open; it checks every 5 seconds." | Same waiting line (the check is the loading state) | After 2 minutes with no call: the four causes with fixes, still checking. Poll failed: "Couldn't check the key just now, because this page lost touch with the wiki. It tries again every 5 seconds." |
 
 Tributary is a single-page app, so every data view needs its own loading state. Show it only after 300 ms, so fast loads never flash.
 
