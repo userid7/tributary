@@ -9,7 +9,7 @@ use crate::domain::auth::Client;
 use crate::domain::diff::{self, Diff};
 use crate::domain::markdown::{self, Heading, wiki_links};
 use crate::domain::spaces::{self, Role};
-use crate::domain::{Error, PageId, Result};
+use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
     NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery, Space,
     TrashEntry, TreeNode, Tx, User, VersionMeta,
@@ -147,6 +147,12 @@ pub fn create_page(
         ip: client.ip.clone(),
     })?;
     get_page(tx, actor, key, saved.id)
+}
+
+/// Viewers and above: the space whose tree the actor may read. The API checks this on every tree
+/// request, then serves a cached tree for that space when nothing changed (`Db::tree_gen`).
+pub fn tree_space(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<SpaceId> {
+    Ok(spaces::get_space(tx, actor, key)?.space.id)
 }
 
 /// Viewers and above. Returns every live page in the space ordered by parent then position.

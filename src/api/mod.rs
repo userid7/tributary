@@ -46,6 +46,8 @@ pub struct AppState {
     pub trust_proxy: bool,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
+    /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
+    pub tree_cache: Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>,
 }
 
 pub fn error_response(err: Error) -> Response {
@@ -117,6 +119,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         db,
         trust_proxy: cfg.trust_proxy,
         hash_gate: Arc::new(Semaphore::new(1)),
+        tree_cache: Default::default(),
     };
     let api = Router::new()
         .route("/health", get(health))

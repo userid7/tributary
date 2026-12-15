@@ -45,6 +45,7 @@ impl PageStore for SqliteTx<'_> {
 
         match w.base_version {
             None => {
+                self.tree_dirty = true;
                 if w.id.is_some() {
                     return Err(Error::Invalid("id must be None when base_version is None"));
                 }
@@ -82,6 +83,18 @@ impl PageStore for SqliteTx<'_> {
                 let new_version = base
                     .checked_add(1)
                     .ok_or(Error::Invalid("version overflow"))?;
+
+                // A save changes the tree only when the title (and so the slug) changed.
+                let same_title: Option<bool> = self
+                    .conn
+                    .query_row(
+                        "SELECT title = ?1 AND slug = ?2 FROM pages WHERE id = ?3",
+                        params![w.title, w.slug, page_id.0],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(storage_err)?;
+                self.tree_dirty |= same_title != Some(true);
 
                 let updated = self
                     .conn
@@ -208,6 +221,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()> {
+        self.tree_dirty = true;
         let updated = self
             .conn
             .execute(
@@ -465,6 +479,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()> {
+        self.tree_dirty = true;
         if position < 0 {
             return Err(Error::Invalid("Position must be zero or greater."));
         }
@@ -551,6 +566,7 @@ impl PageStore for SqliteTx<'_> {
         by: UserId,
         at: i64,
     ) -> Result<DeletedSubtree> {
+        self.tree_dirty = true;
         let Some((title, old_parent)) = self
             .conn
             .query_row(
@@ -642,6 +658,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn restore_subtree(&mut self, space: SpaceId, id: PageId) -> Result<RestoredSubtree> {
+        self.tree_dirty = true;
         let Some((title, old_parent)) = self
             .conn
             .query_row(
@@ -750,6 +767,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn purge_subtree(&mut self, space: SpaceId, id: PageId) -> Result<PurgedSubtree> {
+        self.tree_dirty = true;
         let Some(title) = self
             .conn
             .query_row(

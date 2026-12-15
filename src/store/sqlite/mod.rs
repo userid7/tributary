@@ -22,6 +22,8 @@ struct DbInner {
     readers: Vec<Mutex<Connection>>,
     #[allow(dead_code)]
     next_reader: AtomicUsize,
+    /// Bumped after every committed write that changed any page tree (see `tree_gen`).
+    tree_gen: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -29,6 +31,8 @@ pub struct Db(Arc<DbInner>);
 
 pub(super) struct SqliteTx<'a> {
     conn: &'a Connection,
+    /// Set by every method that adds, removes, moves or renames a live page.
+    tree_dirty: bool,
 }
 
 impl Tx for SqliteTx<'_> {}
@@ -64,6 +68,7 @@ impl Db {
             writer: Mutex::new(writer),
             readers,
             next_reader: AtomicUsize::new(0),
+            tree_gen: AtomicU64::new(0),
         })))
     }
 
@@ -95,6 +100,7 @@ impl Db {
             writer: Mutex::new(writer),
             readers,
             next_reader: AtomicUsize::new(0),
+            tree_gen: AtomicU64::new(0),
         })))
     }
 
@@ -105,6 +111,12 @@ impl Db {
             .lock()
             .map_err(|e| Error::Storage(e.to_string().into()))?;
         migrate::apply(&mut writer)
+    }
+
+    /// Changes whenever a committed write changed a page tree (page created, renamed, moved, deleted,
+    /// restored or purged). A cached tree is valid while this number is the one read before it was built.
+    pub fn tree_gen(&self) -> u64 {
+        self.0.tree_gen.load(Ordering::Acquire)
     }
 
     #[allow(dead_code)]
@@ -122,13 +134,20 @@ impl Db {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(storage_err)?;
-            let result = {
-                let mut stx = SqliteTx { conn: &tx };
-                f(&mut stx)
+            let (result, tree_dirty) = {
+                let mut stx = SqliteTx {
+                    conn: &tx,
+                    tree_dirty: false,
+                };
+                (f(&mut stx), stx.tree_dirty)
             };
             match result {
                 Ok(val) => {
                     tx.commit().map_err(storage_err)?;
+                    // After the commit, so a reader that sees the new number also sees the data.
+                    if tree_dirty {
+                        inner.tree_gen.fetch_add(1, Ordering::Release);
+                    }
                     Ok(val)
                 }
                 Err(err) => Err(err),
@@ -160,7 +179,10 @@ impl Db {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Deferred)
                 .map_err(storage_err)?;
-            let mut stx = SqliteTx { conn: &tx };
+            let mut stx = SqliteTx {
+                conn: &tx,
+                tree_dirty: false,
+            };
             f(&mut stx)
         })
         .await

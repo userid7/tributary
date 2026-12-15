@@ -371,7 +371,10 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
-        let mut tx = SqliteTx { conn: &conn };
+        let mut tx = SqliteTx {
+            conn: &conn,
+            tree_dirty: false,
+        };
         let bob = tx
             .create_user(&NewUser {
                 username: "bob".into(),
@@ -439,7 +442,10 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
-        let mut tx = SqliteTx { conn: &conn };
+        let mut tx = SqliteTx {
+            conn: &conn,
+            tree_dirty: false,
+        };
         let bob = tx
             .create_user(&NewUser {
                 username: "bob".into(),
