@@ -70,12 +70,67 @@ describe('Page view', () => {
     const { unmount } = render(App)
     expect((await screen.findByRole('link', { name: 'New page' })).getAttribute('href')).toBe('/s/eng/new?parent=7')
     expect(screen.getByRole('button', { name: 'Move to' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy()
     unmount()
     as(() => json(200, { page: page({ role: 'viewer' }) }))
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
     expect(screen.queryByRole('link', { name: 'New page' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Move to' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull()
+  })
+
+  it('Move to trash confirms with child count, deletes, refreshes tree, and returns to parent or space home', async () => {
+    let deleted = false
+    let treeCalls = 0
+    let deleteCalls = 0
+    as((url, init) => {
+      if (url === '/api/spaces/eng/tree') {
+        treeCalls += 1
+        return json(200, {
+          pages: deleted
+            ? [{ id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', position: 0 }]
+            : [
+                { id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', position: 0 },
+                { id: 7, parent_id: 3, title: 'Deploys', slug: 'deploys', position: 0 },
+                { id: 9, parent_id: 7, title: 'Checklist', slug: 'checklist', position: 0 },
+                { id: 10, parent_id: 9, title: 'Verify', slug: 'verify', position: 0 },
+              ],
+        })
+      }
+      if (url === '/api/spaces/eng/pages/7' && (!init?.method || init.method === 'GET')) {
+        return json(200, { page: page() })
+      }
+      if (url === '/api/spaces/eng/pages/3') {
+        return json(200, { page: page({ id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', breadcrumbs: [] }) })
+      }
+      if (url === '/api/spaces/eng/pages/7' && init?.method === 'DELETE') {
+        deleted = true
+        deleteCalls += 1
+        return json(200, { ok: true, id: 7, title: 'Deploys', child_count: 2 })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    await waitFor(() => expect(treeCalls).toBe(1))
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
+    expect(within(dialog).getByText(/and 2 child pages to the trash/)).toBeTruthy()
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(deleteCalls).toBe(0)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    const dialog2 = await screen.findByRole('dialog', { name: 'Move to trash' })
+    await fireEvent.click(within(dialog2).getByRole('button', { name: 'Move to trash' }))
+
+    await waitFor(() => expect(deleteCalls).toBe(1))
+    await waitFor(() => expect(treeCalls).toBe(2))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/3-runbooks'))
+    expect(await screen.findByRole('heading', { name: 'Runbooks' })).toBeTruthy()
   })
 
   it('Move to opens lazy MoveDialog, moves the page, refreshes the tree, and updates breadcrumbs', async () => {

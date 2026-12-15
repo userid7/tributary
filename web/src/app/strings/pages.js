@@ -8,6 +8,7 @@ export const pageView = {
   retry: 'Try again',
   newPage: 'New page',
   moveTo: 'Move to',
+  moveToTrash: 'Move to trash',
   edit: 'Edit page',
   breadcrumbs: 'Breadcrumbs',
 }

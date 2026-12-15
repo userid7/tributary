@@ -22,6 +22,8 @@
   let page = $state(null)
   let MoveDialog = $state(null)
   let moveOpen = $state(false)
+  let DeleteDialog = $state(null)
+  let deleteOpen = $state(false)
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
@@ -40,6 +42,7 @@
 
   async function load(key, pageId) {
     moveOpen = false
+    deleteOpen = false
     if (!Number.isInteger(pageId)) {
       status = 'missing'
       return
@@ -63,6 +66,28 @@
         MoveDialog = m.default
       })
     }
+  }
+
+  function openDelete() {
+    deleteOpen = true
+    if (!DeleteDialog) {
+      import('../parts/DeletePageDialog.svelte').then((m) => {
+        DeleteDialog = m.default
+      })
+    }
+  }
+
+  async function handleDelete() {
+    const parent =
+      page.parent_id && page.breadcrumbs?.length
+        ? `${base}/p/${page.breadcrumbs[page.breadcrumbs.length - 1].id}-${page.breadcrumbs[page.breadcrumbs.length - 1].slug}`
+        : base
+    const res = await api.delete(`/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`)
+    if (res.ok) {
+      await refreshTree(params.key)
+      go(parent)
+    }
+    return res
   }
 
   async function handleMove(parentId, position) {
@@ -114,6 +139,7 @@
           <div class="title-actions">
             <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
             <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
+            <Button variant="destructive" onclick={openDelete}>{t.moveToTrash}</Button>
             <Button variant="primary" href={`${base}/p/${page.id}-${page.slug}/edit`}>{t.edit}</Button>
           </div>
         {/if}
@@ -145,6 +171,14 @@
         treeStatus={tree.status}
         onretry={() => refreshTree(params.key)}
         onmove={handleMove}
+      />
+    {/if}
+    {#if DeleteDialog}
+      <DeleteDialog
+        bind:open={deleteOpen}
+        {page}
+        pages={tree.pages}
+        ondelete={handleDelete}
       />
     {/if}
   {/if}
