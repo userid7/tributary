@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { clearTreeCache } from '../app/spaceTree.svelte.js'
 import { relativeTime } from '../app/time.js'
 
 const json = (status, body) =>
@@ -45,7 +46,10 @@ describe('relativeTime', () => {
 })
 
 describe('Page view', () => {
-  beforeEach(() => visit('/s/eng/p/7-deploys'))
+  beforeEach(() => {
+    clearTreeCache()
+    visit('/s/eng/p/7-deploys')
+  })
 
   it('shows breadcrumbs, actor line with version and the rendered content', async () => {
     as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page() }))
@@ -91,10 +95,47 @@ describe('Page view', () => {
     render(App)
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy()
   })
+
+  it('loads the page tree once per space visit, marks current page, and opens drawer', async () => {
+    const treePages = [
+      { id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', position: 0 },
+      { id: 7, parent_id: 3, title: 'Deploys', slug: 'deploys', position: 0 },
+      { id: 8, parent_id: null, title: 'Overview', slug: 'overview', position: 1 },
+    ]
+    let treeCalls = 0
+    as((url) => {
+      if (url === '/api/spaces/eng/tree') {
+        treeCalls += 1
+        return json(200, { pages: treePages })
+      }
+      if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
+      if (url === '/api/spaces/eng/pages/8') {
+        return json(200, {
+          page: page({ id: 8, parent_id: null, title: 'Overview', slug: 'overview', breadcrumbs: [] }),
+        })
+      }
+    })
+    render(App)
+    const tree = await screen.findByRole('tree', { name: 'Pages' })
+    expect(within(tree).getByRole('link', { name: 'Deploys' }).getAttribute('aria-current')).toBe('page')
+    expect(within(tree).getByRole('treeitem', { name: 'Runbooks' }).getAttribute('aria-expanded')).toBe('true')
+    expect(treeCalls).toBe(1)
+
+    // Navigating via drawer opens the page, closes the drawer, and reuses the cached tree.
+    const pagesBtn = screen.getByRole('button', { name: 'Pages' })
+    await fireEvent.click(pagesBtn)
+    const dialog = await screen.findByRole('dialog', { name: 'Pages' })
+    await fireEvent.click(within(dialog).getByRole('treeitem', { name: 'Overview' }))
+
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(treeCalls).toBe(1)
+  })
 })
 
 describe('New page', () => {
   const space = (role) => ({ key: 'eng', name: 'Engineering', description: '', role })
+  beforeEach(() => clearTreeCache())
 
   it('viewers see no form', async () => {
     visit('/s/eng/new')
@@ -145,5 +186,44 @@ describe('New page', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
     expect(await screen.findByText('Page not created.')).toBeTruthy()
     expect(posted.parent_id).toBe(7)
+  })
+
+  it('shows the sidebar tree on NewPage and refreshes it after creating a page', async () => {
+    visit('/s/eng/new')
+    let created = false
+    let treeCalls = 0
+    as((url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: space('editor') })
+      if (url === '/api/spaces/eng/tree') {
+        treeCalls += 1
+        return json(200, {
+          pages: created
+            ? [
+                { id: 1, parent_id: null, title: 'Old', slug: 'old', position: 0 },
+                { id: 9, parent_id: null, title: 'Fresh', slug: 'fresh', position: 1 },
+              ]
+            : [{ id: 1, parent_id: null, title: 'Old', slug: 'old', position: 0 }],
+        })
+      }
+      if (url === '/api/spaces/eng/pages' && init?.method === 'POST') {
+        created = true
+        return json(201, { page: page({ id: 9, title: 'Fresh', slug: 'fresh', parent_id: null, breadcrumbs: [] }) })
+      }
+      if (url === '/api/spaces/eng/pages/9') {
+        return json(200, { page: page({ id: 9, title: 'Fresh', slug: 'fresh', version: 1, breadcrumbs: [] }) })
+      }
+    })
+    render(App)
+    const tree = await screen.findByRole('tree', { name: 'Pages' })
+    expect(within(tree).getByRole('treeitem', { name: 'Old' })).toBeTruthy()
+    expect(treeCalls).toBe(1)
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Fresh' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+
+    expect(await screen.findByRole('heading', { name: 'Fresh' })).toBeTruthy()
+    const updatedTree = await screen.findByRole('tree', { name: 'Pages' })
+    expect(within(updatedTree).getByRole('link', { name: 'Fresh' }).getAttribute('aria-current')).toBe('page')
+    expect(treeCalls).toBe(2)
   })
 })

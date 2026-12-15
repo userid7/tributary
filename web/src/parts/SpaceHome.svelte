@@ -27,6 +27,17 @@
           <Button variant="primary" href={`/s/${encodeURIComponent(space.key)}/new`}>{t.createPage}</Button>
         {/if}
       </div>
+    {:else}
+      <ul class="page-list">
+        {#each pages as p (p.id)}
+          <li class="page-item">
+            <a class="page-link" href={`/s/${encodeURIComponent(space.key)}/p/${p.id}-${p.slug}`}>{p.title}</a>
+            {#if p.childCount > 0}
+              <span class="page-count">{t.subpages(p.childCount)}</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {/if}
   </section>
 
@@ -103,6 +114,46 @@
   .empty-cause {
     margin: 0;
     font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
+  .page-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+    background: var(--surface);
+  }
+
+  .page-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-3);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .page-item:last-child {
+    border-bottom: 0;
+  }
+
+  .page-link {
+    font-size: var(--t-ui);
+    font-weight: 500;
+    color: var(--action);
+    text-decoration: none;
+  }
+
+  .page-link:hover {
+    text-decoration: underline;
+  }
+
+  .page-count {
+    font-size: var(--t-small);
     color: var(--ink-muted);
   }
 </style>

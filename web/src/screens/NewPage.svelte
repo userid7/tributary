@@ -1,5 +1,6 @@
 <script>
   import Header from '../parts/Header.svelte'
+  import SpaceTree from '../parts/SpaceTree.svelte'
   import Input from '../ui/Input.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import Button from '../ui/Button.svelte'
@@ -10,6 +11,7 @@
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
+  import { invalidateTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/account.js'
   import { space as sp } from '../app/strings/spaces.js'
@@ -27,6 +29,7 @@
   let busy = $state(false)
 
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
+  let canEdit = $derived(space?.role === 'admin' || space?.role === 'editor')
 
   // `?parent=ID` puts the page under that page; its title comes from loading it.
   async function load(key) {
@@ -65,6 +68,7 @@
     busy = false
     if (res.ok) {
       const p = res.data.page
+      invalidateTree(params.key)
       go(`${base}/p/${p.id}-${p.slug}`)
     } else if (res.status === 422) {
       titleError = res.message
@@ -84,7 +88,11 @@
   ontheme={toggleTheme}
   themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
 />
-<main class="main">
+<div class="space-shell">
+  {#if status !== 'missing'}
+    <SpaceTree key={params.key} {canEdit} />
+  {/if}
+  <main class="main">
   {#if status === 'loading'}
     <Loading variant="rows" label={t.loading} />
   {:else if status === 'missing'}
@@ -106,10 +114,18 @@
       </div>
     </form>
   {/if}
-</main>
+  </main>
+</div>
 
 <style>
+  .space-shell {
+    display: flex;
+    min-height: calc(100vh - var(--header-h));
+  }
+
   .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
@@ -140,6 +156,12 @@
   .actions {
     display: flex;
     gap: var(--s-3);
+  }
+
+  @media (max-width: 1023px) {
+    .space-shell {
+      flex-direction: column;
+    }
   }
 
   @media (max-width: 639px) {
