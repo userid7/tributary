@@ -172,6 +172,8 @@ pub trait PageStore {
     fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()>;
     /// Pages that link to `to`, live only, as written by the last save.
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
+    /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
+    fn sync_search_index(&mut self, id: PageId) -> Result<()>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

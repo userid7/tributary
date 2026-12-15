@@ -227,6 +227,12 @@ impl PageStore for SqliteTx<'_> {
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
     }
+
+    fn sync_search_index(&mut self, _id: PageId) -> Result<()> {
+        // SQLite triggers (pages_ai, pages_ad, pages_au in 0002_fts.sql) keep pages_fts
+        // synchronized inside the same transaction on every save and soft-delete.
+        Ok(())
+    }
 }
 
 fn node(r: &rusqlite::Row<'_>) -> rusqlite::Result<TreeNode> {

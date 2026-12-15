@@ -239,7 +239,114 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
+    }
+
+    #[test]
+    fn migration_0002_backfills_live_pages_only_and_tracks_saves_and_deletes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        // Simulate an existing v1 database before FTS5 arrived.
+        conn.execute_batch(include_str!("../../../migrations/0001_initial.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO users (username, display_name, password_hash, created_at)
+             VALUES ('alice', 'Alice', 'hash', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO spaces (key, name, created_at) VALUES ('eng', 'Engineering', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pages (space_id, position, slug, title, body, version, created_by, created_at, updated_by, updated_at, deleted_at)
+             VALUES (1, 0, 'live', 'Live Runbook', 'alpha deployment guide', 1, 1, 1, 1, 1, NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pages (space_id, position, slug, title, body, version, created_by, created_at, updated_by, updated_at, deleted_at)
+             VALUES (1, 1, 'gone', 'Deleted Note', 'ghostly secret text', 1, 1, 1, 1, 1, 50)",
+            [],
+        )
+        .unwrap();
+
+        migrate::apply(&mut conn).unwrap();
+        let version: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+
+        let fts_sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pages_fts'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(fts_sql.contains("unicode61 remove_diacritics 2"));
+        assert!(fts_sql.contains("prefix='2 3'"));
+
+        let live_hits: Vec<i64> = conn
+            .prepare("SELECT rowid FROM pages_fts WHERE pages_fts MATCH '\"alpha\"'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(live_hits, vec![1]);
+
+        let deleted_hits: Vec<i64> = conn
+            .prepare("SELECT rowid FROM pages_fts WHERE pages_fts MATCH '\"ghostly\"'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert!(deleted_hits.is_empty());
+
+        // Integrity check passes after backfill and after update + soft delete.
+        conn.execute(
+            "UPDATE pages SET title = 'Live Updated', body = 'beta release' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        let old_hits: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pages_fts WHERE pages_fts MATCH '\"alpha\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_hits, 0);
+        let new_hits: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pages_fts WHERE pages_fts MATCH '\"beta\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(new_hits, 1);
+
+        conn.execute("UPDATE pages SET deleted_at = 99 WHERE id = 1", [])
+            .unwrap();
+        let after_delete: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pages_fts WHERE pages_fts MATCH '\"beta\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(after_delete, 0);
+
+        conn.execute(
+            "INSERT INTO pages_fts(pages_fts) VALUES('integrity-check')",
+            [],
+        )
+        .unwrap();
     }
 
     #[test]

@@ -113,6 +113,7 @@ pub fn create_page(
     let links = resolve_links(tx, actor, &space, &body)?;
     let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
     tx.set_links(saved.id, &targets)?;
+    tx.sync_search_index(saved.id)?;
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
@@ -189,6 +190,7 @@ pub fn update_page(
     let links = resolve_links(tx, actor, &space, &body)?;
     let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
     tx.set_links(id, &targets)?;
+    tx.sync_search_index(id)?;
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
