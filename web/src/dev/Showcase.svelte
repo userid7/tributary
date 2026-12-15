@@ -25,6 +25,7 @@
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
+  import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
 
   let textValue = $state('')
@@ -204,6 +205,7 @@
   <MoveShowcase />
   <RecentShowcase />
   <ObsidianShowcase />
+  <MermaidEditorShowcase />
   <SearchShowcase />
   <section class="panel">
     <h2>FormAlert</h2>

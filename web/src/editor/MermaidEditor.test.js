@@ -4,8 +4,9 @@ import { tick } from 'svelte'
 import Editor from './Editor.svelte'
 // mermaidNodeView.js imports MermaidPreview lazily; preloading keeps the dynamic import to a microtask.
 import './MermaidPreview.svelte'
+import MermaidEditorShowcase from '../dev/showcase/MermaidEditorShowcase.svelte'
 import { setTheme } from '../app/theme.svelte.js'
-import { toolbar } from '../app/strings/editor.js'
+import { toolbar, mermaidEditor } from '../app/strings/editor.js'
 
 const mockInitialize = vi.fn()
 const mockRender = vi.fn()
@@ -191,5 +192,35 @@ describe('Mermaid live preview in Editor', () => {
 
     expect(surface.querySelector('[data-typed="yes"]')).toBeTruthy()
     expect(component.getMarkdown().trim()).toBe('```mermaid\nflowchart LR\nA-->B\n```')
+  })
+})
+
+describe('MermaidEditorShowcase', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockInitialize.mockReset()
+    mockRender.mockReset()
+    setTheme('light')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('renders empty, valid, and error preview states plus the live editor', async () => {
+    mockRender.mockImplementation(async (_id, src) => {
+      if (src.includes('A -->\n') || src.trim().endsWith('-->')) {
+        throw new Error('Syntax error in diagram')
+      }
+      return { svg: '<svg data-showcase-svg="1"></svg>' }
+    })
+
+    render(MermaidEditorShowcase)
+    await settle()
+
+    expect(screen.getByRole('heading', { name: 'Mermaid in the editor' })).toBeTruthy()
+    expect(screen.getByText(mermaidEditor.empty)).toBeTruthy()
+    expect(document.querySelectorAll('[data-showcase-svg="1"]').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('alert').textContent).toContain('Syntax error in diagram')
   })
 })
