@@ -97,11 +97,16 @@ const MONTHS: &[&str] = &[
 ];
 
 pub fn build() -> Vec<PageSpec> {
+    build_sized(TOTAL_PAGES)
+}
+
+/// More pages means more seeded filler only; the hand-written core and `build()` are unchanged.
+pub fn build_sized(total: usize) -> Vec<PageSpec> {
     let mut rng = Rng(SEED);
     let en = Zipf::new(mix(&mut rng, EN_COMMON, EN_TOPIC));
     let id = Zipf::new(mix(&mut rng, ID_COMMON, ID_TOPIC));
 
-    let mut pages: Vec<PageSpec> = Vec::with_capacity(TOTAL_PAGES);
+    let mut pages: Vec<PageSpec> = Vec::with_capacity(total);
     let hand_titles: Vec<&str> = HAND.iter().map(|h| h.1).collect();
     for (i, (space, title, md)) in HAND.iter().enumerate() {
         let mut markdown = md.to_string();
@@ -119,7 +124,7 @@ pub fn build() -> Vec<PageSpec> {
     }
 
     // Titles first, so filler pages can link to pages that exist in their own space.
-    let filler = TOTAL_PAGES - pages.len();
+    let filler = total - pages.len();
     let mut titles: Vec<(&'static str, String, bool)> = Vec::with_capacity(filler);
     for n in 0..filler {
         let space = SPACES[n % SPACES.len()].0;
@@ -132,6 +137,10 @@ pub fn build() -> Vec<PageSpec> {
         };
         let title = format!("{name} {kind} {} 20{:02}-{}", MONTHS[n % 12], 20 + n % 6, n);
         titles.push((space, title, indo));
+    }
+    let mut by_space: std::collections::HashMap<&str, Vec<String>> = Default::default();
+    for t in &titles {
+        by_space.entry(t.0).or_default().push(t.1.clone());
     }
     for n in 0..filler {
         let (space, title, indo) = titles[n].clone();
@@ -164,11 +173,7 @@ pub fn build() -> Vec<PageSpec> {
         let target = if n % 11 == 0 {
             hand_titles[rng.below(hand_titles.len())].to_string()
         } else {
-            let same: Vec<&String> = titles
-                .iter()
-                .filter(|t| t.0 == space)
-                .map(|t| &t.1)
-                .collect();
+            let same = &by_space[space];
             same[rng.below(same.len())].clone()
         };
         md.push_str(&format!("\nSee [[{target}]].\n"));

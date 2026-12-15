@@ -1,21 +1,35 @@
 """Tributary load test: seed many pages and users, then hit the server with concurrent users.
 
-Usage: python scripts/loadtest.py <trib binary> <empty data dir> [pages_per_space=2500] [levels=10,30,60] [seconds=30]
+Usage: python scripts/loadtest.py <trib binary> <empty data dir> [pages_per_space=2500] [levels=10,30,60] [seconds=30] [--check] [--allow NAME] [--threads]
 The data dir is deleted and recreated. Each simulated user sends requests back to back with no pause:
-65% page views, 10% tree, 12% search, 5% recent changes, 8% edit and save. Windows only for RSS (PowerShell).
+65% page views, 10% tree, 12% search, 5% recent changes, 8% edit and save. RSS comes from PowerShell on Windows and /proc on Linux.
 
 Realistic corpus (optional): set LOADTEST_CORPUS to a JSON lines file of {space, title, markdown} made by the
 search benchmark (`TRIB_BENCH_EXPORT=corpus.jsonl cargo test export_corpus`). Its spaces and pages replace the
 generated ones (pages_per_space is ignored) and the search step uses the benchmark's queries from corpus.jsonl.queries.json.
+
+Budget gate: `--check` needs the 10,000-page corpus (`TRIB_BENCH_EXPORT=corpus.jsonl TRIB_BENCH_PAGES=10000 cargo test --release export_corpus`),
+runs levels 10 and 60 and exits 1 when a SPEC section 2 budget is missed (p95 at 10 users: page view 50, tree 50, search 100, save 150 ms;
+quick switcher 20 ms is skipped until that endpoint exists), when any request errors, or when peak RSS at 60 users reaches 100 MB.
+`--allow search` skips a named budget (view, tree, search, save). Simulated users are processes, because Python threads share one GIL
+and can cap the request rate; `--threads` switches back to threads to compare.
 """
-import http.client, json, os, random, shutil, subprocess, sys, threading, time
+import argparse, http.client, json, multiprocessing, os, random, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
-BIN, DATA = sys.argv[1], sys.argv[2]
-PER_SPACE = int(sys.argv[3]) if len(sys.argv) > 3 else 2500
-LEVELS = [int(x) for x in (sys.argv[4] if len(sys.argv) > 4 else "10,30,60").split(",")]
-SECS = int(sys.argv[5]) if len(sys.argv) > 5 else 30
+ap = argparse.ArgumentParser()
+ap.add_argument("bin")
+ap.add_argument("data")
+ap.add_argument("pages", nargs="?", type=int, default=2500)
+ap.add_argument("levels", nargs="?", default="10,30,60")
+ap.add_argument("seconds", nargs="?", type=int, default=30)
+ap.add_argument("--check", action="store_true")
+ap.add_argument("--allow", action="append", default=[], choices=["view", "tree", "search", "save"])
+ap.add_argument("--threads", action="store_true")
+ARGS = ap.parse_args()
+BIN, DATA, PER_SPACE, SECS = ARGS.bin, ARGS.data, ARGS.pages, ARGS.seconds
+LEVELS = [10, 60] if ARGS.check else [int(x) for x in ARGS.levels.split(",")]
 PORT = 8092
 HOST = "127.0.0.1"
 ORIGIN = f"http://{HOST}:{PORT}"
@@ -83,10 +97,63 @@ def page_md(i):
 
 
 def rss(pid):
+    """(current, peak) resident MB of the server."""
+    if sys.platform.startswith("linux"):
+        kb = {}
+        for line in open(f"/proc/{pid}/status"):
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                kb[line.split(":")[0]] = int(line.split()[1]) / 1024
+        return kb["VmRSS"], kb["VmHWM"]
     out = subprocess.run(["powershell", "-NoProfile", "-Command",
                           f"$p=Get-Process -Id {pid}; '{{0:N1}} {{1:N1}}' -f ($p.WorkingSet64/1MB), ($p.PeakWorkingSet64/1MB)"],
                          capture_output=True, text=True).stdout.split()
     return float(out[0].replace(",", "")), float(out[1].replace(",", ""))
+
+
+def worker(arg):
+    n, users, ids = arg
+    stats, errors, saves = {}, {}, {}
+    name = users[n % N_USERS]
+    c = Client()
+    c.login(name, PW)
+    stop = time.time() + SECS  # after login, so slow logins do not eat the window
+    rnd = random.Random(n)
+    mine = [k for k in SPACES if (n % N_USERS + SPACES.index(k)) % 4 != 3]
+    while time.time() < stop:
+        k = rnd.choice(mine)
+        pid_ = rnd.choice(ids[k])
+        r = rnd.random()
+        if r < 0.65:
+            op, calls = "view page", [("GET", f"/api/spaces/{k}/pages/{pid_}", None)]
+        elif r < 0.75:
+            op, calls = "tree", [("GET", f"/api/spaces/{k}/tree", None)]
+        elif r < 0.87:
+            q = quote(rnd.choice(QUERIES)) if QUERIES else f"{rnd.choice(WORDS)}+{rnd.choice(WORDS)}"
+            op, calls = "search", [("GET", f"/api/search?q={q}", None)]
+        elif r < 0.92:
+            op, calls = "recent", [("GET", "/api/recent", None)]
+        else:
+            op, calls = "edit+save", None
+        t = time.perf_counter()
+        if calls:
+            s, _ = c.req(*calls[0])
+            ok = s == 200
+        else:
+            s, js = c.req("GET", f"/api/spaces/{k}/pages/{pid_}")
+            ok = s == 200
+            if ok:
+                v = js.get("version") or js.get("page", {}).get("version")
+                md = js.get("markdown") or js.get("page", {}).get("markdown", "")
+                s, _ = c.req("PUT", f"/api/spaces/{k}/pages/{pid_}",
+                             {"markdown": md + f"\n\nEdit by {name} at {time.time()}", "base_version": v})
+                # 403 for viewers and 409 for a conflicting save are expected answers, not failures.
+                ok = s in (200, 403, 409)
+                saves[s] = saves.get(s, 0) + 1
+        dt = time.perf_counter() - t
+        stats.setdefault(op, []).append(dt)
+        if not ok:
+            errors[(op, s)] = errors.get((op, s), 0) + 1
+    return stats, errors, saves
 
 
 def pct(xs, p):
@@ -95,6 +162,8 @@ def pct(xs, p):
 
 
 def main():
+    if ARGS.check and sum(len(v) for v in CORPUS.values()) < 10000:
+        sys.exit("--check needs LOADTEST_CORPUS with 10,000 pages (see the usage note at the top)")
     shutil.rmtree(DATA, ignore_errors=True)
     os.makedirs(DATA)
     env = dict(os.environ, TRIB_DATA_DIR=DATA, TRIB_BIND=f"{HOST}:{PORT}", TRIB_BASE_URL=ORIGIN)
@@ -108,10 +177,38 @@ def main():
                     break
             except OSError:
                 time.sleep(0.1)
-        run(srv.pid)
+        results = run(srv.pid)
     finally:
         srv.terminate()
         srv.wait()
+    if ARGS.check:
+        sys.exit(check(results))
+
+
+BUDGETS = [("view", "view page", 50), ("tree", "tree", 50), ("search", "search", 100), ("save", "edit+save", 150)]
+
+
+def check(results):
+    """Prints the PASS/FAIL table; returns the exit code."""
+    stats, _, _ = results[10]
+    bad = []
+    print("\nBudget check (10 users, p95):")
+    for name, op, limit in BUDGETS:
+        v = pct(stats[op], .95)
+        status = "SKIP" if name in ARGS.allow else ("PASS" if v <= limit else "FAIL")
+        bad += [name] if status == "FAIL" else []
+        print(f"  {status}  {op:10s} p95 {v:6.1f} ms  budget {limit} ms")
+    print("  SKIP  quick switcher  budget 20 ms (endpoint not built yet)")
+    for level, (_, errors, peak) in results.items():
+        status = "FAIL" if errors else "PASS"
+        bad += ["errors"] if errors else []
+        print(f"  {status}  errors at {level} users: {errors or 'none'}")
+    peak = results[60][2]
+    status = "PASS" if peak < 100 else "FAIL"
+    bad += ["rss"] if status == "FAIL" else []
+    print(f"  {status}  peak RSS at 60 users {peak:.1f} MB  budget under 100 MB")
+    print("RESULT: " + ("FAIL (" + ", ".join(bad) + ")" if bad else "PASS"))
+    return 1 if bad else 0
 
 
 def run(pid):
@@ -158,67 +255,33 @@ def run(pid):
     print(f"seeded {total} pages, {N_USERS} users in {time.time() - t0:.0f}s ({total / (time.time() - t0):.0f} pages/s); "
           f"db {db_mb:.0f} MB; RSS {now_mb} MB now, {peak_mb} MB peak", flush=True)
 
+    results_by_level = {}
     for level in LEVELS:
         stats, errors, saves, peak = {}, {}, {}, [0.0]
-        lock = threading.Lock()
-        stop = time.time() + SECS
 
-        def worker(n):
-            name = users[n % N_USERS]
-            c = Client()
-            c.login(name, PW)
-            rnd = random.Random(n)
-            mine = [k for k in SPACES if (n % N_USERS + SPACES.index(k)) % 4 != 3]
-            while time.time() < stop:
-                k = rnd.choice(mine)
-                pid_ = rnd.choice(ids[k])
-                r = rnd.random()
-                if r < 0.65:
-                    op, calls = "view page", [("GET", f"/api/spaces/{k}/pages/{pid_}", None)]
-                elif r < 0.75:
-                    op, calls = "tree", [("GET", f"/api/spaces/{k}/tree", None)]
-                elif r < 0.87:
-                    q = quote(rnd.choice(QUERIES)) if QUERIES else f"{rnd.choice(WORDS)}+{rnd.choice(WORDS)}"
-                    op, calls = "search", [("GET", f"/api/search?q={q}", None)]
-                elif r < 0.92:
-                    op, calls = "recent", [("GET", "/api/recent", None)]
-                else:
-                    op, calls = "edit+save", None
-                t = time.perf_counter()
-                if calls:
-                    s, _ = c.req(*calls[0])
-                    ok = s == 200
-                else:
-                    s, js = c.req("GET", f"/api/spaces/{k}/pages/{pid_}")
-                    ok = s == 200
-                    if ok:
-                        v = js.get("version") or js.get("page", {}).get("version")
-                        md = js.get("markdown") or js.get("page", {}).get("markdown", "")
-                        s, _ = c.req("PUT", f"/api/spaces/{k}/pages/{pid_}",
-                                     {"markdown": md + f"\n\nEdit by {name} at {time.time()}", "base_version": v})
-                        # 403 for viewers and 409 for a conflicting save are expected answers, not failures.
-                        ok = s in (200, 403, 409)
-                        with lock:
-                            saves[s] = saves.get(s, 0) + 1
-                dt = time.perf_counter() - t
-                with lock:
-                    stats.setdefault(op, []).append(dt)
-                    if not ok:
-                        errors[(op, s)] = errors.get((op, s), 0) + 1
-
-        def sampler():
-            while time.time() < stop:
-                peak[0] = max(peak[0], rss(pid)[0])
-                time.sleep(2)
-
-        threading.Thread(target=sampler, daemon=True).start()
-        with ThreadPoolExecutor(level) as ex:
-            list(ex.map(worker, range(level)))
+        jobs = [(n, users, ids) for n in range(level)]
+        if ARGS.threads:
+            with ThreadPoolExecutor(level) as ex:
+                results = list(ex.map(worker, jobs))
+        else:
+            with multiprocessing.Pool(level) as pool:
+                results = pool.map(worker, jobs, chunksize=1)
+        for st, er, sv in results:
+            for op, xs in st.items():
+                stats.setdefault(op, []).extend(xs)
+            for k, v in er.items():
+                errors[k] = errors.get(k, 0) + v
+            for k, v in sv.items():
+                saves[k] = saves.get(k, 0) + v
+        peak[0] = max(peak[0], rss(pid)[1])
+        results_by_level[level] = (stats, errors, peak[0])
         n = sum(len(v) for v in stats.values())
         print(f"\n== {level} concurrent users, {SECS}s: {n} requests, {n / SECS:.0f} req/s, peak RSS {peak[0]:.1f} MB, errors {errors or 'none'}, save answers {saves}")
         for op, xs in sorted(stats.items()):
             print(f"  {op:10s} n={len(xs):6d}  p50 {pct(xs, .5):6.1f} ms  p95 {pct(xs, .95):6.1f} ms  p99 {pct(xs, .99):6.1f} ms  max {max(xs) * 1000:7.1f} ms")
     print(f"\nfinal RSS: {rss(pid)}")
+    return results_by_level
 
 
-main()
+if __name__ == "__main__":
+    main()
