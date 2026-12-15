@@ -302,7 +302,7 @@ CREATE INDEX audit_space ON audit_events(space_id, at);
 CREATE INDEX audit_actor ON audit_events(actor_id, at);
 ```
 
-FTS lives in `migrations/002_fts.sql`, with the external-content table and triggers from deep dive §8.
+FTS lives in `migrations/0002_fts.sql`, with the external-content table (`pages_fts`), triggers, and backfill from deep dive §8.
 
 **Why `body` is on `pages` and also in `page_versions`:** reading the current page is the hot path and must not decompress. The newest version row duplicates it compressed, so history and restore never special-case "current".
 
@@ -390,11 +390,11 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 ## 10. Search
 
-- FTS5 over `title` (weight 10) and `body` (weight 1), with bm25 ranking and `snippet()` highlights.
-- The user's input is quoted word by word, and the last word gets `*` (search as you type).
-- Snippet markers are U+E000 and U+E001. They are swapped for `<mark>` **after** HTML escaping, never before (deep dive §8 explains the XSS trap).
-- Results are filtered to visible spaces. There is an optional filter to one space.
-- Search covers comment bodies too (a second FTS table). Attachment file contents are not searched in phase 1.
+- FTS5 over `title` (weight 10) and `body` (weight 1), with title matches ranked first and bm25 ranking within each tier, plus `highlight()` and `snippet()` highlights.
+- The user's input is sanitised into alphanumeric terms, quoted word by word, with `*` on the last word (search as you type). Empty or punctuation-only queries return no results without error.
+- Store snippets carry U+E000 and U+E001 markers. The domain layer converts those markers into plain text plus UTF-16 `[start, end)` highlight ranges; the JSON API returns data (`{text, ranges}`), never HTML, and Svelte builds `<mark>` elements directly from text so `<script>` and `<img onerror>` payloads cannot execute (deep dive §8 explains the XSS trap).
+- Results are filtered in SQL to live pages in live spaces visible to the actor (site admins see all, deactivated users nothing). There is an optional filter to one space key.
+- Comment search (a second FTS table) arrives with comments in M3. Attachment file contents are not searched in phase 1.
 
 ## 11. Notifications, watches and mentions
 
@@ -648,6 +648,8 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - `PUT /api/admin/groups/{id}/members` (`{username}`): adds an active user to the group (`422` when unknown or deactivated), audits `group.member_added` when newly added, and returns `200` with `{ok: true}`.
 - `DELETE /api/admin/groups/{id}/members/{username}`: removes a member (`404` when group, user, or membership is missing), audits `group.member_removed`, and returns `200` with `{ok: true}`.
 - Space group roles (space admins, `require_role Admin`): `GET /api/spaces/{key}/groups` returns `{groups: [{id, name, description, role, member_count}], available_groups: [{id, name, description, member_count}]}`. `PUT /api/spaces/{key}/groups/{group_id}` (`{role}`) grants or changes the group's role (`space.role_granted` or `space.role_changed` with `group`, `group_id`, `before`, `after`, `space_id` set). `DELETE /api/spaces/{key}/groups/{group_id}` removes the group's role (`space.role_revoked` with `space_id` set). Lowering or removing the last admin role (direct or through a live group) is refused with `422` "This space needs at least one admin.".
+
+**Search JSON and route (ticket 28):** `GET /api/search?q=&space=&limit=&offset=` (`401` when unauthenticated, `403 password_change_required` during forced password change; available to any active signed-in user, filtered in SQL to visible spaces) accepts `q` (search text), optional `space` (space key), `limit` (1 to 50, default 20), and `offset` (default 0). It returns `{results: [{id, slug, title, title_ranges: [{start, end}], space: {key, name}, snippet: {text, ranges: [{start, end}]}, version, updated_by, updated_via, updated_at}], has_more}`. Empty or punctuation-only queries and spaces the caller cannot see return `200 {results: [], has_more: false}`. UI route: `/search?q=&space=`.
 
 ## 16. Open items
 

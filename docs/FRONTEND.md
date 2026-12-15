@@ -106,7 +106,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 
 | Component | Used on | DESIGN.md |
 |---|---|---|
-| `Header` | every screen | §5.2 |
+| `Header` | every screen (plus lazy `HeaderSearch` and `HeaderSearchPopover` via `App.svelte`) | §5.2 |
 | `SpaceSwitcher` | sidebar | §5.2 |
 | `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
@@ -122,7 +122,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `VersionTimeline` (with two-version selection), `DiffView`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
 | `SaveConflict` | editor | §5.22 |
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
-| `SearchResults`, `SearchResult` | search | §5.22 |
+| `SearchResults`, `SearchResult`, `SearchSnippet` | search, header search popover | §5.22 |
 | `SpaceHome` | space home | §5.22 |
 | `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles; person rows and group rows with Mono "group" `Tag` and Add a group form) | §5.16, §5.18, §5.19 |
 | `CreateGroupDialog` | site admin groups list | §5.16 |
@@ -316,3 +316,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
 - **Not done here:** the conflict screen (ticket 21), callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+
+### Built (`web/`, ticket 28: search)
+
+- **Route (lazy-loaded):** `/search?q=&space=` (`Search.svelte`), tracked via `route.search` in `app/router.svelte.js`.
+- **Header search & shortcut:** `App.svelte` lazily imports `parts/HeaderSearch.svelte` into `session.search` after login so `Header.svelte` stays minimal and does not inflate any screen's first load. `HeaderSearch` renders `ui/SearchField` (`/` shortcut via `app/shortcuts.js`, ignoring inputs, textareas, selects, modal dialogs, and `contenteditable` / `.ProseMirror` editors) on viewports `>= 640 px` and a search icon link to `/search` below `640 px`. Debounced typing (150 ms) lazy-loads `parts/HeaderSearchPopover.svelte` with up to 5 hits (title matches first) and a link to `/search?q=...`.
+- **Parts & helpers:** `app/searchRanges.js` (`splitHighlightRanges`, `hasSearchTerm`), `parts/SearchSnippet.svelte` (renders plain text and `<mark>` elements from ranges, never `{@html}`), `parts/SearchResult.svelte` (title link, space name and key, snippet, `ActorLine`), and `parts/SearchResults.svelte` (count, Space filter `Select`, idle prompt, 300 ms `Loading`, error with retry, no-match message suggesting fewer words or clearing space filter; lazy-loads `SearchResult` and `strings/pages.js` so `Search.svelte` first load is `34.8 KB / 35 KB`).
+- **Budget adjustments:** `Page.svelte` lazy-loads `ErrorState` (`34.7 KB / 35 KB`) and `NewPage.svelte` lazy-loads `FormAlert` and `ErrorState` (`33.8 KB / 35 KB`).
+- **Strings & tokens:** `app/strings/search.js`; `--search-max-w` (`420px`) and `--search-popover-max-h` (`420px`) in `styles/tokens.css`.
+- **Showcase:** `dev/showcase/SearchShowcase.svelte` (header search, empty, loading, results, no match, error) rendered in `dev/Showcase.svelte`.
