@@ -173,4 +173,57 @@ describe('Search screen (/search)', () => {
 
     expect(await screen.findByRole('link', { name: 'Runbook' })).toBeTruthy()
   })
+
+  const hit = {
+    id: 7,
+    slug: 'deploy-guide',
+    title: 'Deployment guide',
+    title_ranges: [],
+    space: { key: 'eng', name: 'Engineering' },
+    snippet: { text: 'Roll back', ranges: [] },
+    version: 1,
+    updated_by: 'Alice',
+    updated_via: null,
+    updated_at: 1700000000,
+  }
+
+  it('shows the corrected spelling and a link that searches the original words with exact=1', async () => {
+    visit('/search?q=deploymnet')
+    as((url) => {
+      if (url === '/api/spaces') return json(200, { spaces })
+      if (url === '/api/search?q=deploymnet') {
+        return json(200, {
+          results: [hit],
+          has_more: false,
+          corrected_query: 'deployment',
+          original_query: 'deploymnet',
+          partial: false,
+        })
+      }
+      if (url === '/api/search?q=deploymnet&exact=1') {
+        return json(200, { results: [], has_more: false, corrected_query: null, original_query: null, partial: false })
+      }
+    })
+    render(App)
+    expect(await screen.findByText('deployment')).toBeTruthy()
+    expect(screen.getByText(/Showing results for/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Search for deploymnet instead' }))
+    expect(await screen.findByText(/No pages match "deploymnet"/)).toBeTruthy()
+    expect(location.search).toContain('exact=1')
+    expect(screen.queryByText(/Showing results for/)).toBeNull()
+  })
+
+  it('shows one line when the results are pages with most of the words', async () => {
+    visit('/search?q=what+is+rollback+unicorn')
+    as((url) => {
+      if (url === '/api/spaces') return json(200, { spaces })
+      if (String(url).startsWith('/api/search')) {
+        return json(200, { results: [hit], has_more: false, corrected_query: null, original_query: null, partial: true })
+      }
+    })
+    render(App)
+    expect(
+      await screen.findByText('No page has all these words. Showing pages with most of them.'),
+    ).toBeTruthy()
+  })
 })

@@ -259,6 +259,9 @@ pub struct AuditEntry {
     pub target_label: Option<String>,
 }
 
+/// Most words one spelling-correction lookup returns (keeps the lookup fast on a big index).
+pub const VOCAB_LIMIT: usize = 4000;
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
@@ -269,6 +272,9 @@ pub struct SearchQuery {
     pub space_key: Option<String>,
     pub limit: u32,
     pub offset: u32,
+    /// Partial-match fallback: one sanitised single-word expression per word. Pages that match more of
+    /// them rank first, so `fts_expr` is their OR. Empty for a normal search.
+    pub partial_terms: Vec<String>,
 }
 
 #[allow(dead_code)]
@@ -372,6 +378,17 @@ pub trait PageStore {
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
     /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
     fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;
+    /// True when some indexed word starts with `prefix` (a lowercase search word). Sees every space,
+    /// so callers must never show its words to a reader; it only says whether a word exists.
+    fn vocab_has_prefix(&mut self, prefix: &str) -> Result<bool>;
+    /// Indexed words that start with `first` and are `min_len..=max_len` characters long, with the
+    /// number of pages each is in, at most `VOCAB_LIMIT`. Same warning as `vocab_has_prefix`.
+    fn vocab_candidates(
+        &mut self,
+        first: char,
+        min_len: usize,
+        max_len: usize,
+    ) -> Result<Vec<(String, u32)>>;
     /// Title-only FTS5 match across live pages in live spaces visible to `q.user_id`,
     /// ordered by exact match, prefix match, bm25 on title, shorter title, then updated_at desc.
     fn find_titles(&mut self, q: &TitleQuery) -> Result<Vec<TitleHit>>;

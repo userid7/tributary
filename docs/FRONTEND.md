@@ -353,6 +353,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings (`app/strings/recent.js`):** recent-changes copy kept in its own module so other screens' first load stays unchanged.
 - **Showcase:** `dev/showcase/RecentShowcase.svelte` rendered in `dev/Showcase.svelte`.
 
+### Built (`web/`, ticket 05 of M2: forgiving search)
+
+- `SearchResults` takes `correctedQuery`, `originalQuery`, `partial` and `onsearchoriginal` and shows one notice line (DESIGN 5.22). No new component: the line uses `Button` (ghost, mini). The Search screen keeps `exact` in the URL (`/search?q=&space=&exact=1`) and clears it when the reader types. Showcase has "Spelling corrected" and "Partial match".
+
 ### Built (`web/`, ticket 28: search)
 
 - **Route (lazy-loaded):** `/search?q=&space=` (`Search.svelte`), tracked via `route.search` in `app/router.svelte.js`.

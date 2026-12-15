@@ -32,6 +32,7 @@ pub fn run(open: impl Fn() -> Db) {
         groups_membership_and_effective_roles(&open).await;
         audit_query_filters_and_cursor(&open).await;
         search_visibility_ranking_and_live_index(&open).await;
+        search_vocab_lookups(&open).await;
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
         recent_changes_filtered_supports_space_and_since(&open).await;
         backlinks_enforces_visibility_and_live_pages(&open).await;
@@ -1978,6 +1979,44 @@ async fn recent_changes_filtered_supports_space_and_since(open: &impl Fn() -> Db
     let _ = p_eng1;
 }
 
+async fn search_vocab_lookups(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (has_dep, has_depx, has_none, near, short, gone) = db
+        .write(move |tx| {
+            let a = tx
+                .save_page(&new_page(
+                    eng,
+                    alice,
+                    "Deploy Guide",
+                    "deployment deployment rollback",
+                ))?
+                .id;
+            tx.sync_search_index(a)?;
+            let b = tx
+                .save_page(&new_page(eng, alice, "Deploys", "deployment notes"))?
+                .id;
+            tx.sync_search_index(b)?;
+            let c = tx.save_page(&new_page(eng, alice, "Old", "ghostword"))?.id;
+            tx.sync_search_index(c)?;
+            tx.set_deleted(c, Some(alice), 200)?;
+            Ok((
+                tx.vocab_has_prefix("deplo")?,
+                tx.vocab_has_prefix("deploymnet")?,
+                tx.vocab_has_prefix("")?,
+                tx.vocab_candidates('d', 10, 10)?,
+                tx.vocab_candidates('r', 1, 3)?,
+                tx.vocab_has_prefix("ghostword")?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert!(has_dep && !has_depx && !has_none && !gone);
+    // "deployment" is in two pages; length and first letter filter the list.
+    assert_eq!(near, vec![("deployment".to_string(), 2)]);
+    assert!(short.is_empty());
+}
+
 async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
     use crate::domain::spaces::Role;
     let db = open();
@@ -2060,6 +2099,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2083,6 +2123,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: Some("hr".into()),
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2099,6 +2140,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2118,6 +2160,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2132,6 +2175,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: Some("hr".into()),
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2154,6 +2198,7 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 20,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2830,6 +2875,7 @@ async fn space_delete_list_and_restore(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 10,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await
@@ -2910,6 +2956,7 @@ async fn space_delete_list_and_restore(open: &impl Fn() -> Db) {
                 space_key: None,
                 limit: 10,
                 offset: 0,
+                partial_terms: Vec::new(),
             })
         })
         .await

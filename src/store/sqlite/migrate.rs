@@ -18,6 +18,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
         6,
         include_str!("../../../migrations/0006_api_token_client.sql"),
     ),
+    (7, include_str!("../../../migrations/0007_fts_vocab.sql")),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

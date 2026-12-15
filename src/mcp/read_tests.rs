@@ -461,6 +461,18 @@ async fn hidden_spaces_deleted_pages_and_missing_ids_look_identical() {
     let (_, s_hr) = call_tool(&w.app, &w.bob_key, "search", json!({ "query": "payroll" })).await;
     assert_eq!(s_hr["result"]["structuredContent"]["results"], json!([]));
 
+    // A near miss of a hidden word is neither suggested nor used; a visible typo is corrected.
+    let (_, s_typo) = call_tool(&w.app, &w.bob_key, "search", json!({ "query": "payrol" })).await;
+    let sc = &s_typo["result"]["structuredContent"];
+    assert_eq!(sc["results"], json!([]));
+    assert_eq!(sc["corrected_query"], Value::Null);
+    assert_eq!(sc["partial"], false);
+    let (_, s_fix) = call_tool(&w.app, &w.bob_key, "search", json!({ "query": "rolback" })).await;
+    let sc = &s_fix["result"]["structuredContent"];
+    assert_eq!(sc["corrected_query"], "rollback");
+    assert_eq!(sc["original_query"], "rolback");
+    assert_eq!(sc["results"][0]["id"], w.deploy_id);
+
     let (_, s_hr_filter) = call_tool(
         &w.app,
         &w.bob_key,

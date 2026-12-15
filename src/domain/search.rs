@@ -44,6 +44,24 @@ pub struct SearchResult {
 pub struct SearchPage {
     pub results: Vec<SearchResult>,
     pub has_more: bool,
+    /// Set when the words as typed had no hits and these results are for the spelling-corrected text.
+    pub corrected_query: Option<String>,
+    /// The query as typed, set together with `corrected_query`.
+    pub original_query: Option<String>,
+    /// True when no page has every word and these are pages with most of them.
+    pub partial: bool,
+}
+
+impl SearchPage {
+    fn empty() -> Self {
+        Self {
+            results: Vec::new(),
+            has_more: false,
+            corrected_query: None,
+            original_query: None,
+            partial: false,
+        }
+    }
 }
 
 /// Converts raw user input into a safe FTS5 MATCH expression.
@@ -70,7 +88,8 @@ fn stem(term: &str) -> Option<&str> {
     })
 }
 
-fn build_expr(raw: &str, stemming: bool) -> Option<String> {
+/// The alphanumeric words of `raw` (at most `MAX_QUERY_TERMS`), in order.
+fn tokenize(raw: &str) -> Vec<&str> {
     let mut terms: Vec<&str> = Vec::new();
     let mut start: Option<usize> = None;
 
@@ -91,26 +110,27 @@ fn build_expr(raw: &str, stemming: bool) -> Option<String> {
     {
         terms.push(&raw[s..]);
     }
+    terms
+}
 
-    if terms.is_empty() {
-        return None;
-    }
+/// One quoted word; a prefix match when it is the last word or was cut to a stem.
+fn term_expr(term: &str, last: bool, stemming: bool) -> String {
+    let stem = if stemming { stem(term) } else { None };
+    let star = if last || stem.is_some() { "*" } else { "" };
+    format!("\"{}\"{star}", stem.unwrap_or(term))
+}
 
-    let last = terms.len() - 1;
-    let mut out = String::new();
-    for (i, term) in terms.iter().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        let stem = if stemming { stem(term) } else { None };
-        out.push('"');
-        out.push_str(stem.unwrap_or(term));
-        out.push('"');
-        if i == last || stem.is_some() {
-            out.push('*');
-        }
-    }
-    Some(out)
+fn build_expr(raw: &str, stemming: bool) -> Option<String> {
+    let terms = tokenize(raw);
+    let last = terms.len().checked_sub(1)?;
+    Some(
+        terms
+            .iter()
+            .enumerate()
+            .map(|(i, t)| term_expr(t, i == last, stemming))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 /// Strips `MARK_START` / `MARK_END` markers from an FTS5 snippet or highlight string and
@@ -157,6 +177,8 @@ pub fn extract_highlights(marked: &str) -> HighlightedText {
 
 /// Searches live pages in spaces visible to `actor`. Title matches rank first.
 /// Deactivated users and empty/punctuation-only queries return no results.
+/// When no page has every word, falls back to a spelling correction, then to pages with most of the words.
+#[cfg(test)]
 pub fn search(
     tx: &mut dyn Tx,
     actor: &User,
@@ -165,33 +187,71 @@ pub fn search(
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<SearchPage> {
+    search_with(tx, actor, query, space_key, limit, offset, false)
+}
+
+/// `search` with `exact` set to skip spelling correction (the "search for what I typed" link).
+pub fn search_with(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    space_key: Option<&str>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    exact: bool,
+) -> Result<SearchPage> {
     if actor.deactivated_at.is_some() {
-        return Ok(SearchPage {
-            results: Vec::new(),
-            has_more: false,
-        });
+        return Ok(SearchPage::empty());
     }
     let Some(fts_expr) = fts_search_query(query) else {
-        return Ok(SearchPage {
-            results: Vec::new(),
-            has_more: false,
-        });
+        return Ok(SearchPage::empty());
+    };
+    let args = Args {
+        actor,
+        space_key: space_key
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase),
+        limit: limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
+        offset: offset.unwrap_or(0),
     };
 
-    let space_key = space_key
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
-    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let offset = offset.unwrap_or(0);
+    let page = run(tx, &args, fts_expr, Vec::new())?;
+    // Fallbacks run only for a first page with no hits, so a normal search costs nothing extra.
+    if !page.results.is_empty() || args.offset > 0 {
+        return Ok(page);
+    }
+    if !exact && let Some(p) = spelling_fallback(tx, &args, query)? {
+        return Ok(p);
+    }
+    if let Some(p) = partial_fallback(tx, &args, query)? {
+        return Ok(p);
+    }
+    Ok(page)
+}
 
+struct Args<'a> {
+    actor: &'a User,
+    space_key: Option<String>,
+    limit: u32,
+    offset: u32,
+}
+
+fn run(
+    tx: &mut dyn Tx,
+    args: &Args,
+    fts_expr: String,
+    partial_terms: Vec<String>,
+) -> Result<SearchPage> {
+    let limit = args.limit;
     let mut hits = tx.search(&SearchQuery {
-        user_id: actor.id,
-        site_admin: actor.is_site_admin,
+        user_id: args.actor.id,
+        site_admin: args.actor.is_site_admin,
         fts_expr,
-        space_key,
+        space_key: args.space_key.clone(),
         limit: limit + 1,
-        offset,
+        offset: args.offset,
+        partial_terms,
     })?;
     let has_more = hits.len() > limit as usize;
     hits.truncate(limit as usize);
@@ -217,7 +277,244 @@ pub fn search(
         })
         .collect();
 
-    Ok(SearchPage { results, has_more })
+    Ok(SearchPage {
+        results,
+        has_more,
+        ..SearchPage::empty()
+    })
+}
+
+/// Spelling variants tried per word, best first. Each try costs one search, on zero-hit queries only.
+const CORRECTION_TRIES: usize = 3;
+/// Words shorter than this are never corrected: too many words are one edit away.
+const MIN_CORRECTABLE: usize = 3;
+
+/// Edit distance counting a swap of two neighbouring letters as one edit (optimal string alignment).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+/// Close words for a misspelt lowercase word, nearest first, then the one in most pages.
+/// shortcut: the first letter must be right (it keeps the word list lookup small); a typo in the
+/// first letter gets no correction. Upgrade by also probing the other likely first letters.
+fn near_words(tx: &mut dyn Tx, word: &str) -> Result<Vec<String>> {
+    let len = word.chars().count();
+    let Some(first) = word.chars().next().filter(|_| len >= MIN_CORRECTABLE) else {
+        return Ok(Vec::new());
+    };
+    let max = if len <= 4 { 1 } else { 2 };
+    let mut found: Vec<(usize, u32, String)> = tx
+        .vocab_candidates(first, len - max, len + max)?
+        .into_iter()
+        .filter(|(term, _)| term != word)
+        .filter_map(|(term, docs)| {
+            let d = edit_distance(word, &term);
+            (d <= max).then_some((d, docs, term))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    Ok(found
+        .into_iter()
+        .take(CORRECTION_TRIES)
+        .map(|f| f.2)
+        .collect())
+}
+
+/// Fixes words that are in no page, then searches again. The corrected words are matched exactly
+/// (no prefix, no stem), so a hit proves the suggested word itself is in a page the reader can see:
+/// a word that only a hidden space has is never suggested.
+fn spelling_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<SearchPage>> {
+    let terms = tokenize(query);
+    // Per word: the word itself, or its close words when no page has it.
+    let mut options: Vec<(Vec<String>, bool)> = Vec::with_capacity(terms.len());
+    let mut any = false;
+    for t in &terms {
+        let lower = t.to_lowercase();
+        let probe = stem(&lower).unwrap_or(&lower);
+        let near = if tx.vocab_has_prefix(probe)? {
+            Vec::new()
+        } else {
+            near_words(tx, &lower)?
+        };
+        any |= !near.is_empty();
+        options.push(if near.is_empty() {
+            (vec![(*t).to_string()], false)
+        } else {
+            (near, true)
+        });
+    }
+    if !any {
+        return Ok(None);
+    }
+    let last = options.len() - 1;
+    for rank in 0..CORRECTION_TRIES {
+        let words: Vec<&String> = options
+            .iter()
+            .map(|(o, _)| &o[rank.min(o.len() - 1)])
+            .collect();
+        let expr = options
+            .iter()
+            .zip(&words)
+            .enumerate()
+            .map(|(i, ((_, fixed), w))| {
+                if *fixed {
+                    format!("\"{w}\"")
+                } else {
+                    term_expr(w, i == last, true)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut page = run(tx, args, expr, Vec::new())?;
+        if !page.results.is_empty() {
+            page.corrected_query = Some(
+                words
+                    .iter()
+                    .map(|w| w.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            page.original_query = Some(query.to_string());
+            return Ok(Some(page));
+        }
+    }
+    Ok(None)
+}
+
+/// Words too common to narrow a search: English and Indonesian question and glue words.
+const STOPWORDS: &[&str] = &[
+    "a",
+    "about",
+    "am",
+    "an",
+    "and",
+    "any",
+    "are",
+    "as",
+    "at",
+    "be",
+    "been",
+    "by",
+    "can",
+    "could",
+    "did",
+    "do",
+    "does",
+    "for",
+    "from",
+    "get",
+    "had",
+    "has",
+    "have",
+    "how",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "me",
+    "my",
+    "of",
+    "on",
+    "or",
+    "our",
+    "should",
+    "so",
+    "that",
+    "the",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "this",
+    "those",
+    "to",
+    "up",
+    "us",
+    "was",
+    "we",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "whom",
+    "why",
+    "will",
+    "with",
+    "would",
+    "you",
+    "your",
+    "ada",
+    "adalah",
+    "agar",
+    "akan",
+    "apa",
+    "atau",
+    "bagaimana",
+    "bisa",
+    "dan",
+    "dari",
+    "dengan",
+    "di",
+    "dia",
+    "ini",
+    "itu",
+    "juga",
+    "kami",
+    "kapan",
+    "ke",
+    "kita",
+    "mana",
+    "saya",
+    "siapa",
+    "untuk",
+    "yang",
+];
+
+/// Most words an OR fallback searches (it scans one posting list per word).
+const MAX_PARTIAL_WORDS: usize = 8;
+
+/// When no page has every word: drops stopwords and shows pages with the most of the rest.
+fn partial_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<SearchPage>> {
+    let mut words: Vec<String> = Vec::new();
+    for t in tokenize(query) {
+        let lower = t.to_lowercase();
+        if !STOPWORDS.contains(&lower.as_str()) && !words.contains(&lower) {
+            words.push(lower);
+        }
+    }
+    words.truncate(MAX_PARTIAL_WORDS);
+    if words.is_empty() {
+        return Ok(None);
+    }
+    let terms: Vec<String> = words.iter().map(|w| term_expr(w, false, true)).collect();
+    let mut page = run(tx, args, terms.join(" OR "), terms)?;
+    page.partial = !page.results.is_empty();
+    Ok(page.partial.then_some(page))
 }
 
 /// Finds up to `limit` live pages in spaces visible to `actor` for the quick switcher.
@@ -278,6 +575,7 @@ mod tests {
     use crate::domain::auth::{Client, create_user};
     use crate::domain::pages::{create_page, update_page};
     use crate::domain::spaces::Role;
+    use crate::store::User;
     use crate::store::block_on;
     use crate::store::sqlite::Db;
 
@@ -626,6 +924,151 @@ mod tests {
                 .await
                 .unwrap();
             assert!(none.is_empty());
+        });
+    }
+
+    #[test]
+    fn edit_distance_counts_swaps_as_one_edit() {
+        assert_eq!(edit_distance("deploy", "deploy"), 0);
+        assert_eq!(edit_distance("deploymnet", "deployment"), 1);
+        assert_eq!(edit_distance("monitring", "monitoring"), 1);
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
+        assert_eq!(edit_distance("", "abc"), 3);
+    }
+
+    async fn forgiving_world() -> (Db, User, User) {
+        let db = Db::open_in_memory().unwrap();
+        let (alice, bob) = db
+            .write(|tx| {
+                let a = create_user(tx, "alice", "Alice", PW, true, 1)?;
+                let b = create_user(tx, "bob", "Bob", PW, false, 1)?;
+                for key in ["eng", "hr"] {
+                    tx.create_space(&crate::store::NewSpace {
+                        key: key.into(),
+                        name: key.into(),
+                        created_at: 1,
+                    })?;
+                }
+                let eng = tx.space_id_by_key("eng")?.unwrap();
+                tx.set_user_role(eng, b, Role::Viewer)?;
+                Ok((tx.user(a)?.unwrap(), tx.user(b)?.unwrap()))
+            })
+            .await
+            .unwrap();
+        let a = alice.clone();
+        db.write(move |tx| {
+            for (space, title, body) in [
+                ("eng", "Deployment guide", "rollback steps for production"),
+                ("eng", "Disk alerts", "monitoring and alerting rules"),
+                ("hr", "Payroll", "zephyrquartz salary table"),
+            ] {
+                create_page(tx, &a, space, None, title, body, "", &Client::web(None), 10)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+        (db, alice, bob)
+    }
+
+    #[test]
+    fn zero_hit_search_corrects_typos_and_exact_turns_it_off() {
+        block_on(async {
+            let (db, _alice, bob) = forgiving_world().await;
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "deploymnet", None, None, None))
+                .await
+                .unwrap();
+            assert_eq!(page.results[0].title, "Deployment guide");
+            assert_eq!(page.corrected_query.as_deref(), Some("deployment"));
+            assert_eq!(page.original_query.as_deref(), Some("deploymnet"));
+            assert!(!page.partial);
+
+            // One typo among good words; a word that is fine stays as typed.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "monitring alerting", None, None, None))
+                .await
+                .unwrap();
+            assert_eq!(page.results[0].title, "Disk alerts");
+            assert_eq!(page.corrected_query.as_deref(), Some("monitoring alerting"));
+
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search_with(tx, &b, "deploymnet", None, None, None, true))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty() && page.corrected_query.is_none());
+
+            // A normal hit is returned as is.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "deployment", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.corrected_query.is_none() && !page.partial);
+        });
+    }
+
+    #[test]
+    fn partial_fallback_drops_stopwords_and_ranks_by_words_matched() {
+        block_on(async {
+            let (db, _alice, bob) = forgiving_world().await;
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| {
+                    search(
+                        tx,
+                        &b,
+                        "what is the rollback and monitoring for unicorns",
+                        None,
+                        None,
+                        None,
+                    )
+                })
+                .await
+                .unwrap();
+            assert!(page.partial && page.corrected_query.is_none());
+            assert_eq!(page.results.len(), 2);
+            // Only stopwords: nothing to search.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "what is the", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty() && !page.partial);
+        });
+    }
+
+    #[test]
+    fn fallbacks_never_offer_or_use_a_word_only_a_hidden_space_has() {
+        block_on(async {
+            let (db, alice, bob) = forgiving_world().await;
+            // Bob has no role in hr: a near-miss of its word gets nothing back, and no correction.
+            for q in ["zephyrquarz", "zephyrquartz", "zephyrquarz salry"] {
+                let b = bob.clone();
+                let page = db
+                    .read(move |tx| search(tx, &b, q, None, None, None))
+                    .await
+                    .unwrap();
+                assert!(page.results.is_empty(), "{q}");
+                assert!(page.corrected_query.is_none() && !page.partial, "{q}");
+            }
+            // Mixed with a visible word, the partial fallback still shows only visible pages.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "zephyrquartz rollback", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.partial);
+            assert!(page.results.iter().all(|r| r.space_key == "eng"));
+            // Alice can see hr, so the same typo is corrected for her.
+            let page = db
+                .read(move |tx| search(tx, &alice, "zephyrquarz", None, None, None))
+                .await
+                .unwrap();
+            assert_eq!(page.corrected_query.as_deref(), Some("zephyrquartz"));
         });
     }
 }

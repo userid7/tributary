@@ -18,6 +18,8 @@ pub struct SearchParams {
     space: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
+    /// `exact=1` turns spelling correction off (the "search for what I typed" link).
+    exact: Option<String>,
 }
 
 fn ranges_json(ranges: &[HighlightRange]) -> Vec<Value> {
@@ -56,13 +58,18 @@ pub async fn query(
     match st
         .db
         .read(move |tx| {
-            search::search(
+            let exact = params
+                .exact
+                .as_deref()
+                .is_some_and(|v| !matches!(v, "" | "0" | "false"));
+            search::search_with(
                 tx,
                 &user,
                 &params.q,
                 params.space.as_deref(),
                 params.limit,
                 params.offset,
+                exact,
             )
         })
         .await
@@ -70,6 +77,9 @@ pub async fn query(
         Ok(page) => Json(json!({
             "results": page.results.iter().map(result_json).collect::<Vec<_>>(),
             "has_more": page.has_more,
+            "corrected_query": page.corrected_query,
+            "original_query": page.original_query,
+            "partial": page.partial,
         }))
         .into_response(),
         Err(e) => error_response(e),
@@ -163,6 +173,96 @@ mod tests {
                 json!({ "title": title, "markdown": markdown }).to_string(),
             ))
             .unwrap()
+    }
+
+    async fn get_json(app: &axum::Router, cookie: &str, uri: &str) -> Value {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(uri)
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        json_body(res).await
+    }
+
+    #[tokio::test]
+    async fn search_api_returns_correction_partial_and_never_hidden_words() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let alice = crate::domain::auth::create_user(tx, "alice", "Alice", PW, true, 1)?;
+            let bob = crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "Human Resources".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let _ = alice;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let app = router(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let alice = login(&app, "alice").await;
+        let bob = login(&app, "bob").await;
+        for (space, title, body) in [
+            ("eng", "Deployment guide", "rollback steps"),
+            ("hr", "Payroll", "zephyrquartz salary"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(create_page(&alice, space, title, body))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CREATED);
+        }
+
+        // Normal hit: the new fields are present and empty.
+        let ok = get_json(&app, &bob, "/api/search?q=deployment").await;
+        assert_eq!(ok["corrected_query"], Value::Null);
+        assert_eq!(ok["original_query"], Value::Null);
+        assert_eq!(ok["partial"], false);
+
+        // Typo: corrected results carry both texts; exact=1 turns it off.
+        let fixed = get_json(&app, &bob, "/api/search?q=deploymnet").await;
+        assert_eq!(fixed["results"][0]["title"], "Deployment guide");
+        assert_eq!(fixed["corrected_query"], "deployment");
+        assert_eq!(fixed["original_query"], "deploymnet");
+        assert_eq!(fixed["partial"], false);
+        let exact = get_json(&app, &bob, "/api/search?q=deploymnet&exact=1").await;
+        assert_eq!(exact["results"], json!([]));
+        assert_eq!(exact["corrected_query"], Value::Null);
+
+        // Missing words: pages with most of them, flagged partial.
+        let part = get_json(&app, &bob, "/api/search?q=what+is+the+rollback+unicorn").await;
+        assert_eq!(part["partial"], true);
+        assert_eq!(part["results"][0]["title"], "Deployment guide");
+        assert_eq!(part["corrected_query"], Value::Null);
+
+        // Bob cannot see hr: its word is never suggested, even for a near miss.
+        let hidden = get_json(&app, &bob, "/api/search?q=zephyrquarz").await;
+        assert_eq!(hidden["results"], json!([]));
+        assert_eq!(hidden["corrected_query"], Value::Null);
+        assert_eq!(hidden["partial"], false);
+        let seen = get_json(&app, &alice, "/api/search?q=zephyrquarz").await;
+        assert_eq!(seen["corrected_query"], "zephyrquartz");
     }
 
     #[tokio::test]
