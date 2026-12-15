@@ -32,6 +32,7 @@
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
   import RailShowcase from './showcase/RailShowcase.svelte'
+  import ApiKeysShowcase from './showcase/ApiKeysShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -217,6 +218,7 @@
   <TrashShowcase />
   <SpaceTrashShowcase />
   <RailShowcase />
+  <ApiKeysShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

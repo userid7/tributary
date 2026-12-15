@@ -496,6 +496,7 @@ fn build_audit_query(q: &AuditQuery) -> (String, Vec<rusqlite::types::Value>) {
                     WHEN 'space' THEN ts.key
                     WHEN 'group' THEN tg.name
                     WHEN 'page' THEN tp.title
+                    WHEN 'token' THEN tt.name
                     ELSE NULL
                 END AS target_label
          FROM audit_events a
@@ -505,6 +506,7 @@ fn build_audit_query(q: &AuditQuery) -> (String, Vec<rusqlite::types::Value>) {
          LEFT JOIN spaces ts ON a.target_type = 'space' AND ts.id = a.target_id
          LEFT JOIN groups tg ON a.target_type = 'group' AND tg.id = a.target_id
          LEFT JOIN pages tp ON a.target_type = 'page' AND tp.id = a.target_id
+         LEFT JOIN api_tokens tt ON a.target_type = 'token' AND tt.id = a.target_id
          {where_sql}
          ORDER BY a.id DESC
          LIMIT ?{limit_idx}"

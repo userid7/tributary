@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
@@ -32,6 +32,7 @@ function backend({ forced = false, password = () => json(200, { ok: true, sessio
       return json(200, { user })
     }
     if (url === '/api/me') return json(200, { user })
+    if (url === '/api/me/tokens') return json(200, { tokens: [] })
     if (url === '/api/logout') return json(200, { ok: true })
     return json(404, { code: 'not_found', message: 'x' })
   })
@@ -66,6 +67,7 @@ describe('Choose a new password', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Save new password' }))
     await screen.findByRole('heading', { name: 'Profile' })
     expect(location.pathname).toBe('/profile')
+    await screen.findByRole('heading', { name: 'API keys' })
   })
 
   it('keeps the screen and says the temporary password still works when saving fails', async () => {
@@ -86,6 +88,9 @@ describe('Profile', () => {
     session.user = null
     visit('/profile')
   })
+
+  // The API keys section loads after the page; let it settle before the test environment goes away.
+  afterEach(() => screen.findByRole('heading', { name: 'API keys' }))
 
   it('saves name and email and shows the username as fixed text', async () => {
     const calls = backend()
