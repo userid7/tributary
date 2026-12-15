@@ -1166,6 +1166,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: seeds 10,000 pages; run with --ignored to see the timing, scripts/loadtest.py checks the budget"]
     fn mentioned_in_stays_fast_on_10000_seeded_pages() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
