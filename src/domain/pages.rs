@@ -134,6 +134,75 @@ pub fn get_tree(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Vec<TreeNode
     tx.tree(view.space.id)
 }
 
+/// Editors and above. Runs the SPEC section 7 save steps on an existing page. `base_version`
+/// is the version the editor started from: if the page moved on, nothing is written and the
+/// caller gets `Error::Conflict` with the current version. `title` None keeps the title.
+#[allow(clippy::too_many_arguments)]
+pub fn update_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    title: Option<&str>,
+    markdown: &str,
+    summary: &str,
+    base_version: u32,
+    client: &Client,
+    now: i64,
+) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let space = view.space;
+    let old = tx
+        .page(id)?
+        .filter(|p| p.space_id == space.id)
+        .ok_or(Error::NotFound)?;
+    let title = match title {
+        Some(t) => check_title(t)?.to_string(),
+        None => old.title.clone(),
+    };
+    if title != old.title
+        && tx
+            .page_by_title(space.id, &title)?
+            .is_some_and(|n| n.id != id)
+    {
+        return Err(Error::Invalid(TITLE_TAKEN));
+    }
+    let body = markdown::normalise(markdown);
+    let saved = tx.save_page(&PageWrite {
+        id: Some(id),
+        space_id: space.id,
+        parent_id: old.parent_id,
+        position: old.position,
+        slug: if title == old.title {
+            old.slug.clone()
+        } else {
+            slugify(&title)
+        },
+        title: title.clone(),
+        body: body.clone(),
+        base_version: Some(base_version),
+        actor_id: actor.id,
+        via: None,
+        summary: summary.trim().into(),
+        now,
+    })?;
+    let links = resolve_links(tx, actor, &space, &body)?;
+    let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
+    tx.set_links(id, &targets)?;
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        action: "page.updated".into(),
+        target_type: Some("page".into()),
+        target_id: Some(id.0),
+        space_id: Some(space.id),
+        detail: json!({ "title": title, "version": saved.version }).to_string(),
+        ip: client.ip.clone(),
+    })?;
+    get_page(tx, actor, key, id)
+}
+
 /// Viewers and above. A page id from another space, a deleted page and a space you cannot
 /// see are all `NotFound`.
 pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<PageView> {
@@ -478,6 +547,79 @@ mod tests {
         });
     }
 
+    async fn edit(
+        db: &Db,
+        u: &User,
+        id: PageId,
+        title: Option<&str>,
+        md: &str,
+        base: u32,
+    ) -> Result<PageView> {
+        let (u, title, md) = (u.clone(), title.map(String::from), md.to_string());
+        db.write(move |tx| {
+            update_page(
+                tx,
+                &u,
+                "eng",
+                id,
+                title.as_deref(),
+                &md,
+                "tweak",
+                base,
+                &Client::web(None),
+                99,
+            )
+        })
+        .await
+    }
+
+    #[test]
+    fn an_edit_stores_a_normalised_new_version_and_audits_it() {
+        block_on(async {
+            let (db, ed, ..) = world().await;
+            let a = make(&db, &ed, "eng", None, "Alpha", "x").await.unwrap();
+            let b = make(&db, &ed, "eng", None, "Beta", "y").await.unwrap();
+            let id = a.page.id;
+            let v = edit(&db, &ed, b.page.id, None, "see \\[\\[Alpha]]\n\n\n\nend", 1)
+                .await
+                .unwrap();
+            assert_eq!((v.page.version, v.page.updated_at), (2, 99));
+            assert_eq!(v.page.body, "see [[Alpha]]\n\nend\n");
+            assert_eq!(v.page.title, "Beta");
+            // The rebuilt links see the unescaped [[Alpha]].
+            let from = db.read(move |tx| tx.linked_from(id)).await.unwrap();
+            assert_eq!(from, vec![b.page.id]);
+            let events = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            assert!(events.iter().any(
+                |e| e.event.action == "page.updated" && e.event.target_id == Some(b.page.id.0)
+            ));
+        });
+    }
+
+    #[test]
+    fn a_stale_base_version_is_refused_and_nothing_is_overwritten() {
+        block_on(async {
+            let (db, ed, ..) = world().await;
+            let p = make(&db, &ed, "eng", None, "Home", "one").await.unwrap();
+            let pid = p.page.id;
+            edit(&db, &ed, pid, None, "two", 1).await.unwrap();
+            let err = edit(&db, &ed, pid, Some("Changed"), "mine", 1)
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::Conflict { current: 2 }));
+            let now = get(&db, &ed, "eng", pid).await.unwrap();
+            assert_eq!((now.page.version, now.page.body.as_str()), (2, "two\n"));
+            assert_eq!(now.page.title, "Home");
+            let log = db.read(|tx| tx.audit_events(10)).await.unwrap();
+            assert_eq!(
+                log.iter()
+                    .filter(|e| e.event.action == "page.updated")
+                    .count(),
+                1
+            );
+        });
+    }
+
     #[test]
     fn get_tree_returns_all_1000_pages_several_levels_deep() {
         block_on(async {
@@ -540,6 +682,50 @@ mod tests {
                 max_depth = max_depth.max(depth);
             }
             assert_eq!(max_depth, 5);
+        });
+    }
+
+    #[test]
+    fn renaming_updates_the_slug_and_titles_stay_unique() {
+        block_on(async {
+            let (db, ed, ..) = world().await;
+            let a = make(&db, &ed, "eng", None, "Alpha", "").await.unwrap();
+            make(&db, &ed, "eng", None, "Beta", "").await.unwrap();
+            let pid = a.page.id;
+            let same = edit(&db, &ed, pid, Some(" Alpha "), "x", 1).await.unwrap();
+            assert_eq!((same.page.slug.as_str(), same.page.version), ("alpha", 2));
+            let taken = edit(&db, &ed, pid, Some("Beta"), "x", 2).await;
+            assert!(matches!(taken, Err(Error::Invalid(m)) if m == TITLE_TAKEN));
+            let blank = edit(&db, &ed, pid, Some("  "), "x", 2).await;
+            assert!(matches!(blank, Err(Error::Invalid(_))));
+            let moved = edit(&db, &ed, pid, Some("Gamma Ray"), "x", 2)
+                .await
+                .unwrap();
+            assert_eq!(
+                (moved.page.slug.as_str(), moved.page.version),
+                ("gamma-ray", 3)
+            );
+        });
+    }
+
+    #[test]
+    fn roles_decide_who_may_edit() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let p = make(&db, &ed, "eng", None, "Home", "hi").await.unwrap();
+            let id = p.page.id;
+            assert!(matches!(
+                edit(&db, &vw, id, None, "x", 1).await,
+                Err(Error::RoleTooLow)
+            ));
+            assert!(matches!(
+                edit(&db, &nobody, id, None, "x", 1).await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                edit(&db, &ed, PageId(999), None, "x", 1).await,
+                Err(Error::NotFound)
+            ));
         });
     }
 }

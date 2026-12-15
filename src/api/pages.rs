@@ -116,6 +116,49 @@ pub async fn tree(
     }
 }
 
+#[derive(Deserialize)]
+pub struct UpdateBody {
+    #[serde(default)]
+    title: Option<String>,
+    markdown: String,
+    #[serde(default)]
+    summary: String,
+    base_version: u32,
+}
+
+pub async fn update(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Json(body): Json<UpdateBody>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    let saved = st
+        .db
+        .write(move |tx| {
+            pages::update_page(
+                tx,
+                &user,
+                &key,
+                PageId(id),
+                body.title.as_deref(),
+                &body.markdown,
+                &body.summary,
+                body.base_version,
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match saved {
+        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;

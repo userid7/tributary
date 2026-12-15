@@ -32,12 +32,15 @@ describe('App', () => {
   it('renders Showcase at /_showcase in dev and toggles theme', async () => {
     render(App)
     go('/_showcase')
-    expect(await screen.findByRole('heading', { name: 'Tributary UI Showcase' })).toBeTruthy()
+    // The first load compiles every Showcase section, which is slow on a cold run.
+    expect(
+      await screen.findByRole('heading', { name: 'Tributary UI Showcase' }, { timeout: 15000 }),
+    ).toBeTruthy()
 
     const toggle = screen.getByRole('button', { name: /Switch to .* theme/ })
     const initial = document.documentElement.getAttribute('data-theme') || 'light'
     await fireEvent.click(toggle)
     const next = document.documentElement.getAttribute('data-theme')
     expect(next).not.toBe(initial)
-  })
+  }, 20000)
 })

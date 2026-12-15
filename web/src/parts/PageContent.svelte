@@ -1,6 +1,5 @@
 <script>
   import { mount, unmount } from 'svelte'
-  import CopyButton from '../ui/CopyButton.svelte'
 
   let {
     html = '',
@@ -54,7 +53,7 @@
         const host = document.createElement('div')
         host.className = 'mermaid-host'
         pre.replaceWith(host)
-        // Lazy: MermaidBlock brings Dialog, and most pages have no diagram (FRONTEND rule 11).
+        // Lazy, like CopyButton below: most pages have no diagram or code block (FRONTEND rule 11).
         import('./MermaidBlock.svelte').then(({ default: MermaidBlock }) => {
           if (!alive) return
           mounted.push(
@@ -92,18 +91,21 @@
         pre.replaceWith(wrapper)
         wrapper.append(bar, pre)
 
-        mounted.push(
-          mount(CopyButton, {
-            target: actions,
-            props: {
-              text,
-              label: copyLabel,
-              copiedLabel,
-              variant: 'ghost',
-              size: 'mini',
-            },
-          }),
-        )
+        import('../ui/CopyButton.svelte').then(({ default: CopyButton }) => {
+          if (!alive) return
+          mounted.push(
+            mount(CopyButton, {
+              target: actions,
+              props: {
+                text,
+                label: copyLabel,
+                copiedLabel,
+                variant: 'ghost',
+                size: 'mini',
+              },
+            }),
+          )
+        })
       }
     }
 

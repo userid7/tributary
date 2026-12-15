@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import PageContent from './PageContent.svelte'
-// PageContent imports MermaidBlock lazily; preloading it keeps the dynamic import to a microtask.
+// PageContent imports MermaidBlock and CopyButton lazily; preloading it keeps the dynamic import to a microtask.
 import './MermaidBlock.svelte'
+import '../ui/CopyButton.svelte'
 
 async function settle() {
   for (let i = 0; i < 5; i++) {

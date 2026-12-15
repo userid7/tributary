@@ -1,13 +1,15 @@
 <script>
   import { onDestroy, untrack } from 'svelte'
   import AuditFilters from './AuditFilters.svelte'
-  import AuditTable from './AuditTable.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { states as t } from '../app/strings/audit.js'
+
+  // Fetched alongside the first events, not in the first load: keeps AdminAudit under budget (FRONTEND rule 11).
+  const table = import('./AuditTable.svelte')
 
   let { endpoint, showSpace = true, spaces = [], enabled = true } = $props()
 
@@ -150,7 +152,13 @@
       <EmptyState title={t.emptyTitle} cause={t.empty} />
     {/if}
   {:else}
-    <AuditTable {events} {showSpace} />
+    {#await table}
+      <Loading variant="rows" label={t.loading} />
+    {:then { default: AuditTable }}
+      <AuditTable {events} {showSpace} />
+    {:catch}
+      <ErrorState title={t.errorTitle} cause={t.error} />
+    {/await}
 
     {#if loadMoreError}
       <ErrorState cause={t.loadMoreError} action={{ label: t.retry, onclick: loadMore }} />

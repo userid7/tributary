@@ -1,0 +1,165 @@
+<script>
+  import Header from '../parts/Header.svelte'
+  import Input from '../ui/Input.svelte'
+  import Button from '../ui/Button.svelte'
+  import FormAlert from '../ui/FormAlert.svelte'
+  import EmptyState from '../ui/EmptyState.svelte'
+  import ErrorState from '../ui/ErrorState.svelte'
+  import Loading from '../ui/Loading.svelte'
+  import { api } from '../app/api.js'
+  import { go } from '../app/router.svelte.js'
+  import { session, logOut } from '../app/session.svelte.js'
+  import { toggleTheme, theme } from '../app/theme.svelte.js'
+  import { bar } from '../app/strings/account.js'
+  import { space as sp } from '../app/strings/spaces.js'
+  import { pageView as pv } from '../app/strings/pages.js'
+  import { edit as t, toolbar } from '../app/strings/editor.js'
+
+  let { params } = $props()
+
+  let status = $state('loading')
+  let page = $state(null)
+  let title = $state('')
+  let summary = $state('')
+  let titleError = $state(undefined)
+  let alert = $state(undefined)
+  let busy = $state(false)
+  let editorFailed = $state(false)
+  // Tiptap is its own chunk: it loads only here, after the page, never on the first load.
+  let EditorPart = $state(null)
+  let editor = $state(null)
+
+  let id = $derived(Number.parseInt(params.page, 10))
+  let base = $derived(`/s/${encodeURIComponent(params.key)}`)
+  let viewHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
+  let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
+
+  async function load(key, pageId) {
+    if (!Number.isInteger(pageId)) {
+      status = 'missing'
+      return
+    }
+    status = 'loading'
+    const res = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${pageId}`)
+    if (!res.ok) {
+      status = res.status === 404 ? 'missing' : 'error'
+      return
+    }
+    page = res.data.page
+    title = page.title
+    status = 'ready'
+    if (page.role === 'admin' || page.role === 'editor') {
+      import('../editor/Editor.svelte').then(
+        (m) => (EditorPart = m.default),
+        () => (editorFailed = true),
+      )
+    }
+  }
+
+  $effect(() => {
+    load(params.key, id)
+  })
+
+  async function save(event) {
+    event.preventDefault()
+    if (busy || !editor) return
+    alert = undefined
+    const name = title.trim()
+    titleError = !name ? t.titleMissing : name.length > 200 ? t.titleLong : undefined
+    if (titleError) return
+    busy = true
+    const res = await api.put(`/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`, {
+      title: name,
+      markdown: editor.getMarkdown(),
+      summary: summary.trim(),
+      base_version: page.version,
+    })
+    busy = false
+    if (res.ok) {
+      const p = res.data.page
+      go(`${base}/p/${p.id}-${p.slug}`)
+    } else if (res.status === 409) {
+      alert = { title: t.staleTitle, message: t.stale } // ticket 21 builds the diff and the choice
+    } else if (res.status === 422) {
+      titleError = res.message
+    } else {
+      alert = { title: t.failTitle, message: t.fail }
+    }
+  }
+</script>
+
+<Header
+  name={session.user?.display_name}
+  profileHref="/profile"
+  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
+  adminLabel={bar.admin}
+  logoutLabel={sp.logout}
+  onlogout={logOut}
+  ontheme={toggleTheme}
+  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
+/>
+<main class="main">
+  {#if status === 'loading'}
+    <Loading variant="rows" label={t.loading} />
+  {:else if status === 'missing'}
+    <EmptyState title={pv.notFoundTitle} cause={pv.notFound} action={{ label: pv.backToSpace, href: base }} />
+  {:else if status === 'error'}
+    <ErrorState title={pv.errorTitle} cause={pv.error} action={{ label: pv.retry, onclick: () => load(params.key, id) }} />
+  {:else if !canEdit}
+    <EmptyState title={t.deniedTitle} cause={t.denied} action={{ label: pv.backToSpace, href: viewHref }} />
+  {:else}
+    <form class="form" onsubmit={save} novalidate>
+      <h1 class="heading">{t.heading}</h1>
+      {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
+      <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
+      {#if EditorPart}
+        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} />
+      {:else if editorFailed}
+        <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
+      {:else}
+        <Loading variant="rows" label={t.loadingEditor} />
+      {/if}
+      <Input label={t.summary} name="summary" autocomplete="off" hint={t.summaryHint} bind:value={summary} />
+      <div class="actions">
+        <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.saving : t.save}</Button>
+        <Button href={viewHref}>{t.cancel}</Button>
+      </div>
+    </form>
+  {/if}
+</main>
+
+<style>
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    padding: var(--main-pad-top) var(--main-pad-x);
+  }
+
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    max-width: var(--content-max);
+  }
+
+  .heading {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 700;
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--s-3);
+  }
+
+  @media (max-width: 639px) {
+    .main {
+      padding-left: var(--main-pad-x-mobile);
+      padding-right: var(--main-pad-x-mobile);
+    }
+  }
+</style>

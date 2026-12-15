@@ -1,3 +1,8 @@
+<script module>
+  // Icons that only a lazy chunk needs (the editor toolbar) register here, so they stay out of the first load.
+  export const extraIcons = {}
+</script>
+
 <script>
   const SIZES = new Set([12, 14, 16, 18])
 
@@ -93,7 +98,7 @@
 
   let { name, size = 16 } = $props()
 
-  let paths = $derived(ICONS[name])
+  let paths = $derived(ICONS[name] ?? extraIcons[name])
   let px = $derived(SIZES.has(Number(size)) ? Number(size) : 16)
 
   $effect(() => {

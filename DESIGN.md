@@ -333,6 +333,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 - Tiptap styled with the tokens. It sits in a `--surface` column at the same width as the page view, so editing looks like the page you will get.
 - **Formatting toolbar,** sticky under the title row: text style, bold, italic, inline code, link | bulleted, numbered, task list | table, callout, Mermaid diagram, page link (`[[ ]]`). 30 px buttons, pressed state `--sel-bg` with `--action` text. Every button has an `aria-label` and a keyboard shortcut.
+- **Built in ticket 20:** the toolbar has heading 1 to 3 (text buttons "H1" to "H3") | bold, italic, strikethrough, inline code, link | bulleted, numbered and task list | table | code block, with `--sel-bg` / `--action` pressed state that follows the cursor. The link button asks for the address with the browser prompt for now. Callout, Mermaid and page link buttons come with their nodes. The toolbar is sticky under the header and is one tab stop with arrow keys. The editor surface is a `--surface` box with a 1 px `--line` border and the focus ring on `:focus-within`; its content carries the page view's `.content` class so both look the same. Markdown shortcuts work as you type (`# `, `- `, `1. `, `[ ] `, `> `, three backticks and a space, `**bold**`, `*italic*`, `~~strike~~`, backticks). Save and Cancel sit under the summary field in the form for now; the sticky save bar is later.
 - A sticky footer bar holds:
   - an optional "Summary of changes" field
   - a **Save page** (primary) button

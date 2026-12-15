@@ -8,7 +8,7 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import { go } from '../app/router.svelte.js'
   import { ancestorsOf, nestPages } from '../app/spaceTree.svelte.js'
-  import { tree as t } from '../app/strings/pages.js'
+  import { tree as t } from '../app/strings/tree.js'
 
   let {
     spaceKey,

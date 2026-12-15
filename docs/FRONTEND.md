@@ -57,8 +57,11 @@ web/
       shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
       strings/               UI text, one file per screen, ready for translation
     editor/
-      extensions.js          Tiptap nodes: wiki links, callouts, footnotes, kept syntax
+      extensions.js          Tiptap config for standard Markdown (later: wiki links, callouts, footnotes, kept syntax)
       Editor.svelte          the editor part, lazy-loaded
+      EditorToolbar.svelte   presentational toolbar (items in, clicks out), no Tiptap import
+      icons.js               toolbar icons, registered with Icon when the editor chunk loads
+      fixtures/              standard Markdown files for the round-trip seam
     dev/
       Showcase.svelte        every component in every state, both themes (see §7)
   dist/                      committed build output
@@ -109,7 +112,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `Breadcrumbs` | page view, edit, history | §5.5 |
 | `ActorLine` | page title, versions, comments, inbox | §5.3 |
 | `PageActions` | page view title row | §5.5 |
-| `PageContent` | page view; props: `html`, `copyLabel`, `copiedLabel`, `diagramLabel`, `openDiagramLabel`, `loadingDiagramLabel`, `diagramErrorTitle`, `closeDialogLabel`; renders server HTML inside `.content`, swaps Mermaid blocks for `MermaidBlock` (imported lazily, only when the page has a diagram), adds `CopyButton` to other code blocks, preserves anchors | §5.5, §5.7 |
+| `PageContent` | page view; props: `html`, `copyLabel`, `copiedLabel`, `diagramLabel`, `openDiagramLabel`, `loadingDiagramLabel`, `diagramErrorTitle`, `closeDialogLabel`; renders server HTML inside `.content`, swaps Mermaid blocks for `MermaidBlock` (imported lazily, only when the page has a diagram), adds `CopyButton` to other code blocks (also imported lazily), preserves anchors | §5.5, §5.7 |
 | `MermaidBlock` | content and editor; props: `source`, `label`, `openLabel`, `loadingLabel`, `errorTitle`, `closeLabel`; renders one diagram via lazy `mermaid.js`, shows `Loading` after 300 ms, shows `ErrorState` with source kept visible on error, opens full-size `Dialog` | §5.5, §7 |
 | `Callout` | content and editor | §5.7 |
 | `CodeBlock`, `DiagramFigure` | content | §5.5 |
@@ -177,7 +180,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 ## 9. Testing
 
 - **Primitives:** one Vitest + `@testing-library/svelte` test per interactive behaviour (Escape closes Menu, Tree arrow keys, Dialog focus trap). Dev dependency only.
-- **Editor:** the M0 round-trip test (`roundtrip.mjs`) becomes a Vitest suite over a folder of Markdown fixtures, including an Obsidian vault sample.
+- **Editor:** the M0 round-trip test (`roundtrip.mjs`) becomes a Vitest suite over a folder of Markdown fixtures (`editor/fixtures/`; the Obsidian sample comes with the nodes for it). Ticket 20 covers the standard Markdown fixtures: `roundtrip.test.js` loads each through the shipped Tiptap config and serialises it, and the output must equal the input apart from table padding, with a second pass changing nothing. The server's half is the Rust test `fixtures_survive_the_normaliser` over the same files (chosen over a JS port of the normaliser, so there is one implementation): Tiptap leaves the fixture alone and the normaliser leaves it alone, so what is typed is what is stored. `Editor.test.js` drives the toolbar buttons and the Markdown shortcuts.
 - **Screens:** a few Playwright flows for M1's exit (log in, open a page, edit, save, see history). Added when CI exists (M4).
 
 ## 10. Not done, on purpose
@@ -275,7 +278,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 ### Audit log (ticket 17)
 
 - **Routes (lazy-loaded):** `/admin/audit` (`AdminAudit.svelte`) and `/s/:key/settings/audit` (`SpaceSettings.svelte`, dynamically importing `AuditLogPanel.svelte` so the Details tab stays under budget).
-- **Parts:** `AuditFilters` (event action/prefix select, actor text input, space select when `showSpace` is true, from/to dates, ghost Clear filters), `AuditTable` (`DataTable` with `detailRow` / `expanded` for expandable before/after rows using `<del>` and `<ins>`, `data-label` mobile stacking, "Command line" / "Unknown" muted actors, "Local" IP for CLI), and `AuditLogPanel` (shared fetching, debounced actor search, cursor "Load older events", loading/empty/error states).
+- **Parts:** `AuditFilters` (event action/prefix select, actor text input, space select when `showSpace` is true, from/to dates, ghost Clear filters), `AuditTable` (`DataTable` with `detailRow` / `expanded` for expandable before/after rows using `<del>` and `<ins>`, `data-label` mobile stacking, "Command line" / "Unknown" muted actors, "Local" IP for CLI), and `AuditLogPanel` (shared fetching; imports `AuditTable` with `import()` as it mounts, so the table loads alongside the first events and not in the first load; debounced actor search, cursor "Load older events", loading/empty/error states).
 - **Navigation:** `AdminShell` adds the "Audit log" entry to `AdminNav`; `SpaceSettings` adds the "Audit log" tab for space admins only.
 - **Strings:** `app/strings/audit.js` plus nav labels in `app/strings/admin.js` and `app/strings/settings.js`.
 - **Showcase:** `dev/showcase/AuditShowcase.svelte` rendered in `dev/Showcase.svelte`.
@@ -292,7 +295,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **App modules:** `time.js` (`relativeTime`, `exactTime`) and `strings/pages.js`.
 - **Role handling:** the page response carries the caller's `role`; the New page button is shown to editors and admins only. `NewPage` shows "You can't create pages here" to viewers and the server answers `404` anyway. The empty space's "Create the first page" is now a real link to `/s/:key/new` (the "Coming soon" label is gone).
 - **States:** loading rows, 404 ("doesn't exist, or you don't have access"), server error with Try again; the create form keeps the text on failure and shows a title error under the field.
-- **Budget:** `Page` first load is 32.6 KB of 35 KB gzipped. `PageContent` imports `MermaidBlock` (and with it `Dialog`) only when a page has a diagram; that brought the screen back under budget after the ticket 16 and 17 merges grew the entry chunk.
+- **Budget:** `Page` first load is 33.9 KB of 35 KB gzipped (after tickets 19 and 20). `PageContent` imports `MermaidBlock` (and with it `Dialog`) and `CopyButton` only when the page has a diagram or a code block. Strings a screen does not show live in their own file so the bundler can leave them out: `strings/editor.js` (edit screen, toolbar) and `strings/tree.js` (page tree) are split from `strings/pages.js`. `AdminAudit` is 35.7 KB of 40 KB with `AuditTable` lazy. Every route added to `App.svelte` grows the shared entry chunk (24.3 KB) for every screen, so check `npm run budget` on each merge.
 - **Showcase:** `dev/showcase/PagesShowcase.svelte` (Breadcrumbs nested and top-level, ActorLine for a person and an agent).
 
 ### Built (`web/`, ticket 19: page tree)
@@ -302,3 +305,14 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Parts:** `PageTree` (built on `ui/Tree`: stream lines, ancestor auto-expansion, keyboard navigation, 300 ms skeleton loading, empty and error states, and `< 1024 px` "Pages" button opening a focus-trapped Escape-closable drawer that closes on page open and returns focus to the trigger), `SpaceTree` (loads `PageTree` lazily via `import('./PageTree.svelte')` and caches the resolved component so screen first loads stay under 35 KB), and `SpaceHome` top-level page list when pages exist.
 - **Screens:** `Space`, `Page`, and `NewPage` render `SpaceTree` in a left column at `>= 1024 px` and stack the mobile trigger bar below `1024 px`.
 - **Showcase:** `dev/showcase/PageTreeShowcase.svelte` (empty editor/viewer, loading, error, collapsed, expanded, deep nesting, current page, and interactive drawer).
+
+### Built (`web/`, ticket 20: editor and saving)
+
+- **Route (lazy):** `/s/:key/p/:page/edit` (`EditPage.svelte`). It loads the page, shows the title field, the editor, an optional summary field, **Save page** (primary) and Cancel (a link back to the page). Viewers see "You can't edit this page" and no editor is loaded for them. The Page view shows **Edit page** (primary) to editors and admins only.
+- **Editor chunk:** `EditPage` loads `editor/Editor.svelte` with `import()` after the page has loaded, with a loading row meanwhile. Tiptap (core, starter-kit, markdown, list, table) and ProseMirror live only in that chunk: about 155 KB gzipped, never part of any screen's first load. `scripts/budget.mjs` prints the chunk's size and fails if any screen imports it statically. `EditPage` itself is 32.5 KB of 35 KB.
+- **Parts (`editor/`):** `Editor` (props: `markdown`, `labels`; exports `getMarkdown()` and `focus()`; the surface carries `content` and `editor-surface` classes so `content.css` styles both the page and the editor; task list and selected-cell rules live in the part's scoped style) and `EditorToolbar` (props: `label`, `items` of `{id, label, icon?, text?, pressed?, disabled?, gap?, onclick}`; built on `Toolbar` and `ToolbarButton`).
+- **Icons:** the ten toolbar icons live in `editor/icons.js` and register with `Icon` through `extraIcons` (a module export of `Icon.svelte`) when the editor chunk loads, so they cost the first load nothing (adding them to `Icon.svelte` pushed `AdminAudit` over its 40 KB budget).
+- **Save:** sends `{title, markdown, summary, base_version}` where `base_version` is the version loaded. On success it goes to the page. On `409` it shows "Not saved: someone saved this page first" with what to do; on any other failure "Not saved. Your changes are still here. Check your connection and save again.". In every failure the editor, title and summary keep their text and Save works again. A `422` shows under the title.
+- **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
+- **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
+- **Not done here:** the conflict screen (ticket 21), callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
