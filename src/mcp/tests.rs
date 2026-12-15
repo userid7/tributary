@@ -12,17 +12,17 @@ use crate::domain::tokens::{create_token, revoke_token};
 use crate::store::sqlite::Db;
 
 const PW: &str = "correct horse battery";
-const HOST: &str = "wiki.example.com";
+pub(super) const HOST: &str = "wiki.example.com";
 
-struct Fixture {
-    app: Router,
-    db: Db,
+pub(super) struct Fixture {
+    pub(super) app: Router,
+    pub(super) db: Db,
     /// Bob's key: viewer in `eng`, no role in `ops`.
-    key: String,
-    key_id: i64,
+    pub(super) key: String,
+    pub(super) key_id: i64,
 }
 
-async fn fixture() -> Fixture {
+pub(super) async fn fixture() -> Fixture {
     let db = Db::open_in_memory().unwrap();
     let (key_id, key) = db
         .write(|tx| {
@@ -51,7 +51,7 @@ async fn fixture() -> Fixture {
 }
 
 /// One MCP request. `extra` are added headers (Origin, a different Host).
-async fn mcp(
+pub(super) async fn mcp(
     app: &Router,
     key: Option<&str>,
     extra: &[(&str, &str)],
@@ -110,6 +110,13 @@ async fn initialize_lists_and_calls_list_spaces_as_the_key_owner() {
     let (_, tools, _) = mcp(&f.app, key, &[], list).await;
     let tools = tools["result"]["tools"].as_array().unwrap();
     let spaces = tools.iter().find(|t| t["name"] == "list_spaces").unwrap();
+    // Clients such as Claude Code warn on formats they do not know (uint32 and friends).
+    assert!(
+        !serde_json::to_string(tools)
+            .unwrap()
+            .contains("\"format\":\"uint"),
+        "a tool schema uses an unsigned integer format"
+    );
     assert!(
         spaces["description"]
             .as_str()

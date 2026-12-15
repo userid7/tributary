@@ -564,7 +564,16 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>> {
-        let (sql, params) = build_recent_query(q);
+        self.recent_changes_filtered(q, None, None)
+    }
+
+    fn recent_changes_filtered(
+        &mut self,
+        q: &RecentQuery,
+        space_key: Option<&str>,
+        since: Option<i64>,
+    ) -> Result<Vec<RecentChange>> {
+        let (sql, params) = build_recent_query(q, space_key, since);
         let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
         let rows = stmt
             .query_map(rusqlite::params_from_iter(params), |r| {
@@ -1104,16 +1113,36 @@ fn build_find_titles_query(q: &TitleQuery) -> (String, Vec<rusqlite::types::Valu
     (sql, params)
 }
 
-fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) {
-    let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(5);
+fn build_recent_query(
+    q: &RecentQuery,
+    space_key: Option<&str>,
+    since: Option<i64>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(7);
     params.push(q.user_id.0.into());
     params.push(q.site_admin.into());
+    let space_sql = if let Some(key) = space_key {
+        let idx = params.len() + 1;
+        params.push(key.to_string().into());
+        format!(" AND s.key = ?{idx}")
+    } else {
+        String::new()
+    };
+    let since_sql = if let Some(ts) = since {
+        let idx = params.len() + 1;
+        params.push(ts.into());
+        format!(" AND p.updated_at >= ?{idx}")
+    } else {
+        String::new()
+    };
     let cursor_sql = if let Some((before_at, before_id)) = q.before {
+        let at_idx = params.len() + 1;
+        let id_idx = params.len() + 2;
         params.push(before_at.into());
         params.push(before_id.0.into());
-        " AND p.updated_at <= ?3 AND (p.updated_at < ?3 OR p.id < ?4)"
+        format!(" AND p.updated_at <= ?{at_idx} AND (p.updated_at < ?{at_idx} OR p.id < ?{id_idx})")
     } else {
-        ""
+        String::new()
     };
     let limit_idx = params.len() + 1;
     params.push((q.limit as i64).into());
@@ -1140,7 +1169,7 @@ fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) 
                    WHERE gm.user_id = ?1
                  )
                )
-           )){cursor_sql}
+           )){space_sql}{since_sql}{cursor_sql}
          ORDER BY p.updated_at DESC, p.id DESC
          LIMIT ?{limit_idx}"
     );
@@ -1391,8 +1420,8 @@ mod tests {
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         migrate::apply(&mut conn).unwrap();
 
-        let plan = |q: RecentQuery| -> String {
-            let (sql, params) = build_recent_query(&q);
+        let plan = |q: RecentQuery, space: Option<&str>, since: Option<i64>| -> String {
+            let (sql, params) = build_recent_query(&q, space, since);
             let explain = format!("EXPLAIN QUERY PLAN {sql}");
             let mut stmt = conn.prepare(&explain).unwrap();
             let rows = stmt
@@ -1403,21 +1432,29 @@ mod tests {
             rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
         };
 
-        let first = plan(RecentQuery {
-            user_id: UserId(1),
-            site_admin: false,
-            before: None,
-            limit: 20,
-        });
+        let first = plan(
+            RecentQuery {
+                user_id: UserId(1),
+                site_admin: false,
+                before: None,
+                limit: 20,
+            },
+            None,
+            None,
+        );
         assert!(first.contains("pages_updated"), "plan: {first}");
         assert!(!first.contains("TEMP B-TREE"), "plan: {first}");
 
-        let paged = plan(RecentQuery {
-            user_id: UserId(1),
-            site_admin: false,
-            before: Some((500, PageId(10))),
-            limit: 20,
-        });
+        let paged = plan(
+            RecentQuery {
+                user_id: UserId(1),
+                site_admin: false,
+                before: Some((500, PageId(10))),
+                limit: 20,
+            },
+            None,
+            Some(100),
+        );
         assert!(paged.contains("pages_updated"), "plan: {paged}");
         assert!(!paged.contains("TEMP B-TREE"), "plan: {paged}");
     }

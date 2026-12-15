@@ -117,6 +117,12 @@
           <dt>{t.detail.through}</dt>
           <dd>{t.viaLabel(row.actor?.via)}</dd>
         </div>
+        {#if row.actor?.client}
+          <div class="meta-item">
+            <dt>{t.detail.client}</dt>
+            <dd class="mono">{row.actor.client}</dd>
+          </div>
+        {/if}
       </dl>
 
       {#if diffs.length > 0}

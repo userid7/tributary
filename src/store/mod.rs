@@ -378,6 +378,13 @@ pub trait PageStore {
     /// Newest version of each live page across spaces the user can see, ordered by
     /// `updated_at` descending then `page_id` descending.
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>;
+    /// Same as `recent_changes`, optionally filtered to one space key and `updated_at >= since`.
+    fn recent_changes_filtered(
+        &mut self,
+        q: &RecentQuery,
+        space_key: Option<&str>,
+        since: Option<i64>,
+    ) -> Result<Vec<RecentChange>>;
     /// Moves a live page to `parent` (`None` for top level) at 0-based `position` among the
     /// target parent's other live children, keeping old and new sibling positions dense `0..n`.
     /// Does not create a `page_versions` row.

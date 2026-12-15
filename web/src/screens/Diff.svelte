@@ -10,7 +10,7 @@
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { history as ht, diffScreen as t, restore as rt } from '../app/strings/history.js'
 

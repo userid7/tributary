@@ -11,7 +11,7 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { invalidateTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { pageView as pv, create as t } from '../app/strings/pages.js'
 

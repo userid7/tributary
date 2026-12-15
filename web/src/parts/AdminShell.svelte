@@ -4,7 +4,7 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import { session, logOut } from '../app/session.svelte.js'
   import { theme, toggleTheme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
   import { nav as t } from '../app/strings/admin.js'
 
   let { current = 'users', children } = $props()

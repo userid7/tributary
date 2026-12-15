@@ -46,6 +46,9 @@ fn audit_entry_json(e: &AuditEntry) -> Value {
             "via": via,
         })
     };
+    let mut actor = actor;
+    // The MCP client name and version the agent announced; self-reported, site admins only see it here.
+    actor["client"] = json!(ev.actor_client);
     let space = e.space_key.as_deref().map(|key| {
         json!({
             "key": key,
@@ -355,6 +358,7 @@ mod tests {
         assert_eq!(events[0]["action"], "space.updated");
         assert_eq!(events[0]["actor"]["display_name"], "Bob Member");
         assert_eq!(events[0]["actor"]["via"], "web");
+        assert_eq!(events[0]["actor"]["client"], Value::Null);
         assert_eq!(events[0]["ip"], "198.51.100.7");
         assert_eq!(events[0]["detail"]["before"]["name"], "Engineering");
         assert_eq!(events[0]["detail"]["after"]["name"], "Platform");

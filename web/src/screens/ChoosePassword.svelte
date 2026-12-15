@@ -7,7 +7,8 @@
   import { changePassword, logOut } from '../app/session.svelte.js'
   import { theme, toggleTheme } from '../app/theme.svelte.js'
   import { checkNewPassword } from '../app/password.js'
-  import { choose as t, bar } from '../app/strings/account.js'
+  import { choose as t } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
 
   let password = $state('')
   let confirm = $state('')

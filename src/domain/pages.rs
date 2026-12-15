@@ -12,7 +12,7 @@ use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
     NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery, Space,
-    TrashEntry, TreeNode, Tx, User, VersionMeta,
+    SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -84,6 +84,22 @@ fn check_title(title: &str) -> Result<&str> {
         return Err(Error::Invalid("The title can be at most 200 characters."));
     }
     Ok(title)
+}
+
+/// The key of the live space that holds live page `id`, if the actor has at least role `min`
+/// there. No role, a deleted page and a page in a deleted space are all `NotFound`, the same
+/// as a page that never existed; a role below `min` is `RoleTooLow`. For callers that have
+/// only a page id (MCP); the space-scoped functions below then run their own checks.
+pub fn page_space_key(tx: &mut dyn Tx, actor: &User, id: PageId, min: Role) -> Result<String> {
+    let page = tx.page(id)?.ok_or(Error::NotFound)?;
+    let view = spaces::list_spaces(tx, actor)?
+        .into_iter()
+        .find(|v| v.space.id == page.space_id)
+        .ok_or(Error::NotFound)?;
+    if view.role < min {
+        return Err(Error::RoleTooLow);
+    }
+    Ok(view.space.key)
 }
 
 /// Editors and above. `parent` None puts the page at the top of the space. Runs the SPEC
@@ -338,21 +354,12 @@ fn decode_version_cursor(cursor: &str) -> Result<u32> {
     Ok(version)
 }
 
-/// Viewers and above. Lists versions of a live page newest first with cursor pagination.
-/// A deleted page, a page in another space, or a space you cannot see are all `NotFound`.
-pub fn list_versions(
+fn list_versions_for_page(
     tx: &mut dyn Tx,
-    actor: &User,
-    key: &str,
     id: PageId,
     cursor: Option<&str>,
     limit: Option<u32>,
 ) -> Result<VersionList> {
-    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
-    let _page = tx
-        .page(id)?
-        .filter(|p| p.space_id == view.space.id)
-        .ok_or(Error::NotFound)?;
     let before_version = match cursor.map(str::trim).filter(|c| !c.is_empty()) {
         Some(c) => Some(decode_version_cursor(c)?),
         None => None,
@@ -371,6 +378,50 @@ pub fn list_versions(
         versions,
         next_cursor,
     })
+}
+
+/// Viewers and above. Lists versions of a live page newest first with cursor pagination.
+/// A deleted page, a page in another space, or a space you cannot see are all `NotFound`.
+pub fn list_versions(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    cursor: Option<&str>,
+    limit: Option<u32>,
+) -> Result<VersionList> {
+    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let _page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    list_versions_for_page(tx, id, cursor, limit)
+}
+
+/// Viewers and above. Lists versions of a live page resolved by id across visible spaces.
+pub fn list_versions_by_id(
+    tx: &mut dyn Tx,
+    actor: &User,
+    id: PageId,
+    cursor: Option<&str>,
+    limit: Option<u32>,
+) -> Result<VersionList> {
+    let (_view, _page) = visible_page(tx, actor, id)?;
+    list_versions_for_page(tx, id, cursor, limit)
+}
+
+/// Viewers and above. Reads one saved version of a live page resolved by id.
+pub fn read_version(
+    tx: &mut dyn Tx,
+    actor: &User,
+    id: PageId,
+    version: u32,
+) -> Result<PageVersion> {
+    let (_view, _page) = visible_page(tx, actor, id)?;
+    if version == 0 {
+        return Err(Error::Invalid("Invalid version number."));
+    }
+    tx.page_version(id, version)?.ok_or(Error::NotFound)
 }
 
 /// Viewers and above. Compares two versions of a live page using `domain::diff`.
@@ -408,14 +459,28 @@ pub fn version_diff(
     })
 }
 
-/// Viewers and above. A page id from another space, a deleted page and a space you cannot
-/// see are all `NotFound`.
-pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<PageView> {
-    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
-    let page = tx
-        .page(id)?
-        .filter(|p| p.space_id == view.space.id)
+/// Resolves a live page by id in a live space the actor has a role in (viewer or above).
+/// Missing pages, deleted pages, deleted spaces, deactivated users, and spaces without a role
+/// all return `Error::NotFound`.
+pub fn visible_page(tx: &mut dyn Tx, actor: &User, id: PageId) -> Result<(SpaceView, Page)> {
+    if actor.deactivated_at.is_some() {
+        return Err(Error::NotFound);
+    }
+    let page = tx.page(id)?.ok_or(Error::NotFound)?;
+    let view = spaces::list_spaces(tx, actor)?
+        .into_iter()
+        .find(|v| v.space.id == page.space_id)
         .ok_or(Error::NotFound)?;
+    Ok((view, page))
+}
+
+fn get_page_in_view(
+    tx: &mut dyn Tx,
+    actor: &User,
+    view: SpaceView,
+    page: Page,
+) -> Result<PageView> {
+    let id = page.id;
     let links = resolve_links(tx, actor, &view.space, &page.body)?;
     let html = markdown::render(&page.body, &|k: Option<&str>, t: &str| {
         links
@@ -441,6 +506,45 @@ pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<
         mentioned_in,
         updated_by_name,
     })
+}
+
+/// Viewers and above. A page id from another space, a deleted page and a space you cannot
+/// see are all `NotFound`.
+pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    get_page_in_view(tx, actor, view, page)
+}
+
+/// Viewers and above. Resolves a live page by id across spaces the actor can see.
+pub fn get_page_by_id(tx: &mut dyn Tx, actor: &User, id: PageId) -> Result<PageView> {
+    let (view, page) = visible_page(tx, actor, id)?;
+    get_page_in_view(tx, actor, view, page)
+}
+
+/// Viewers and above. Resolves a live page by space key and exact title.
+pub fn get_page_by_title(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    title: &str,
+) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key.trim(), Role::Viewer)?;
+    let title = check_title(title)?;
+    let node = tx
+        .page_by_title(view.space.id, title)?
+        .ok_or(Error::NotFound)?;
+    let page = tx.page(node.id)?.ok_or(Error::NotFound)?;
+    get_page_in_view(tx, actor, view, page)
+}
+
+/// Viewers and above. Lists live visible pages linking to `id`.
+pub fn backlinks(tx: &mut dyn Tx, actor: &User, id: PageId) -> Result<Vec<PageRef>> {
+    let (_view, _page) = visible_page(tx, actor, id)?;
+    tx.backlinks(id, actor.id, actor.is_site_admin)
 }
 
 /// Editors and above on the mentioning page (`id` in space `key`). Replaces the first plain
@@ -578,6 +682,18 @@ pub fn recent_changes(
     limit: Option<u32>,
     cursor: Option<&str>,
 ) -> Result<RecentPage> {
+    recent_changes_filtered(tx, actor, None, None, limit, cursor)
+}
+
+/// Same as `recent_changes`, optionally filtered to one space key and `at >= since`.
+pub fn recent_changes_filtered(
+    tx: &mut dyn Tx,
+    actor: &User,
+    space_key: Option<&str>,
+    since: Option<i64>,
+    limit: Option<u32>,
+    cursor: Option<&str>,
+) -> Result<RecentPage> {
     let before = match cursor.map(str::trim).filter(|c| !c.is_empty()) {
         Some(c) => Some(decode_recent_cursor(c)?),
         None => None,
@@ -588,15 +704,23 @@ pub fn recent_changes(
             next_cursor: None,
         });
     }
+    let space_key = space_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     let page_size = limit
         .unwrap_or(RECENT_DEFAULT_LIMIT)
         .clamp(1, RECENT_MAX_LIMIT);
-    let mut changes = tx.recent_changes(&RecentQuery {
-        user_id: actor.id,
-        site_admin: actor.is_site_admin,
-        before,
-        limit: page_size + 1,
-    })?;
+    let mut changes = tx.recent_changes_filtered(
+        &RecentQuery {
+            user_id: actor.id,
+            site_admin: actor.is_site_admin,
+            before,
+            limit: page_size + 1,
+        },
+        space_key.as_deref(),
+        since,
+    )?;
     let next_cursor = if changes.len() > page_size as usize {
         changes.truncate(page_size as usize);
         changes
@@ -2429,6 +2553,225 @@ mod tests {
                     .collect::<Vec<_>>(),
                 vec![m_id]
             );
+        });
+    }
+
+    #[test]
+    fn page_id_read_helpers_enforce_visibility_and_read_versions_and_backlinks() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let sa = user(&db, "sa", true).await;
+
+            let target = make(&db, &ed, "eng", None, "Target", "v1 body")
+                .await
+                .unwrap();
+            let tid = target.page.id;
+            edit(&db, &ed, tid, None, "v2 body", 1).await.unwrap();
+
+            let linker = make(&db, &ed, "eng", None, "Linker", "see [[Target]]")
+                .await
+                .unwrap();
+            let hr_page = make(&db, &sa, "hr", None, "HR Secret", "see [[eng:Target]]")
+                .await
+                .unwrap();
+
+            // By id and by space+title both resolve for viewer.
+            let by_id = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| get_page_by_id(tx, &vw, tid)
+                })
+                .await
+                .unwrap();
+            assert_eq!(by_id.page.id, tid);
+            assert_eq!(by_id.page.body, "v2 body\n");
+
+            let by_title = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| get_page_by_title(tx, &vw, "eng", "Target")
+                })
+                .await
+                .unwrap();
+            assert_eq!(by_title.page.id, tid);
+
+            // Backlinks filter out invisible hr page for viewer, include it for site admin.
+            let bl_vw = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| backlinks(tx, &vw, tid)
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                bl_vw.iter().map(|p| p.id).collect::<Vec<_>>(),
+                vec![linker.page.id]
+            );
+            let bl_sa = db
+                .read({
+                    let sa = sa.clone();
+                    move |tx| backlinks(tx, &sa, tid)
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                bl_sa.iter().map(|p| p.id).collect::<Vec<_>>(),
+                vec![hr_page.page.id, linker.page.id]
+            );
+
+            // list_versions_by_id & read_version for old version.
+            let hist = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| list_versions_by_id(tx, &vw, tid, None, None)
+                })
+                .await
+                .unwrap();
+            assert_eq!(hist.versions.len(), 2);
+            let v1 = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| read_version(tx, &vw, tid, 1)
+                })
+                .await
+                .unwrap();
+            assert_eq!(v1.version, 1);
+            assert_eq!(v1.body, "v1 body\n");
+
+            // Version 0 is Invalid on visible page; hidden page returns NotFound even for version 0.
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| read_version(tx, &vw, tid, 0)
+                })
+                .await,
+                Err(Error::Invalid(_))
+            ));
+            let hr_id = hr_page.page.id;
+            for u in [&nobody, &vw] {
+                assert!(matches!(
+                    db.read({
+                        let u = u.clone();
+                        move |tx| get_page_by_id(tx, &u, hr_id)
+                    })
+                    .await,
+                    Err(Error::NotFound)
+                ));
+                assert!(matches!(
+                    db.read({
+                        let u = u.clone();
+                        move |tx| backlinks(tx, &u, hr_id)
+                    })
+                    .await,
+                    Err(Error::NotFound)
+                ));
+                assert!(matches!(
+                    db.read({
+                        let u = u.clone();
+                        move |tx| list_versions_by_id(tx, &u, hr_id, None, None)
+                    })
+                    .await,
+                    Err(Error::NotFound)
+                ));
+                assert!(matches!(
+                    db.read({
+                        let u = u.clone();
+                        move |tx| read_version(tx, &u, hr_id, 0)
+                    })
+                    .await,
+                    Err(Error::NotFound)
+                ));
+            }
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| get_page_by_title(tx, &vw, "hr", "HR Secret")
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+
+            // Deleted page and deleted space both return NotFound.
+            let ed_c = ed.clone();
+            db.write(move |tx| delete_page(tx, &ed_c, "eng", tid, &Client::web(None), 150))
+                .await
+                .unwrap();
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| get_page_by_id(tx, &vw, tid)
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| get_page_by_title(tx, &vw, "eng", "Target")
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| read_version(tx, &vw, tid, 1)
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+
+            // Soft-deleted space hides its pages even from site admin.
+            let sa_c = sa.clone();
+            db.write(move |tx| {
+                crate::domain::spaces::delete_space(tx, &sa_c, "hr", &Client::web(None), 160)
+            })
+            .await
+            .unwrap();
+            assert!(matches!(
+                db.read({
+                    let sa = sa.clone();
+                    move |tx| get_page_by_id(tx, &sa, hr_id)
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+        });
+    }
+
+    #[test]
+    fn recent_changes_filtered_filters_by_space_and_since() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let sa = user(&db, "sa", true).await;
+            let p1 = make(&db, &ed, "eng", None, "Old Eng", "a").await.unwrap();
+            let p2 = make(&db, &ed, "eng", None, "New Eng", "b").await.unwrap();
+            edit(&db, &ed, p2.page.id, None, "b2", 1).await.unwrap(); // at=99
+            make(&db, &sa, "hr", None, "HR Page", "c").await.unwrap(); // at=50
+
+            let eng_recent = db
+                .read({
+                    let sa = sa.clone();
+                    move |tx| recent_changes_filtered(tx, &sa, Some("eng"), Some(80), None, None)
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                eng_recent
+                    .changes
+                    .iter()
+                    .map(|c| c.page_id)
+                    .collect::<Vec<_>>(),
+                vec![p2.page.id]
+            );
+
+            // Viewer filtering to hr sees nothing.
+            let hr_for_vw = db
+                .read(move |tx| recent_changes_filtered(tx, &vw, Some("hr"), None, None, None))
+                .await
+                .unwrap();
+            assert!(hr_for_vw.changes.is_empty());
+            let _ = p1;
         });
     }
 }

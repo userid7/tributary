@@ -3,7 +3,7 @@
   import Header from '../../parts/Header.svelte'
   import HeaderSearch from '../../parts/HeaderSearch.svelte'
   import { session } from '../../app/session.svelte.js'
-  import { bar } from '../../app/strings/account.js'
+  import { bar } from '../../app/strings/bar.js'
 
   // Sample data, not real people.
   const now = Math.floor(Date.now() / 1000)

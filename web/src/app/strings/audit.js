@@ -101,6 +101,7 @@ export const table = {
     time: 'Time',
     ip: 'IP address',
     through: 'Made through',
+    client: 'Agent client (as it named itself)',
     changesLabel: 'Before and after values',
     field: 'Field',
     before: 'Before',
