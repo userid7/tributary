@@ -222,6 +222,39 @@ pub fn update_page(
     get_page(tx, actor, key, id)
 }
 
+/// Editors and above. Saves the text of an old version as a new version on top of the current
+/// one, with the summary "Restored from version N". The title stays as it is now. Restoring text
+/// equal to the current text still creates a version: history shows who restored what, and the
+/// caller never has to guess whether anything happened. Nothing in history is touched.
+pub fn restore_version(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    version: u32,
+    client: &Client,
+    now: i64,
+) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    let old = tx.page_version(id, version)?.ok_or(Error::NotFound)?;
+    update_page(
+        tx,
+        actor,
+        key,
+        id,
+        None,
+        &old.body,
+        &format!("Restored from version {version}"),
+        page.version,
+        client,
+        now,
+    )
+}
+
 /// What the save-conflict screen needs once `update_page` said `Error::Conflict` (SPEC section 9).
 #[derive(Debug, Clone)]
 pub struct ConflictView {

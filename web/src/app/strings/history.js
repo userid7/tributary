@@ -42,3 +42,15 @@ export const diffScreen = {
   versionOption: (v) => `v${v}`,
   titleChanged: (fromTitle, toTitle) => `Title changed from "${fromTitle}" to "${toTitle}"`,
 }
+
+export const restore = {
+  action: 'Restore this version',
+  title: (v) => `Restore v${v}?`,
+  message: (v) => `Restore saves the text of v${v} as a new version. Nothing in the history is removed.`,
+  confirm: (v) => `Restore v${v}`,
+  cancel: 'Cancel',
+  busy: 'Restoring…',
+  failTitle: 'Not restored.',
+  fail: 'The page is unchanged. Check your connection and try again.',
+  done: (from, to) => `Restored v${from} as v${to}`,
+}

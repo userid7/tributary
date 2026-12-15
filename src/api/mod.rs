@@ -160,6 +160,10 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         )
         .route("/spaces/{key}/pages/{id}/versions", get(pages::versions))
         .route("/spaces/{key}/pages/{id}/diff", get(pages::diff))
+        .route(
+            "/spaces/{key}/pages/{id}/versions/{version}/restore",
+            post(pages::restore),
+        )
         .route("/spaces/{key}/pages/{id}/move", post(pages::move_page))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))

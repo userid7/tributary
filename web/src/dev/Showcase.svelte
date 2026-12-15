@@ -22,6 +22,7 @@
   import PageTreeShowcase from './showcase/PageTreeShowcase.svelte'
   import EditorShowcase from './showcase/EditorShowcase.svelte'
   import DiffShowcase from './showcase/DiffShowcase.svelte'
+  import RestoreShowcase from './showcase/RestoreShowcase.svelte'
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
@@ -202,6 +203,7 @@
   <PageTreeShowcase />
   <EditorShowcase />
   <DiffShowcase />
+  <RestoreShowcase />
   <MoveShowcase />
   <RecentShowcase />
   <ObsidianShowcase />

@@ -1,6 +1,7 @@
 <script>
   import VersionPicker from './VersionPicker.svelte'
   import DiffView from './DiffView.svelte'
+  import RestoreAction from './RestoreAction.svelte'
   import ChoiceGroup from '../ui/ChoiceGroup.svelte'
   import { diff as d } from '../app/strings/diff.js'
   import { diffScreen as t } from '../app/strings/history.js'
@@ -13,6 +14,7 @@
     toValue,
     view = $bindable('inline'),
     onselect,
+    onrestore = undefined,
   } = $props()
 
   const views = [
@@ -40,7 +42,9 @@
         onchange={(v) => onselect(fromValue, v)}
       />
     </div>
-    <!-- Ticket 27 adds the Restore action for editors and admins in this header area. -->
+    {#if onrestore && diffData.from}
+      <div class="restore"><RestoreAction version={diffData.from.version} {onrestore} /></div>
+    {/if}
   </div>
 
   {#if diffData.from && diffData.from.title !== diffData.to.title}
@@ -68,6 +72,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s-4);
+  }
+
+  .restore {
+    display: flex;
   }
 
   .title-change {
