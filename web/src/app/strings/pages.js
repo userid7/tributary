@@ -9,6 +9,7 @@ export const pageView = {
   history: 'History',
   newPage: 'New page',
   moveTo: 'Move to',
+  moveToTrash: 'Move to trash',
   edit: 'Edit page',
   breadcrumbs: 'Breadcrumbs',
 }

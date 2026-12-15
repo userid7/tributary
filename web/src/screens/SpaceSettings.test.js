@@ -101,6 +101,7 @@ describe('Space settings', () => {
       expect(screen.queryByLabelText('Name', { selector: 'input' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Save details' })).toBeNull()
       expect(screen.queryByRole('link', { name: 'Members and roles' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Trash' })).toBeNull()
       r.unmount()
     }
   })
@@ -260,5 +261,112 @@ describe('Space members', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Remove access' }))
     await waitFor(() => expect(s.calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/spaces/eng/groups/1')).toBe(true))
     expect(await screen.findByText('Access removed.')).toBeTruthy()
+  })
+})
+
+describe('Space trash', () => {
+  beforeEach(() => {
+    clearToasts()
+    visit('/s/eng/settings/trash')
+  })
+
+  it('non-admins who open the trash URL see read-only details and never fetch trash', async () => {
+    const s = server({ role: 'editor' })
+    render(App)
+    expect(await screen.findByText('Only space admins can change these details.')).toBeTruthy()
+    expect(s.calls.some((c) => c[1].endsWith('/trash'))).toBe(false)
+  })
+
+  it('shows DESIGN empty and error states with retry', async () => {
+    let fail = true
+    as((url) => {
+      if (url === '/api/spaces/eng') return json(200, { space: view('admin') })
+      if (url === '/api/spaces/eng/trash') {
+        return fail
+          ? json(500, { code: 'internal', message: 'boom' })
+          : json(200, { pages: [] })
+      }
+    })
+    render(App)
+    expect(await screen.findByText("Couldn't load the trash.")).toBeTruthy()
+    fail = false
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(
+      await screen.findByText(
+        'Pages deleted in this space show up here until an admin restores or purges them.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('lists deleted roots, restores a page, and requires confirm to purge', async () => {
+    const trashRows = [
+      {
+        id: 11,
+        title: 'Old Runbook',
+        deleted_by: 'Bob',
+        deleted_at: Math.floor(Date.now() / 1000) - 3600,
+        child_count: 2,
+      },
+      {
+        id: 12,
+        title: 'Scratchpad',
+        deleted_by: 'Alice',
+        deleted_at: Math.floor(Date.now() / 1000) - 7200,
+        child_count: 0,
+      },
+    ]
+    const calls = []
+    as((url, init) => {
+      calls.push([init.method ?? 'GET', url])
+      if (url === '/api/spaces/eng') return json(200, { space: view('admin') })
+      if (url === '/api/spaces/eng/trash' && (!init.method || init.method === 'GET')) {
+        return json(200, { pages: trashRows })
+      }
+      if (url === '/api/spaces/eng/trash/11/restore' && init.method === 'POST') {
+        return json(200, {
+          page: { id: 11, title: 'Old Runbook', slug: 'old-runbook', parent_id: null },
+          restored_to_top_level: true,
+        })
+      }
+      if (url === '/api/spaces/eng/trash/12' && init.method === 'DELETE') {
+        return json(200, { ok: true, id: 12, title: 'Scratchpad', child_count: 0 })
+      }
+      if (url === '/api/spaces/eng/tree') return json(200, { pages: [] })
+    })
+
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Deleted pages' })
+    expect(within(table).getByText('Old Runbook', { selector: '.title' })).toBeTruthy()
+    expect(within(table).getByText('2 child pages')).toBeTruthy()
+    expect(within(table).getByText('Bob')).toBeTruthy()
+
+    // Restore Old Runbook -> calls POST /restore and shows toast.
+    await fireEvent.click(within(table).getByRole('button', { name: /Restore Old Runbook/ }))
+    await waitFor(() =>
+      expect(calls.some((c) => c[0] === 'POST' && c[1] === '/api/spaces/eng/trash/11/restore')).toBe(true),
+    )
+    expect(await screen.findByText('Restored "Old Runbook" to the top level.')).toBeTruthy()
+    expect(within(table).queryByText('Old Runbook', { selector: '.title' })).toBeNull()
+
+    // Purge Scratchpad -> opens ConfirmDialog, Cancel does nothing, Confirm sends DELETE.
+    await fireEvent.click(within(table).getByRole('button', { name: /Purge Scratchpad/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Purge page' })
+    expect(within(dialog).getByText(/This can't be undone\./)).toBeTruthy()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(calls.some((c) => c[0] === 'DELETE')).toBe(false)
+
+    await fireEvent.click(within(table).getByRole('button', { name: /Purge Scratchpad/ }))
+    const dialog2 = await screen.findByRole('dialog', { name: 'Purge page' })
+    await fireEvent.click(within(dialog2).getByRole('button', { name: 'Purge permanently' }))
+    await waitFor(() =>
+      expect(calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/spaces/eng/trash/12')).toBe(true),
+    )
+    expect(await screen.findByText('Purged "Scratchpad".')).toBeTruthy()
+    expect(
+      await screen.findByText(
+        'Pages deleted in this space show up here until an admin restores or purges them.',
+      ),
+    ).toBeTruthy()
   })
 })

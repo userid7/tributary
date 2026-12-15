@@ -18,6 +18,7 @@
   let status = $state('loading')
   let space = $state(null)
   let Members = $state(null)
+  let Trash = $state(null)
   let Audit = $state(null)
 
   const base = $derived(`/s/${encodeURIComponent(params.key)}/settings`)
@@ -25,15 +26,18 @@
   let tab = $derived(
     isAdmin && route.path.endsWith('/members')
       ? 'members'
-      : isAdmin && route.path.endsWith('/audit')
-        ? 'audit'
-        : 'details',
+      : isAdmin && route.path.endsWith('/trash')
+        ? 'trash'
+        : isAdmin && route.path.endsWith('/audit')
+          ? 'audit'
+          : 'details',
   )
   let items = $derived([
     { id: 'details', label: t.details, href: base },
     ...(isAdmin
       ? [
           { id: 'members', label: t.members, href: `${base}/members` },
+          { id: 'trash', label: t.trash, href: `${base}/trash` },
           { id: 'audit', label: t.audit, href: `${base}/audit` },
         ]
       : []),
@@ -54,9 +58,10 @@
     loadSpace(params.key)
   })
 
-  // The members and audit tabs (code and data) are only fetched for admins who open them.
+  // The members, trash and audit tabs (code and data) are only fetched for admins who open them.
   $effect(() => {
     if (tab === 'members' && !Members) import('../parts/SpaceMembersPanel.svelte').then((m) => (Members = m.default))
+    if (tab === 'trash' && !Trash) import('../parts/SpaceTrashPanel.svelte').then((m) => (Trash = m.default))
     if (tab === 'audit' && !Audit) import('../parts/AuditLogPanel.svelte').then((m) => (Audit = m.default))
   })
 
@@ -101,6 +106,12 @@
     {#if tab === 'members'}
       {#if Members}
         <Members spaceKey={space.key} spaceName={space.name} onchanged={spaceChanged} />
+      {:else}
+        <Loading variant="rows" label={t.loading} />
+      {/if}
+    {:else if tab === 'trash'}
+      {#if Trash}
+        <Trash spaceKey={space.key} />
       {:else}
         <Loading variant="rows" label={t.loading} />
       {/if}

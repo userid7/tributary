@@ -156,11 +156,17 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/spaces/{key}/pages", post(pages::create))
         .route(
             "/spaces/{key}/pages/{id}",
-            get(pages::get).put(pages::update),
+            get(pages::get).put(pages::update).delete(pages::delete),
         )
         .route("/spaces/{key}/pages/{id}/versions", get(pages::versions))
         .route("/spaces/{key}/pages/{id}/diff", get(pages::diff))
         .route("/spaces/{key}/pages/{id}/move", post(pages::move_page))
+        .route("/spaces/{key}/trash", get(pages::trash))
+        .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
+        .route(
+            "/spaces/{key}/trash/{id}",
+            axum::routing::delete(pages::purge),
+        )
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(

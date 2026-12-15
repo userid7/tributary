@@ -5,6 +5,7 @@ export const settings = {
   tabsLabel: 'Space settings sections',
   details: 'Details',
   members: 'Members and roles',
+  trash: 'Trash',
   audit: 'Audit log',
   loading: 'Loading the settings…',
   errorTitle: "Couldn't load the settings.",

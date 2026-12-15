@@ -37,15 +37,16 @@ web/                   Svelte 5 + Vite app. src/ is the code, dist/ is the commi
 migrations/
   0001_initial.sql     SPEC §6 schema (without FTS5, which arrives in a later migration)
   0002_fts.sql         FTS5 virtual table `pages_fts` (title, body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-page backfill
+  0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
-    pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT /api/spaces/{key}/pages/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff. Parse, call domain::pages, serialise.
+    pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, GET /api/recent. Parse, call domain::pages, serialise.
     search.rs          [exists] GET /api/search?q=&space=&limit=&offset=. Thin handler calling domain::search::search.
-    audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise.
+    audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise (falls back to `detail.title` when a page was purged).
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
     groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
     permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
@@ -58,7 +59,7 @@ src/
     audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
-    pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, caller's role), get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), conflict_view, list_versions (viewer role, newest first, opaque cursor `v1_...`), version_diff (viewer role, `domain::diff`); planned: move, restore, delete (soft)]
+    pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, caller's role), get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), move_page (editor role, validates live parent in same space and blocks self/descendant cycles, renumbers old and new siblings 0..n without creating a page version, audits `page.moved` with before/after `{parent_id, position}`), delete_page (editor role, soft-deletes live subtree with one `trash_root_id`, renumbers siblings, syncs FTS, audits `page.deleted`), list_trash (space admin), restore_page (space admin, restores subtree under live parent or top level at end of siblings, enforces title uniqueness, syncs FTS, audits `page.restored`), purge_page (space admin, deletes subtree, versions and links while preserving audit rows, audits `page.purged`), conflict_view, list_versions (viewer role, newest first, opaque cursor `v1_...`), version_diff (viewer role, `domain::diff`), recent_changes (newest version of each live page across spaces the actor can see, `r1_` keyset cursor)]
     search.rs          [exists] search(tx, actor, query, space_key, limit, offset), fts_query sanitisation (quoted alphanumeric terms, trailing `*` on last term), extract_highlights (U+E000/U+E001 markers to UTF-16 ranges)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member, list_space_groups, set_group_role, remove_group_role (space admins; audited with before and after and space_id set; the last-admin rule counts direct and live-group admins and rolls back on error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
@@ -126,6 +127,10 @@ pub trait PageStore {
     fn backlinks(&mut self, id: PageId) -> Result<Vec<PageRef>>;                   // [planned]
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>; // [implemented] one query using pages_updated + SQL visibility filter
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>; // [implemented] moves page without creating a version, renumbering old and new siblings 0..n
+    fn delete_subtree(&mut self, space: SpaceId, id: PageId, by: UserId, at: i64) -> Result<DeletedSubtree>; // [implemented] soft-deletes page + live descendants under one trash_root_id, renumbers siblings
+    fn list_trash(&mut self, space: SpaceId) -> Result<Vec<TrashEntry>>; // [implemented] deleted roots in space newest first with child_count
+    fn restore_subtree(&mut self, space: SpaceId, id: PageId) -> Result<RestoredSubtree>; // [implemented] restores trash root + subtree under live parent or top level at end of siblings
+    fn purge_subtree(&mut self, space: SpaceId, id: PageId) -> Result<PurgedSubtree>; // [implemented] hard-deletes trash root + subtree, versions and links; keeps audit rows
 }
 
 pub trait SpaceStore {

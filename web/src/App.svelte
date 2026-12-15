@@ -19,6 +19,7 @@
     { path: '/admin/audit', load: () => import('./screens/AdminAudit.svelte') },
     { path: '/s/:key/settings', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },
+    { path: '/s/:key/settings/trash', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/search', load: () => import('./screens/Search.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),

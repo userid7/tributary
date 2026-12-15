@@ -11,8 +11,8 @@ use crate::domain::markdown::{self, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result};
 use crate::store::{
-    NewAuditEvent, Page, PageVersion, PageWrite, RecentChange, RecentQuery, Space, TreeNode, Tx,
-    User, VersionMeta,
+    NewAuditEvent, Page, PageVersion, PageWrite, RecentChange, RecentQuery, Space, TrashEntry,
+    TreeNode, Tx, User, VersionMeta,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -575,6 +575,144 @@ pub fn move_page(
         })?;
     }
     get_page(tx, actor, key, id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedPage {
+    pub id: PageId,
+    pub title: String,
+    pub child_count: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct RestoredPage {
+    pub page: PageView,
+    pub restored_to_top_level: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgedPage {
+    pub id: PageId,
+    pub title: String,
+    pub child_count: u32,
+}
+
+/// Editors and above. Moves the page and its whole live subtree to the trash in one
+/// transaction, updates the search index, and audits `page.deleted` with `space_id`.
+pub fn delete_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    client: &Client,
+    now: i64,
+) -> Result<DeletedPage> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let deleted = tx.delete_subtree(view.space.id, id, actor.id, now)?;
+    for pid in &deleted.deleted_ids {
+        tx.sync_search_index(*pid)?;
+    }
+    let child_count = deleted.deleted_ids.len().saturating_sub(1) as u32;
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        space_id: Some(view.space.id),
+        action: "page.deleted".into(),
+        target_type: Some("page".into()),
+        target_id: Some(id.0),
+        detail: json!({
+            "title": deleted.title,
+            "children": child_count,
+        })
+        .to_string(),
+        ip: client.ip.clone(),
+    })?;
+    Ok(DeletedPage {
+        id: deleted.id,
+        title: deleted.title,
+        child_count,
+    })
+}
+
+/// Space admins only. Lists deleted root pages in the space, newest deleted first.
+pub fn list_trash(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Vec<TrashEntry>> {
+    let view = spaces::require_role(tx, actor, key, Role::Admin)?;
+    tx.list_trash(view.space.id)
+}
+
+/// Space admins only. Restores a deleted root and its subtree under its old parent (or at the
+/// top level if the parent is gone or deleted), re-indexes search, and audits `page.restored`.
+pub fn restore_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    client: &Client,
+    now: i64,
+) -> Result<RestoredPage> {
+    let view = spaces::require_role(tx, actor, key, Role::Admin)?;
+    let restored = tx.restore_subtree(view.space.id, id)?;
+    for pid in &restored.restored_ids {
+        tx.sync_search_index(*pid)?;
+    }
+    let child_count = restored.restored_ids.len().saturating_sub(1) as u32;
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        space_id: Some(view.space.id),
+        action: "page.restored".into(),
+        target_type: Some("page".into()),
+        target_id: Some(id.0),
+        detail: json!({
+            "title": restored.title,
+            "children": child_count,
+            "parent_id": restored.parent_id.map(|p| p.0),
+            "restored_to_top_level": restored.restored_to_top_level,
+        })
+        .to_string(),
+        ip: client.ip.clone(),
+    })?;
+    let page = get_page(tx, actor, key, id)?;
+    Ok(RestoredPage {
+        page,
+        restored_to_top_level: restored.restored_to_top_level,
+    })
+}
+
+/// Space admins only. Permanently deletes a trashed root, its subtree, versions and links while
+/// keeping audit rows, and audits `page.purged` with `space_id`.
+pub fn purge_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    client: &Client,
+    now: i64,
+) -> Result<PurgedPage> {
+    let view = spaces::require_role(tx, actor, key, Role::Admin)?;
+    let purged = tx.purge_subtree(view.space.id, id)?;
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        space_id: Some(view.space.id),
+        action: "page.purged".into(),
+        target_type: Some("page".into()),
+        target_id: Some(id.0),
+        detail: json!({
+            "title": purged.title,
+            "children": purged.child_count,
+        })
+        .to_string(),
+        ip: client.ip.clone(),
+    })?;
+    Ok(PurgedPage {
+        id: purged.id,
+        title: purged.title,
+        child_count: purged.child_count,
+    })
 }
 
 #[cfg(test)]
@@ -1317,6 +1455,344 @@ mod tests {
                 sa_all.changes.iter().map(|c| c.page_id).collect::<Vec<_>>(),
                 vec![p_hr.id, p1_updated.page.id, p2.page.id]
             );
+        });
+    }
+
+    #[test]
+    fn delete_moves_subtree_to_trash_hides_from_tree_search_and_links_and_audits() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let adm = user(&db, "adm", false).await;
+            let adm_id = adm.id;
+            db.write(move |tx| {
+                let eng = tx.space_id_by_key("eng")?.unwrap();
+                tx.set_user_role(eng, adm_id, Role::Admin)
+            })
+            .await
+            .unwrap();
+
+            let parent = make(&db, &ed, "eng", None, "Guides", "links [[Deploy]]")
+                .await
+                .unwrap();
+            let child = make(
+                &db,
+                &ed,
+                "eng",
+                Some(parent.page.id),
+                "Deploy",
+                "deploy steps [[Keep]]",
+            )
+            .await
+            .unwrap();
+            let grand = make(
+                &db,
+                &ed,
+                "eng",
+                Some(child.page.id),
+                "Rollback",
+                "rollback steps",
+            )
+            .await
+            .unwrap();
+            let keep = make(&db, &ed, "eng", None, "Keep", "see [[Deploy]]")
+                .await
+                .unwrap();
+
+            // Viewer gets RoleTooLow; nobody gets NotFound; foreign space gets NotFound.
+            let vw_c = vw.clone();
+            let pid = parent.page.id;
+            assert!(matches!(
+                db.write(move |tx| delete_page(tx, &vw_c, "eng", pid, &Client::web(None), 100))
+                    .await,
+                Err(Error::RoleTooLow)
+            ));
+            let nb_c = nobody.clone();
+            assert!(matches!(
+                db.write(move |tx| delete_page(tx, &nb_c, "eng", pid, &Client::web(None), 100))
+                    .await,
+                Err(Error::NotFound)
+            ));
+            let ed_c = ed.clone();
+            assert!(matches!(
+                db.write(move |tx| delete_page(tx, &ed_c, "hr", pid, &Client::web(None), 100))
+                    .await,
+                Err(Error::NotFound)
+            ));
+
+            // Editor deletes parent -> moves Guides, Deploy, Rollback together.
+            let ed_c = ed.clone();
+            let del = db
+                .write(move |tx| delete_page(tx, &ed_c, "eng", pid, &Client::web(None), 200))
+                .await
+                .unwrap();
+            assert_eq!(del.id, parent.page.id);
+            assert_eq!(del.title, "Guides");
+            assert_eq!(del.child_count, 2);
+
+            // Disappears from tree, search, backlinks, and wiki links render as missing.
+            let tree = db
+                .read({
+                    let v = vw.clone();
+                    move |tx| get_tree(tx, &v, "eng")
+                })
+                .await
+                .unwrap();
+            assert_eq!(tree.len(), 1);
+            assert_eq!(tree[0].id, keep.page.id);
+
+            let hits = db
+                .read({
+                    let v = vw.clone();
+                    move |tx| crate::domain::search::search(tx, &v, "rollback", None, None, None)
+                })
+                .await
+                .unwrap();
+            assert!(hits.results.is_empty());
+
+            let keep_id = keep.page.id;
+            assert!(
+                db.read(move |tx| tx.linked_from(keep_id))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            let keep_view = get(&db, &vw, "eng", keep_id).await.unwrap();
+            assert!(keep_view.html.contains("wikilink-missing"));
+
+            // Trash lists one root (Guides) with 2 children, visible to space admin only.
+            assert!(matches!(
+                db.read({
+                    let e = ed.clone();
+                    move |tx| list_trash(tx, &e, "eng")
+                })
+                .await,
+                Err(Error::RoleTooLow)
+            ));
+            let trash = db
+                .read({
+                    let a = adm.clone();
+                    move |tx| list_trash(tx, &a, "eng")
+                })
+                .await
+                .unwrap();
+            assert_eq!(trash.len(), 1);
+            assert_eq!(trash[0].id, parent.page.id);
+            assert_eq!(trash[0].child_count, 2);
+            assert_eq!(trash[0].deleted_by_name.as_deref(), Some("ed"));
+
+            // Audit recorded page.deleted with space_id.
+            let events = db.read(|tx| tx.audit_events(20)).await.unwrap();
+            let ev = events
+                .iter()
+                .find(|e| e.event.action == "page.deleted")
+                .unwrap();
+            assert_eq!(ev.event.space_id, Some(parent.page.space_id));
+            assert_eq!(ev.event.target_id, Some(parent.page.id.0));
+            let _ = grand;
+        });
+    }
+
+    #[test]
+    fn restore_puts_subtree_under_old_parent_or_top_level_when_parent_gone_and_reindexes_search() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let adm = user(&db, "adm", false).await;
+            let adm_id = adm.id;
+            db.write(move |tx| {
+                let eng = tx.space_id_by_key("eng")?.unwrap();
+                tx.set_user_role(eng, adm_id, Role::Admin)
+            })
+            .await
+            .unwrap();
+
+            let p_a = make(&db, &ed, "eng", None, "Parent A", "alpha")
+                .await
+                .unwrap();
+            let p_b = make(
+                &db,
+                &ed,
+                "eng",
+                Some(p_a.page.id),
+                "Child B",
+                "bravo unique",
+            )
+            .await
+            .unwrap();
+            let p_c = make(&db, &ed, "eng", Some(p_b.page.id), "Grand C", "charlie")
+                .await
+                .unwrap();
+            let p_other = make(&db, &ed, "eng", None, "Other", "other").await.unwrap();
+
+            // Delete B (with C), then restore while A is live -> back under A at end of siblings.
+            let b_id = p_b.page.id;
+            db.write({
+                let e = ed.clone();
+                move |tx| delete_page(tx, &e, "eng", b_id, &Client::web(None), 100)
+            })
+            .await
+            .unwrap();
+
+            // Editor cannot restore (RoleTooLow).
+            assert!(matches!(
+                db.write({
+                    let e = ed.clone();
+                    move |tx| restore_page(tx, &e, "eng", b_id, &Client::web(None), 110)
+                })
+                .await,
+                Err(Error::RoleTooLow)
+            ));
+
+            let restored1 = db
+                .write({
+                    let a = adm.clone();
+                    move |tx| restore_page(tx, &a, "eng", b_id, &Client::web(None), 120)
+                })
+                .await
+                .unwrap();
+            assert_eq!(restored1.page.page.parent_id, Some(p_a.page.id));
+            assert!(!restored1.restored_to_top_level);
+
+            // Search finds bravo again.
+            let hits = db
+                .read({
+                    let v = vw.clone();
+                    move |tx| crate::domain::search::search(tx, &v, "bravo", None, None, None)
+                })
+                .await
+                .unwrap();
+            assert_eq!(hits.results.len(), 1);
+            assert_eq!(hits.results[0].id, b_id);
+
+            // Now delete B, then delete A -> restore B while A is deleted -> goes to top level at end of siblings!
+            db.write({
+                let e = ed.clone();
+                move |tx| delete_page(tx, &e, "eng", b_id, &Client::web(None), 130)
+            })
+            .await
+            .unwrap();
+            let a_id = p_a.page.id;
+            db.write({
+                let e = ed.clone();
+                move |tx| delete_page(tx, &e, "eng", a_id, &Client::web(None), 140)
+            })
+            .await
+            .unwrap();
+
+            let restored2 = db
+                .write({
+                    let a = adm.clone();
+                    move |tx| restore_page(tx, &a, "eng", b_id, &Client::web(None), 150)
+                })
+                .await
+                .unwrap();
+            assert_eq!(restored2.page.page.parent_id, None);
+            assert!(restored2.restored_to_top_level);
+            assert_eq!(restored2.page.page.position, 1); // after Other (position 0)
+
+            let tree = db
+                .read({
+                    let v = vw.clone();
+                    move |tx| get_tree(tx, &v, "eng")
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                tree.iter().map(|n| n.id).collect::<Vec<_>>(),
+                vec![p_other.page.id, b_id, p_c.page.id]
+            );
+
+            // Audit recorded page.restored with space_id.
+            let events = db.read(|tx| tx.audit_events(20)).await.unwrap();
+            let ev = events
+                .iter()
+                .find(|e| e.event.action == "page.restored")
+                .unwrap();
+            assert_eq!(ev.event.space_id, Some(p_a.page.space_id));
+            assert_eq!(ev.event.target_id, Some(b_id.0));
+        });
+    }
+
+    #[test]
+    fn purge_removes_subtree_versions_and_links_but_preserves_audit_rows() {
+        block_on(async {
+            let (db, ed, _, _) = world().await;
+            let adm = user(&db, "adm", false).await;
+            let adm_id = adm.id;
+            db.write(move |tx| {
+                let eng = tx.space_id_by_key("eng")?.unwrap();
+                tx.set_user_role(eng, adm_id, Role::Admin)
+            })
+            .await
+            .unwrap();
+
+            let p = make(&db, &ed, "eng", None, "Ephemeral", "body")
+                .await
+                .unwrap();
+            let c = make(&db, &ed, "eng", Some(p.page.id), "Sub", "sub")
+                .await
+                .unwrap();
+            let p_id = p.page.id;
+            let c_id = c.page.id;
+
+            db.write({
+                let e = ed.clone();
+                move |tx| delete_page(tx, &e, "eng", p_id, &Client::web(None), 100)
+            })
+            .await
+            .unwrap();
+
+            // Editor cannot purge.
+            assert!(matches!(
+                db.write({
+                    let e = ed.clone();
+                    move |tx| purge_page(tx, &e, "eng", p_id, &Client::web(None), 110)
+                })
+                .await,
+                Err(Error::RoleTooLow)
+            ));
+
+            let purged = db
+                .write({
+                    let a = adm.clone();
+                    move |tx| purge_page(tx, &a, "eng", p_id, &Client::web(None), 120)
+                })
+                .await
+                .unwrap();
+            assert_eq!(purged.id, p_id);
+            assert_eq!(purged.title, "Ephemeral");
+            assert_eq!(purged.child_count, 1);
+
+            // Versions are gone and trash is empty, but audit rows (created, deleted, purged) remain with title in detail.
+            assert!(
+                db.read(move |tx| tx.page_version(p_id, 1))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                db.read(move |tx| tx.page_version(c_id, 1))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                db.read({
+                    let a = adm.clone();
+                    move |tx| list_trash(tx, &a, "eng")
+                })
+                .await
+                .unwrap()
+                .is_empty()
+            );
+            let events = db.read(|tx| tx.audit_events(20)).await.unwrap();
+            let purged_ev = events
+                .iter()
+                .find(|e| e.event.action == "page.purged")
+                .unwrap();
+            assert_eq!(purged_ev.event.space_id, Some(p.page.space_id));
+            assert!(purged_ev.event.detail.contains("\"Ephemeral\""));
+            assert!(events.iter().any(|e| e.event.action == "page.deleted"));
+            assert!(events.iter().any(|e| e.event.action == "page.created"));
         });
     }
 

@@ -33,6 +33,7 @@ pub fn run(open: impl Fn() -> Db) {
         audit_query_filters_and_cursor(&open).await;
         search_visibility_ranking_and_live_index(&open).await;
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
+        page_trash_subtree_list_restore_and_purge(&open).await;
     });
 }
 
@@ -2014,4 +2015,227 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
         .unwrap();
     assert!(bob_deactivated.is_empty());
     let _ = hr;
+}
+
+async fn page_trash_subtree_list_restore_and_purge(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (ops, root_a, b, b1, c, sib) = db
+        .write(move |tx| {
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, alice, Role::Admin)?;
+            let mk =
+                |tx: &mut dyn Tx, sp: SpaceId, parent: Option<PageId>, pos: i64, title: &str| {
+                    let mut w = new_page(sp, alice, title, title);
+                    w.parent_id = parent;
+                    w.position = pos;
+                    let id = tx.save_page(&w)?.id;
+                    tx.sync_search_index(id)?;
+                    Ok::<PageId, Error>(id)
+                };
+            let root_a = mk(tx, eng, None, 0, "Root A")?;
+            let sib = mk(tx, eng, None, 1, "Sibling")?;
+            let b = mk(tx, eng, Some(root_a), 0, "Child B")?;
+            let c = mk(tx, eng, Some(root_a), 1, "Child C")?;
+            let b1 = mk(tx, eng, Some(b), 0, "Grandchild B1")?;
+            // Link from B1 to Sibling and from Sibling to B.
+            tx.set_links(b1, &[sib])?;
+            tx.set_links(sib, &[b])?;
+            Ok((ops, root_a, b, b1, c, sib))
+        })
+        .await
+        .unwrap();
+
+    // Delete B first (moves B + B1 together under one trash root).
+    let del_b = db
+        .write(move |tx| tx.delete_subtree(eng, b, alice, 200))
+        .await
+        .unwrap();
+    assert_eq!(del_b.id, b);
+    assert_eq!(del_b.title, "Child B");
+    assert_eq!(del_b.deleted_ids.len(), 2);
+    assert!(del_b.deleted_ids.contains(&b));
+    assert!(del_b.deleted_ids.contains(&b1));
+
+    // Remaining live child C under Root A was renumbered to position 0, and B1 backlink stopped counting.
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let a_kids: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id == Some(root_a))
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(a_kids, vec![(c, 0)]);
+    assert!(
+        db.read(move |tx| tx.linked_from(sib))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Delete Root A at 201 -> only live subtree (Root A + C) joins A's trash root; B stays separate!
+    let del_a = db
+        .write(move |tx| tx.delete_subtree(eng, root_a, alice, 201))
+        .await
+        .unwrap();
+    assert_eq!(del_a.deleted_ids.len(), 2);
+    assert!(del_a.deleted_ids.contains(&root_a));
+    assert!(del_a.deleted_ids.contains(&c));
+
+    // Trash lists both roots newest first (A at 201, B at 200), with child_count = 1 each.
+    let trash = db.read(move |tx| tx.list_trash(eng)).await.unwrap();
+    assert_eq!(trash.len(), 2);
+    assert_eq!(trash[0].id, root_a);
+    assert_eq!(trash[0].child_count, 1);
+    assert_eq!(trash[0].deleted_by, Some(alice));
+    assert_eq!(trash[0].deleted_by_name.as_deref(), Some("Alice"));
+    assert_eq!(trash[1].id, b);
+    assert_eq!(trash[1].child_count, 1);
+
+    // Non-root trashed children (C, B1), live pages (sib), and foreign spaces (ops) return NotFound on restore/purge.
+    assert!(matches!(
+        db.write(move |tx| tx.restore_subtree(eng, b1)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.restore_subtree(ops, root_a)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.purge_subtree(eng, c)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        db.write(move |tx| tx.purge_subtree(eng, sib)).await,
+        Err(Error::NotFound)
+    ));
+
+    // Read-only tx rejects trash writes.
+    assert!(matches!(
+        db.read(move |tx| tx.delete_subtree(eng, sib, alice, 250))
+            .await,
+        Err(Error::Storage(_))
+    ));
+    assert!(matches!(
+        db.read(move |tx| tx.restore_subtree(eng, root_a)).await,
+        Err(Error::Storage(_))
+    ));
+    assert!(matches!(
+        db.read(move |tx| tx.purge_subtree(eng, root_a)).await,
+        Err(Error::Storage(_))
+    ));
+
+    // Restore B while its parent Root A is still in trash -> B + B1 restore to top level at end of siblings!
+    let res_b = db
+        .write(move |tx| tx.restore_subtree(eng, b))
+        .await
+        .unwrap();
+    assert_eq!(res_b.parent_id, None);
+    assert!(res_b.restored_to_top_level);
+    assert_eq!(res_b.restored_ids.len(), 2);
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let roots: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id.is_none())
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(roots, vec![(sib, 0), (b, 1)]);
+    assert_eq!(
+        db.read(move |tx| tx.linked_from(sib)).await.unwrap(),
+        vec![b1]
+    );
+
+    // Restore Root A, move B back under Root A, delete B, then restore B -> B restores under live Root A!
+    let res_a = db
+        .write(move |tx| tx.restore_subtree(eng, root_a))
+        .await
+        .unwrap();
+    assert_eq!(res_a.parent_id, None);
+    assert!(!res_a.restored_to_top_level);
+    db.write(move |tx| tx.move_page(b, Some(root_a), 99))
+        .await
+        .unwrap();
+    db.write(move |tx| tx.delete_subtree(eng, b, alice, 300))
+        .await
+        .unwrap();
+    let res_b2 = db
+        .write(move |tx| tx.restore_subtree(eng, b))
+        .await
+        .unwrap();
+    assert_eq!(res_b2.parent_id, Some(root_a));
+    assert!(!res_b2.restored_to_top_level);
+    let tree = db.read(move |tx| tx.tree(eng)).await.unwrap();
+    let a_kids: Vec<_> = tree
+        .iter()
+        .filter(|n| n.parent_id == Some(root_a))
+        .map(|n| (n.id, n.position))
+        .collect();
+    assert_eq!(a_kids, vec![(c, 0), (b, 1)]);
+
+    // Title collision refuses restore without partial writes.
+    db.write(move |tx| tx.delete_subtree(eng, b, alice, 350))
+        .await
+        .unwrap();
+    let dup_b = db
+        .write(move |tx| tx.save_page(&new_page(eng, alice, "Child B", "new")))
+        .await
+        .unwrap()
+        .id;
+    assert!(matches!(
+        db.write(move |tx| tx.restore_subtree(eng, b)).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(db.read(move |tx| tx.page(b)).await.unwrap().is_none());
+    db.write(move |tx| tx.delete_subtree(eng, dup_b, alice, 360))
+        .await
+        .unwrap();
+    db.write(move |tx| tx.purge_subtree(eng, dup_b))
+        .await
+        .unwrap();
+
+    // Separately trashed child B under A survives A's purge (its parent_id becomes NULL), and purging B removes versions & links.
+    db.write(move |tx| tx.delete_subtree(eng, root_a, alice, 400))
+        .await
+        .unwrap();
+    let purged_a = db
+        .write(move |tx| tx.purge_subtree(eng, root_a))
+        .await
+        .unwrap();
+    assert_eq!(purged_a.title, "Root A");
+    assert_eq!(purged_a.child_count, 1);
+    assert!(
+        db.read(move |tx| tx.page_version(root_a, 1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db.read(move |tx| tx.page_version(c, 1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let trash_left = db.read(move |tx| tx.list_trash(eng)).await.unwrap();
+    assert_eq!(trash_left.len(), 1);
+    assert_eq!(trash_left[0].id, b);
+
+    // Purging B removes B, B1, and links from Sibling -> B.
+    let purged_b = db.write(move |tx| tx.purge_subtree(eng, b)).await.unwrap();
+    assert_eq!(purged_b.child_count, 1);
+    assert!(
+        db.read(move |tx| tx.list_trash(eng))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.page_version(b1, 1))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

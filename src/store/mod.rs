@@ -111,6 +111,43 @@ pub struct TreeNode {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashEntry {
+    pub id: PageId,
+    pub title: String,
+    pub deleted_by: Option<UserId>,
+    pub deleted_by_name: Option<String>,
+    pub deleted_at: i64,
+    pub child_count: u32,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedSubtree {
+    pub id: PageId,
+    pub title: String,
+    pub deleted_ids: Vec<PageId>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredSubtree {
+    pub id: PageId,
+    pub title: String,
+    pub parent_id: Option<PageId>,
+    pub restored_to_top_level: bool,
+    pub restored_ids: Vec<PageId>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgedSubtree {
+    pub id: PageId,
+    pub title: String,
+    pub child_count: u32,
+}
+
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct NewUser {
     pub username: String,
@@ -285,6 +322,22 @@ pub trait PageStore {
     /// target parent's other live children, keeping old and new sibling positions dense `0..n`.
     /// Does not create a `page_versions` row.
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>;
+    /// Soft-deletes a live page and its whole live subtree under one `trash_root_id`,
+    /// renumbering remaining live siblings densely `0..n`.
+    fn delete_subtree(
+        &mut self,
+        space: SpaceId,
+        id: PageId,
+        by: UserId,
+        at: i64,
+    ) -> Result<DeletedSubtree>;
+    /// Deleted roots in one space, newest deleted first.
+    fn list_trash(&mut self, space: SpaceId) -> Result<Vec<TrashEntry>>;
+    /// Restores a deleted root and its subtree under its old parent if live in the same space,
+    /// or at the top level otherwise, at the end of siblings.
+    fn restore_subtree(&mut self, space: SpaceId, id: PageId) -> Result<RestoredSubtree>;
+    /// Permanently removes a deleted root, its subtree, versions and links.
+    fn purge_subtree(&mut self, space: SpaceId, id: PageId) -> Result<PurgedSubtree>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
