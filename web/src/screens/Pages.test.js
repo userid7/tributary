@@ -69,11 +69,68 @@ describe('Page view', () => {
     as(() => json(200, { page: page() }))
     const { unmount } = render(App)
     expect((await screen.findByRole('link', { name: 'New page' })).getAttribute('href')).toBe('/s/eng/new?parent=7')
+    expect(screen.getByRole('button', { name: 'Move to' })).toBeTruthy()
     unmount()
     as(() => json(200, { page: page({ role: 'viewer' }) }))
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
     expect(screen.queryByRole('link', { name: 'New page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move to' })).toBeNull()
+  })
+
+  it('Move to opens lazy MoveDialog, moves the page, refreshes the tree, and updates breadcrumbs', async () => {
+    let moved = false
+    let treeCalls = 0
+    let movePayload = null
+    as((url, init) => {
+      if (url === '/api/spaces/eng/tree') {
+        treeCalls += 1
+        return json(200, {
+          pages: moved
+            ? [
+                { id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', position: 0 },
+                { id: 8, parent_id: null, title: 'Platform', slug: 'platform', position: 1 },
+                { id: 7, parent_id: 8, title: 'Deploys', slug: 'deploys', position: 0 },
+              ]
+            : [
+                { id: 3, parent_id: null, title: 'Runbooks', slug: 'runbooks', position: 0 },
+                { id: 7, parent_id: 3, title: 'Deploys', slug: 'deploys', position: 0 },
+                { id: 8, parent_id: null, title: 'Platform', slug: 'platform', position: 1 },
+              ],
+        })
+      }
+      if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
+      if (url === '/api/spaces/eng/pages/7/move' && init?.method === 'POST') {
+        moved = true
+        movePayload = JSON.parse(init.body)
+        return json(200, {
+          page: page({
+            parent_id: 8,
+            breadcrumbs: [{ id: 8, title: 'Platform', slug: 'platform' }],
+          }),
+        })
+      }
+    })
+
+    render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    const moveBtn = screen.getByRole('button', { name: 'Move to' })
+    moveBtn.focus()
+    await fireEvent.click(moveBtn)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Move page' })
+    expect(within(dialog).getByRole('radio', { name: 'Deploys' }).disabled).toBe(true)
+
+    await fireEvent.click(within(dialog).getByRole('radio', { name: 'Platform' }))
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Move page' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(movePayload).toEqual({ parent_id: 8, position: 0 })
+    expect(treeCalls).toBe(2)
+
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumbs' })
+    expect(within(nav).getByRole('link', { name: 'Platform' }).getAttribute('href')).toBe('/s/eng/p/8-platform')
+    expect(within(nav).queryByRole('link', { name: 'Runbooks' })).toBeNull()
   })
 
   it('an old slug still opens the page and the URL is corrected', async () => {

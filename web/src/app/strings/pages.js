@@ -7,6 +7,7 @@ export const pageView = {
   error: 'Reload the page, or check that the server is running.',
   retry: 'Try again',
   newPage: 'New page',
+  moveTo: 'Move to',
   edit: 'Edit page',
   breadcrumbs: 'Breadcrumbs',
 }
