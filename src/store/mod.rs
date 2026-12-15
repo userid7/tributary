@@ -290,6 +290,28 @@ pub struct SearchHit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleQuery {
+    pub user_id: UserId,
+    pub site_admin: bool,
+    /// Trimmed raw query string for exact and prefix title ranking.
+    pub query: String,
+    /// Sanitised FTS5 terms expression (wrapped in `{title} : (...)` by the adapter).
+    pub fts_expr: String,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleHit {
+    pub page_id: PageId,
+    pub space_key: String,
+    pub space_name: String,
+    pub title: String,
+    pub slug: String,
+    /// Ancestor titles, top-most first.
+    pub parent_path: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentQuery {
     pub user_id: UserId,
     pub site_admin: bool,
@@ -350,6 +372,9 @@ pub trait PageStore {
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
     /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
     fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;
+    /// Title-only FTS5 match across live pages in live spaces visible to `q.user_id`,
+    /// ordered by exact match, prefix match, bm25 on title, shorter title, then updated_at desc.
+    fn find_titles(&mut self, q: &TitleQuery) -> Result<Vec<TitleHit>>;
     /// Newest version of each live page across spaces the user can see, ordered by
     /// `updated_at` descending then `page_id` descending.
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>;

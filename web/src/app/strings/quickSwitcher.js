@@ -1,0 +1,15 @@
+export const quickSwitcher = {
+  title: 'Quick switcher',
+  close: 'Close',
+  inputLabel: 'Jump to a page by title',
+  placeholder: 'Type a page title',
+  recentHeading: 'Recent pages',
+  resultsLabel: 'Matching pages',
+  emptyRecent: 'No recent pages yet. Open a space to create a page.',
+  loading: 'Finding pages…',
+  noMatchBefore: 'No page titled ',
+  noMatchAfter: '. Press Enter to search page text.',
+  errorTitle: "Couldn't load pages.",
+  error: "Couldn't load pages. Your query is kept, try again.",
+  retry: 'Try again',
+}

@@ -3,7 +3,8 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     DeletedSubtree, Page, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
-    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TrashEntry, TreeNode, VersionMeta,
+    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TitleHit, TitleQuery, TrashEntry,
+    TreeNode, VersionMeta,
 };
 
 use super::{SqliteTx, storage_err};
@@ -45,6 +46,7 @@ impl PageStore for SqliteTx<'_> {
 
         match w.base_version {
             None => {
+                self.tree_dirty = true;
                 if w.id.is_some() {
                     return Err(Error::Invalid("id must be None when base_version is None"));
                 }
@@ -82,6 +84,18 @@ impl PageStore for SqliteTx<'_> {
                 let new_version = base
                     .checked_add(1)
                     .ok_or(Error::Invalid("version overflow"))?;
+
+                // A save changes the tree only when the title (and so the slug) changed.
+                let same_title: Option<bool> = self
+                    .conn
+                    .query_row(
+                        "SELECT title = ?1 AND slug = ?2 FROM pages WHERE id = ?3",
+                        params![w.title, w.slug, page_id.0],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(storage_err)?;
+                self.tree_dirty |= same_title != Some(true);
 
                 let updated = self
                     .conn
@@ -208,6 +222,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()> {
+        self.tree_dirty = true;
         let updated = self
             .conn
             .execute(
@@ -502,6 +517,45 @@ impl PageStore for SqliteTx<'_> {
         rows.map(|r| r.map_err(storage_err)).collect()
     }
 
+    fn find_titles(&mut self, q: &TitleQuery) -> Result<Vec<TitleHit>> {
+        if q.fts_expr.trim().is_empty() || q.limit == 0 {
+            return Ok(Vec::new());
+        }
+        let (sql, params) = build_find_titles_query(q);
+        let raw_hits: Vec<(TitleHit, Option<PageId>)> = {
+            let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(params), |r| {
+                    Ok((
+                        TitleHit {
+                            page_id: PageId(r.get(0)?),
+                            space_key: r.get(1)?,
+                            space_name: r.get(2)?,
+                            title: r.get(3)?,
+                            slug: r.get(4)?,
+                            parent_path: Vec::new(),
+                        },
+                        r.get::<_, Option<i64>>(5)?.map(PageId),
+                    ))
+                })
+                .map_err(storage_err)?;
+            rows.collect::<std::result::Result<_, _>>()
+                .map_err(storage_err)?
+        };
+        let mut hits = Vec::with_capacity(raw_hits.len());
+        for (mut hit, parent_id) in raw_hits {
+            if parent_id.is_some() {
+                hit.parent_path = self
+                    .ancestors(hit.page_id)?
+                    .into_iter()
+                    .map(|n| n.title)
+                    .collect();
+            }
+            hits.push(hit);
+        }
+        Ok(hits)
+    }
+
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>> {
         let (sql, params) = build_recent_query(q);
         let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
@@ -526,6 +580,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()> {
+        self.tree_dirty = true;
         if position < 0 {
             return Err(Error::Invalid("Position must be zero or greater."));
         }
@@ -612,6 +667,7 @@ impl PageStore for SqliteTx<'_> {
         by: UserId,
         at: i64,
     ) -> Result<DeletedSubtree> {
+        self.tree_dirty = true;
         let Some((title, old_parent)) = self
             .conn
             .query_row(
@@ -703,6 +759,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn restore_subtree(&mut self, space: SpaceId, id: PageId) -> Result<RestoredSubtree> {
+        self.tree_dirty = true;
         let Some((title, old_parent)) = self
             .conn
             .query_row(
@@ -811,6 +868,7 @@ impl PageStore for SqliteTx<'_> {
     }
 
     fn purge_subtree(&mut self, space: SpaceId, id: PageId) -> Result<PurgedSubtree> {
+        self.tree_dirty = true;
         let Some(title) = self
             .conn
             .query_row(
@@ -998,6 +1056,47 @@ fn build_mentioned_in_query(
     (sql, params)
 }
 
+fn build_find_titles_query(q: &TitleQuery) -> (String, Vec<rusqlite::types::Value>) {
+    let fts_match = format!("{{title}} : ({})", q.fts_expr);
+    let params: Vec<rusqlite::types::Value> = vec![
+        fts_match.into(),
+        q.user_id.0.into(),
+        q.site_admin.into(),
+        q.query.clone().into(),
+        i64::from(q.limit).into(),
+    ];
+    let sql = "SELECT p.id, s.key, s.name, p.title, p.slug, p.parent_id
+               FROM pages_fts
+               JOIN pages p ON p.id = pages_fts.rowid
+               JOIN spaces s ON s.id = p.space_id
+               WHERE pages_fts MATCH ?1
+                 AND p.deleted_at IS NULL
+                 AND s.deleted_at IS NULL
+                 AND EXISTS (
+                   SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                 )
+                 AND (?3 OR EXISTS (
+                   SELECT 1 FROM space_roles r
+                   WHERE r.space_id = s.id AND (
+                     r.user_id = ?2
+                     OR r.group_id IN (
+                       SELECT gm.group_id FROM group_members gm
+                       JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                       WHERE gm.user_id = ?2
+                     )
+                   )
+                 ))
+               ORDER BY (lower(p.title) = lower(?4)) DESC,
+                        (lower(substr(p.title, 1, length(?4))) = lower(?4)) DESC,
+                        bm25(pages_fts, 1.0, 0.0),
+                        length(p.title) ASC,
+                        p.updated_at DESC,
+                        p.id ASC
+               LIMIT ?5"
+        .to_string();
+    (sql, params)
+}
+
 fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) {
     let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(5);
     params.push(q.user_id.0.into());
@@ -1137,10 +1236,12 @@ fn map_page_write_err(err: rusqlite::Error) -> Error {
 mod tests {
     use rusqlite::Connection;
 
-    use super::{build_mentioned_in_query, build_recent_query, fts_phrase_query};
+    use super::{
+        build_find_titles_query, build_mentioned_in_query, build_recent_query, fts_phrase_query,
+    };
     use crate::domain::{PageId, UserId};
     use crate::store::sqlite::{Db, migrate};
-    use crate::store::{NewSpace, NewUser, PageWrite, RecentQuery};
+    use crate::store::{NewSpace, NewUser, PageWrite, RecentQuery, TitleQuery};
 
     #[test]
     fn mentioned_in_query_uses_fts_index_and_avoids_full_table_scan() {
@@ -1312,6 +1413,33 @@ mod tests {
         });
         assert!(paged.contains("pages_updated"), "plan: {paged}");
         assert!(!paged.contains("TEMP B-TREE"), "plan: {paged}");
+    }
+
+    #[test]
+    fn find_titles_query_uses_fts_index_and_avoids_full_table_scan() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+
+        let (sql, params) = build_find_titles_query(&TitleQuery {
+            user_id: UserId(1),
+            site_admin: false,
+            query: "deploy stag".into(),
+            fts_expr: "\"deploy\" \"stag\"*".into(),
+            limit: 8,
+        });
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = conn.prepare(&explain).unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap();
+        let plan = rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ");
+        assert!(plan.contains("pages_fts"), "plan: {plan}");
+        assert!(!plan.contains("SCAN p "), "plan: {plan}");
+        assert!(!plan.contains("SCAN pages "), "plan: {plan}");
+        eprintln!("find_titles EXPLAIN QUERY PLAN: {plan}");
     }
 
     #[test]

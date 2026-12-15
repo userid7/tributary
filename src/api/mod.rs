@@ -42,12 +42,16 @@ impl Default for ApiConfig {
     }
 }
 
+pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>;
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
     pub trust_proxy: bool,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
+    /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
+    pub tree_cache: TreeCache,
 }
 
 pub fn error_response(err: Error) -> Response {
@@ -120,6 +124,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         db,
         trust_proxy: cfg.trust_proxy,
         hash_gate: Arc::new(Semaphore::new(1)),
+        tree_cache: Default::default(),
     };
     let api = Router::new()
         .route("/health", get(health))
@@ -165,6 +170,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/admin/audit", get(audit::admin_list))
         .route("/spaces/{key}/tree", get(pages::tree))
         .route("/search", get(search::query))
+        .route("/switch", get(search::switch))
         .route("/spaces/{key}/pages", post(pages::create))
         .route(
             "/spaces/{key}/pages/{id}",

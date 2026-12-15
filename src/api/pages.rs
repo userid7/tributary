@@ -2,25 +2,32 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
 use crate::domain::{Error, PageId};
-use crate::store::{RecentChange, TrashEntry, TreeNode, VersionMeta};
+use crate::store::{RecentChange, TrashEntry, VersionMeta};
 
-fn tree_node_json(n: &TreeNode) -> Value {
-    json!({
-        "id": n.id.0,
-        "parent_id": n.parent_id.map(|i| i.0),
-        "title": n.title,
-        "slug": n.slug,
-        "position": n.position,
-    })
+/// Tree nodes are serialised straight from the rows: a big space has thousands, and building a
+/// `serde_json::Value` per node cost more than the query did.
+#[derive(Serialize)]
+struct TreeNodeJson<'a> {
+    id: i64,
+    parent_id: Option<i64>,
+    title: &'a str,
+    slug: &'a str,
+    position: i64,
+}
+
+#[derive(Serialize)]
+struct TreeJson<'a> {
+    pages: Vec<TreeNodeJson<'a>>,
 }
 
 fn version_meta_json(v: &VersionMeta) -> Value {
@@ -144,13 +151,51 @@ pub async fn tree(
     AuthUser(user): AuthUser,
     Path(key): Path<String>,
 ) -> Response {
-    match st.db.read(move |tx| pages::get_tree(tx, &user, &key)).await {
-        Ok(nodes) => Json(json!({
-            "pages": nodes.iter().map(tree_node_json).collect::<Vec<_>>(),
-        }))
-        .into_response(),
-        Err(e) => error_response(e),
-    }
+    // Read the generation before the snapshot: a tree built after this read is at least this fresh.
+    let generation = st.db.tree_gen();
+    let (u, k) = (user.clone(), key.clone());
+    let space = match st.db.read(move |tx| pages::tree_space(tx, &u, &k)).await {
+        Ok(id) => id.0,
+        Err(e) => return error_response(e),
+    };
+    let hit = st.tree_cache.lock().ok().and_then(|c| {
+        c.get(&space)
+            .filter(|e| e.0 == generation)
+            .map(|e| e.1.clone())
+    });
+    let body = match hit {
+        Some(b) => b,
+        None => match st.db.read(move |tx| pages::get_tree(tx, &user, &key)).await {
+            Ok(nodes) => {
+                let json = TreeJson {
+                    pages: nodes
+                        .iter()
+                        .map(|n| TreeNodeJson {
+                            id: n.id.0,
+                            parent_id: n.parent_id.map(|i| i.0),
+                            title: &n.title,
+                            slug: &n.slug,
+                            position: n.position,
+                        })
+                        .collect(),
+                };
+                let b = Arc::new(serde_json::to_vec(&json).unwrap_or_default());
+                if let Ok(mut c) = st.tree_cache.lock() {
+                    if c.len() >= 64 {
+                        c.clear(); // shortcut: crude bound for many spaces, use an LRU if it ever thrashes
+                    }
+                    c.insert(space, (generation, b.clone()));
+                }
+                b
+            }
+            Err(e) => return error_response(e),
+        },
+    };
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        body.as_ref().clone(),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -2105,5 +2150,92 @@ mod tests {
             after_res["page"]["linked_from"],
             json!([{ "id": m_id, "space_key": "eng", "title": "Checklist", "slug": "checklist" }])
         );
+    }
+
+    #[tokio::test]
+    async fn cached_tree_follows_writes_and_still_checks_the_role() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let ed = login(&app, "ed").await;
+        let nobody = login(&app, "nobody").await;
+        let call = |method: &'static str, path: String, cookie: String, body: Option<Value>| {
+            let app = app.clone();
+            async move {
+                let b = Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header(header::HOST, "wiki.example.com")
+                    .header(header::COOKIE, cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("sec-fetch-site", "same-origin");
+                let res = app
+                    .oneshot(
+                        b.body(body.map_or_else(Body::empty, |v| Body::from(v.to_string())))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let status = res.status();
+                (status, json_body(res).await)
+            }
+        };
+        let titles = |v: &Value| -> Vec<String> {
+            v["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["title"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let (_, made) = call(
+            "POST",
+            "/api/spaces/eng/pages".into(),
+            ed.clone(),
+            Some(json!({ "title": "Alpha", "markdown": "one" })),
+        )
+        .await;
+        let id = made["page"]["id"].as_i64().unwrap();
+        let tree = |c: &str| call("GET", "/api/spaces/eng/tree".into(), c.to_string(), None);
+        assert_eq!(titles(&tree(&ed).await.1), ["Alpha"]);
+        // Served from the cache now; a reader with no role still gets 404.
+        assert_eq!(titles(&tree(&ed).await.1), ["Alpha"]);
+        assert_eq!(tree(&nobody).await.0, StatusCode::NOT_FOUND);
+        // A rename shows at once.
+        let (s, _) = call(
+            "PUT",
+            format!("/api/spaces/eng/pages/{id}"),
+            ed.clone(),
+            Some(json!({ "title": "Beta", "markdown": "one", "base_version": 1 })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(titles(&tree(&ed).await.1), ["Beta"]);
+        // So does a delete.
+        let (s, _) = call(
+            "DELETE",
+            format!("/api/spaces/eng/pages/{id}"),
+            ed.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(titles(&tree(&ed).await.1).is_empty());
     }
 }
