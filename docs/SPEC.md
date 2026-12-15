@@ -453,17 +453,17 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 | Tool | Input | Returns |
 |---|---|---|
-| `search` | `query`, `space?`, `limit?` | page id, space, title, snippet, updated_at |
+| `search` | `query`, `space?`, `limit?` (1 to 50, default 10) | page id, space, title, plain-text snippet (no markers), updated_at, has_more |
 | `list_spaces` | | key, name, your role |
-| `page_tree` | `space`, `parent_id?`, `depth?` | nested titles and ids |
-| `read_page` | `page_id` or `space` + `title` | Markdown, version, author, updated_at, backlinks |
+| `page_tree` | `space`, `parent_id?`, `depth?` (>= 1) | nested titles, slugs and ids |
+| `read_page` | `page_id` or `space` + `title` | id, space, parent_id, title, slug, version, Markdown, author, via, updated_at, url, backlinks |
 | `create_page` | `space`, `title`, `markdown`, `parent_id?` | page id, version, URL |
 | `update_page` | `page_id`, `base_version`, `markdown`, `title?`, `summary?` | new version, or a conflict error |
 | `move_page` | `page_id`, `new_parent_id?`, `position?` | ok |
-| `recent_changes` | `space?`, `since?`, `limit?` | page, version, actor, via, summary, time |
-| `page_history` | `page_id` | version list with actor, via, summary |
-| `read_version` | `page_id`, `version` | Markdown of that version |
-| `backlinks` | `page_id` | pages linking here |
+| `recent_changes` | `space?`, `since?` (unix seconds), `limit?` (1 to 100, default 20) | page, version, actor, via, summary, time |
+| `page_history` | `page_id` | version list with title, actor, via, summary, created_at |
+| `read_version` | `page_id`, `version` (>= 1) | Markdown of that version, title, actor, via, summary, created_at |
+| `backlinks` | `page_id` | live visible pages linking here |
 | `list_comments` | `page_id` | threaded comments |
 | `add_comment` | `page_id`, `markdown`, `parent_id?` | comment id |
 | `list_attachments` | `page_id` | filename, size, URL |
