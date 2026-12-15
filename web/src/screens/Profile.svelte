@@ -10,7 +10,8 @@
   import { session, logOut, saveProfile, changePassword } from '../app/session.svelte.js'
   import { theme, toggleTheme } from '../app/theme.svelte.js'
   import { checkNewPassword } from '../app/password.js'
-  import { profile as t, bar } from '../app/strings/account.js'
+  import { profile as t } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
 
   let displayName = $state(session.user?.display_name ?? '')
   let email = $state(session.user?.email ?? '')
@@ -130,7 +131,7 @@
     <div><Button type="submit" variant="primary" loading={changing}>{changing ? t.changing : t.change}</Button></div>
   </form>
 
-  {#if ApiKeys}<ApiKeys person={session.user?.display_name} />{/if}
+  {#if ApiKeys}<ApiKeys />{/if}
 </main>
 
 <style>

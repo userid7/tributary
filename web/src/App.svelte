@@ -5,6 +5,7 @@
   const routes = [
     { path: '/', load: () => import('./screens/Home.svelte') },
     { path: '/profile', load: () => import('./screens/Profile.svelte') },
+    { path: '/profile/agents/connect', load: () => import('./screens/ConnectAgent.svelte') },
     { path: '/login', load: () => import('./screens/Login.svelte') },
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     { path: '/s/:key/new', load: () => import('./screens/NewPage.svelte') },

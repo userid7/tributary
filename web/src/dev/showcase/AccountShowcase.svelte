@@ -1,7 +1,8 @@
 <script>
   import Header from '../../parts/Header.svelte'
   import NewPasswordFields from '../../parts/NewPasswordFields.svelte'
-  import { fields, bar } from '../../app/strings/account.js'
+  import { fields } from '../../app/strings/account.js'
+  import { bar } from '../../app/strings/bar.js'
   import { checkNewPassword } from '../../app/password.js'
 
   let empty = $state({ password: '', confirm: '' })

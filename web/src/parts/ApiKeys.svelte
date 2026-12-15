@@ -1,19 +1,16 @@
 <script>
   import ApiKeysPanel from './ApiKeysPanel.svelte'
-  import CreateKeyDialog from './CreateKeyDialog.svelte'
+  import { go } from '../app/router.svelte.js'
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { keys as t } from '../app/strings/apikeys.js'
 
-  // Profile's API keys section: loads, creates and revokes. Ticket 12 puts the Connect an agent page behind `onconnect`.
-  let { person = 'You' } = $props()
-
+  // Profile's API keys section: loads, creates and revokes. Creating a key is the Connect an agent page.
   let status = $state('loading')
   let tokens = $state([])
   let alert = $state(undefined)
   let confirming = $state(undefined)
   let revokingId = $state(null)
-  let creating = $state(false)
   let seq = 0
 
   async function load() {
@@ -42,8 +39,6 @@
     }
   }
 
-  const create = (name) => api.post('/api/me/tokens', { name })
-
   load()
 </script>
 
@@ -53,8 +48,7 @@
   {alert}
   bind:confirming
   {revokingId}
-  onconnect={() => (creating = true)}
+  onconnect={() => go('/profile/agents/connect')}
   onretry={load}
   onrevoke={revoke}
 />
-<CreateKeyDialog bind:open={creating} {person} oncreate={create} ondone={load} />
