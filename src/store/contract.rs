@@ -33,6 +33,7 @@ pub fn run(open: impl Fn() -> Db) {
         audit_query_filters_and_cursor(&open).await;
         search_visibility_ranking_and_live_index(&open).await;
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
+        backlinks_enforces_visibility_and_live_pages(&open).await;
     });
 }
 
@@ -2014,4 +2015,174 @@ async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
         .unwrap();
     assert!(bob_deactivated.is_empty());
     let _ = hr;
+}
+
+async fn backlinks_enforces_visibility_and_live_pages(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    use crate::store::PageRef;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, hr, g_eng, target, from_eng, from_hr, from_deleted) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            let g_eng = tx.create_group(&NewGroup {
+                name: "Eng Readers".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g_eng, bob)?;
+            tx.set_group_role(eng, g_eng, Role::Viewer)?;
+            tx.set_user_role(hr, carol, Role::Viewer)?;
+
+            let target = tx.save_page(&new_page(eng, alice, "Target", "t"))?.id;
+            let from_eng = tx.save_page(&new_page(eng, alice, "Eng Note", "e"))?.id;
+            let from_hr = tx.save_page(&new_page(hr, alice, "HR Note", "h"))?.id;
+            let from_deleted = tx.save_page(&new_page(eng, alice, "Gone Note", "g"))?.id;
+            tx.set_links(from_eng, &[target])?;
+            tx.set_links(from_hr, &[target])?;
+            tx.set_links(from_deleted, &[target])?;
+            tx.set_deleted(from_deleted, Some(alice), 200)?;
+            Ok((
+                bob,
+                carol,
+                hr,
+                g_eng,
+                target,
+                from_eng,
+                from_hr,
+                from_deleted,
+            ))
+        })
+        .await
+        .unwrap();
+
+    // Bob only sees eng (via group); HR and deleted pages are excluded.
+    let bob_links = db
+        .read(move |tx| tx.backlinks(target, bob, false))
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_links,
+        vec![PageRef {
+            id: from_eng,
+            space_key: "eng".into(),
+            title: "Eng Note".into(),
+            slug: "eng-note".into(),
+        }]
+    );
+
+    // Carol only has a role in hr: sees HR Note, never Eng Note.
+    let carol_links = db
+        .read(move |tx| tx.backlinks(target, carol, false))
+        .await
+        .unwrap();
+    assert_eq!(
+        carol_links,
+        vec![PageRef {
+            id: from_hr,
+            space_key: "hr".into(),
+            title: "HR Note".into(),
+            slug: "hr-note".into(),
+        }]
+    );
+
+    // A user with no roles sees no backlinks.
+    let dave = db
+        .write(|tx| {
+            tx.create_user(&NewUser {
+                username: "dave".into(),
+                display_name: "Dave".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(
+        db.read(move |tx| tx.backlinks(target, dave, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Site admin sees both live visible spaces, ordered by title.
+    let alice_links = db
+        .read(move |tx| tx.backlinks(target, alice, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        alice_links,
+        vec![
+            PageRef {
+                id: from_eng,
+                space_key: "eng".into(),
+                title: "Eng Note".into(),
+                slug: "eng-note".into(),
+            },
+            PageRef {
+                id: from_hr,
+                space_key: "hr".into(),
+                title: "HR Note".into(),
+                slug: "hr-note".into(),
+            },
+        ]
+    );
+
+    // Updating links on from_eng removes the backlink.
+    db.write(move |tx| tx.set_links(from_eng, &[]))
+        .await
+        .unwrap();
+    assert!(
+        db.read(move |tx| tx.backlinks(target, bob, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Re-add link; soft-deleting the group removes bob's visibility, and deactivated alice sees none.
+    db.write(move |tx| {
+        tx.set_links(from_eng, &[target])?;
+        tx.soft_delete_group(g_eng, 300)
+    })
+    .await
+    .unwrap();
+    assert!(
+        db.read(move |tx| tx.backlinks(target, bob, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    db.write(move |tx| tx.set_deactivated(alice, Some(400)))
+        .await
+        .unwrap();
+    assert!(
+        db.read(move |tx| tx.backlinks(target, alice, true))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let _ = (hr, from_deleted);
 }
