@@ -441,7 +441,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 - **Endpoint:** `POST {TRIB_BASE_URL}/mcp`, Streamable HTTP, stateless.
 - **Auth:** `Authorization: Bearer trib_...`. The key's name becomes the `via` label on everything the agent does, visible to everyone who can see that content.
-- **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI.
+- **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI. The UI shows client names without versions (owner decision 2026-12-15): a known client shows its name from the Connect an agent list (`claude-code` shows as "Claude Code"), an unknown one shows the name it announced; the audit log keeps name and version.
 - **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`. Without that, rmcp rejects every non-localhost request.
 
 **Tools** (all go through the same domain functions as the UI, so permissions are identical):
@@ -485,7 +485,7 @@ Setting up an agent must take one copy and one paste. A guided page under Profil
 3. **Copy one of two things,** both prefilled with this server's URL and the new key, shown once:
    - the exact setup command or config snippet for that agent, or
    - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
-4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: claude-code 2.1 made its first call." (the client name it announced). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
+4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: Claude Code made its first call." (the client name it announced, without its version). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
 
 The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left. Key names are unique per person, ignoring case.
 

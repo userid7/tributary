@@ -494,7 +494,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 
 ### 5.23 API keys and Connect an agent (M2)
 
-- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used ("Never used" in `--ink-muted` until the first call), Client last seen (the client name and version in Mono, or "None yet" in `--ink-muted`), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client last seen is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
+- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used ("Never used" in `--ink-muted` until the first call), Client last seen (the client name without its version, in Mono, or "None yet" in `--ink-muted`), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client last seen is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
 - **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" and "It can't", ending "Same permissions as you, never more."
 - **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
   1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
