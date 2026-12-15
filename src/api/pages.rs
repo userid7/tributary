@@ -411,6 +411,27 @@ pub async fn versions(
     }
 }
 
+pub async fn restore_version(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id, version)): Path<(String, String, String)>,
+) -> Response {
+    let (Ok(id), Ok(version)) = (id.parse::<i64>(), version.parse::<u32>()) else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .write(move |tx| {
+            pages::restore_version(tx, &user, &key, PageId(id), version, &client, now())
+        })
+        .await
+    {
+        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct DiffQuery {
     from: Option<String>,
@@ -1132,6 +1153,101 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn restore_endpoint_adds_a_version_with_old_text_and_keeps_history() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let app = router(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let ed = login(&app, "ed").await;
+        let send = |method: &str, uri: &str, body: Option<Value>| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, &ed)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                .unwrap()
+        };
+        let created = json_body(
+            app.clone()
+                .oneshot(send(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    Some(json!({ "title": "P", "markdown": "one" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let base = format!("/api/spaces/eng/pages/{}", created["page"]["id"]);
+        for (text, v) in [("two", 1), ("three", 2)] {
+            let res = app
+                .clone()
+                .oneshot(send(
+                    "PUT",
+                    &base,
+                    Some(json!({ "markdown": text, "base_version": v })),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+        let res = app
+            .clone()
+            .oneshot(send("POST", &format!("{base}/versions/1/restore"), None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let page = json_body(res).await;
+        assert_eq!(page["page"]["version"], 4);
+        assert_eq!(page["page"]["markdown"], "one\n");
+        let list = json_body(
+            app.clone()
+                .oneshot(send("GET", &format!("{base}/versions"), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let versions = list["versions"].as_array().unwrap();
+        assert_eq!(versions.len(), 4);
+        assert_eq!(versions[0]["summary"], "Restored from version 1");
+        // Restoring the text that is already current still adds a version.
+        let again = app
+            .clone()
+            .oneshot(send("POST", &format!("{base}/versions/4/restore"), None))
+            .await
+            .unwrap();
+        assert_eq!(json_body(again).await["page"]["version"], 5);
+        for uri in ["versions/99/restore", "versions/0/restore"] {
+            let res = app
+                .clone()
+                .oneshot(send("POST", &format!("{base}/{uri}"), None))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        }
     }
 
     #[tokio::test]

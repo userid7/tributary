@@ -5,13 +5,14 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/account.js'
   import { space as sp } from '../app/strings/spaces.js'
-  import { history as ht, diffScreen as t } from '../app/strings/history.js'
+  import { history as ht, diffScreen as t, restore as rt } from '../app/strings/history.js'
 
   // Fetched alongside the diff request so the screen stays under the 35 KB first-load budget.
   const panelPromise = import('../parts/DiffPanel.svelte')
@@ -29,6 +30,7 @@
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
   let pageHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let historyHref = $derived(`${pageHref}/history`)
+  let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let crumbs = $derived(
     page
       ? [
@@ -117,6 +119,17 @@
     }
   }
 
+  async function restoreVersion(version) {
+    const res = await api.post(
+      `/api/spaces/${encodeURIComponent(params.key)}/pages/${id}/versions/${version}/restore`,
+    )
+    if (res.ok) {
+      pushToast({ message: rt.done(version, res.data.page.version) })
+      go(pageHref)
+    }
+    return res
+  }
+
   $effect(() => {
     load(params.key, id)
   })
@@ -167,6 +180,7 @@
           {toValue}
           bind:view
           onselect={selectVersions}
+          onrestore={canEdit ? restoreVersion : undefined}
         />
       {:catch}
         <ErrorState title={t.errorTitle} cause={t.error} />

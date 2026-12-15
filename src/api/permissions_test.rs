@@ -295,7 +295,14 @@ fn table() -> Vec<Row> {
             Some(json!({ "parent_id": null, "position": 0 })),
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
-        pending("restore an old version", "editor"),
+        live(
+            "restore an old version",
+            "editor",
+            "POST",
+            "/api/spaces/eng/pages/1/versions/1/restore",
+            None,
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
         pending("upload attachments", "editor"),
         live(
             "delete a page (to trash)",
@@ -511,7 +518,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 32 * ACTORS.len());
+    assert_eq!(ran, 33 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -549,6 +556,7 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "/trash", None),
             ("POST", "/trash/2/restore", None),
             ("DELETE", "/trash/2", None),
+            ("POST", "/pages/1/versions/1/restore", None),
         ] {
             let req = Request::builder()
                 .method(m)
