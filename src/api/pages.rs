@@ -55,6 +55,9 @@ fn page_json(v: &PageView) -> Value {
         "linked_from": v.linked_from.iter()
             .map(|p| json!({ "id": p.id.0, "space_key": p.space_key, "title": p.title, "slug": p.slug }))
             .collect::<Vec<_>>(),
+        "mentioned_in": v.mentioned_in.iter()
+            .map(|p| json!({ "id": p.id.0, "space_key": p.space_key, "title": p.title, "slug": p.slug }))
+            .collect::<Vec<_>>(),
         "updated_by": v.updated_by_name,
         "updated_via": p.updated_via,
         "updated_at": p.updated_at,
@@ -240,6 +243,43 @@ pub async fn move_page(
         })
         .await;
     match moved {
+        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LinkMentionBody {
+    target_id: i64,
+    base_version: u32,
+}
+
+pub async fn link_mention(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Json(body): Json<LinkMentionBody>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .write(move |tx| {
+            pages::link_mention(
+                tx,
+                &user,
+                &key,
+                PageId(id),
+                PageId(body.target_id),
+                body.base_version,
+                &client,
+                now(),
+            )
+        })
+        .await
+    {
         Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
         Err(e) => error_response(e),
     }
@@ -1894,5 +1934,176 @@ mod tests {
         assert!(events.iter().any(|e| e["action"] == "page.restored"));
         assert!(events.iter().any(|e| e["action"] == "page.deleted"));
         let _ = c_id;
+    }
+
+    #[tokio::test]
+    async fn mentioned_in_and_link_mention_endpoints_enforce_roles_and_handle_conflicts() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed", PW, false, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Vw", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let app = router(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let ed_cookie = login(&app, "ed").await;
+        let vw_cookie = login(&app, "vw").await;
+        let nobody_cookie = login(&app, "nobody").await;
+
+        let req_with = |method: &str, path: &str, cookie: &str, body: Option<Value>| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                .unwrap()
+        };
+
+        let target = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ed_cookie,
+                    Some(json!({ "title": "Deploy Guide", "markdown": "Overview" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let t_id = target["page"]["id"].as_i64().unwrap();
+
+        let mentioning = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ed_cookie,
+                    Some(json!({ "title": "Checklist", "markdown": "Read deploy guide first." })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let m_id = mentioning["page"]["id"].as_i64().unwrap();
+
+        // GET target includes mentioned_in with Checklist.
+        let get_res = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "GET",
+                    &format!("/api/spaces/eng/pages/{t_id}"),
+                    &vw_cookie,
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            get_res["page"]["mentioned_in"],
+            json!([{ "id": m_id, "space_key": "eng", "title": "Checklist", "slug": "checklist" }])
+        );
+
+        // Viewer gets 403; no-role gets 404.
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    &format!("/api/spaces/eng/pages/{m_id}/link-mention"),
+                    &vw_cookie,
+                    Some(json!({ "target_id": t_id, "base_version": 1 })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    &format!("/api/spaces/eng/pages/{m_id}/link-mention"),
+                    &nobody_cookie,
+                    Some(json!({ "target_id": t_id, "base_version": 1 })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Stale base_version gets 409 conflict with current.
+        let conflict = app
+            .clone()
+            .oneshot(req_with(
+                "POST",
+                &format!("/api/spaces/eng/pages/{m_id}/link-mention"),
+                &ed_cookie,
+                Some(json!({ "target_id": t_id, "base_version": 99 })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(conflict.status(), StatusCode::CONFLICT);
+        let conflict_json = json_body(conflict).await;
+        assert_eq!(conflict_json["code"], "conflict");
+        assert_eq!(conflict_json["current"], 1);
+
+        // Editor succeeds with 200 {page} and updates target's linked_from / mentioned_in.
+        let link_res = app
+            .clone()
+            .oneshot(req_with(
+                "POST",
+                &format!("/api/spaces/eng/pages/{m_id}/link-mention"),
+                &ed_cookie,
+                Some(json!({ "target_id": t_id, "base_version": 1 })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(link_res.status(), StatusCode::OK);
+        let link_json = json_body(link_res).await;
+        assert_eq!(link_json["page"]["version"], 2);
+        assert_eq!(
+            link_json["page"]["markdown"],
+            "Read [[Deploy Guide|deploy guide]] first.\n"
+        );
+
+        let after_res = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "GET",
+                    &format!("/api/spaces/eng/pages/{t_id}"),
+                    &vw_cookie,
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(after_res["page"]["mentioned_in"], json!([]));
+        assert_eq!(
+            after_res["page"]["linked_from"],
+            json!([{ "id": m_id, "space_key": "eng", "title": "Checklist", "slug": "checklist" }])
+        );
     }
 }

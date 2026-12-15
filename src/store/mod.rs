@@ -322,6 +322,15 @@ pub trait PageStore {
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
     /// Live pages in live spaces visible to `user_id` that link to `to`, ordered by title then id.
     fn backlinks(&mut self, to: PageId, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>>;
+    /// Live pages in live spaces visible to `user_id` whose body contains `title` as a phrase
+    /// without linking to `page`, excluding `page` itself, up to 20 ordered by title then id.
+    fn mentioned_in(
+        &mut self,
+        page: PageId,
+        title: &str,
+        user_id: UserId,
+        site_admin: bool,
+    ) -> Result<Vec<PageRef>>;
     /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
     /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
