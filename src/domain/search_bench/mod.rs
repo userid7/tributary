@@ -3,6 +3,7 @@
 //! same domain `search` the API uses, and prints top-1 and top-3 hit rates.
 //! Run: `cargo test search_bench -- --nocapture`. Export for the load test:
 //! `TRIB_BENCH_EXPORT=corpus.jsonl cargo test export_corpus` (also writes corpus.jsonl.queries.json).
+//! `TRIB_BENCH_PAGES=10000` makes a bigger export; the benchmark itself always uses 2,400.
 
 mod corpus;
 mod hand;
@@ -82,8 +83,13 @@ fn export_corpus() {
     let Ok(path) = std::env::var("TRIB_BENCH_EXPORT") else {
         return;
     };
+    // TRIB_BENCH_PAGES sets the page count (default 2,400); the load test check uses 10,000.
+    let pages = std::env::var("TRIB_BENCH_PAGES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(corpus::TOTAL_PAGES);
     let mut out = String::new();
-    for p in corpus::build() {
+    for p in corpus::build_sized(pages) {
         let line =
             serde_json::json!({ "space": p.space, "title": p.title, "markdown": p.markdown });
         out.push_str(&format!("{line}\n"));
