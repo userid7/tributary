@@ -1,7 +1,7 @@
 //! Pages. Thin: parse, call `domain::pages`, serialise.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
 use crate::domain::{Error, PageId};
-use crate::store::TreeNode;
+use crate::store::{TreeNode, VersionMeta};
 
 fn tree_node_json(n: &TreeNode) -> Value {
     json!({
@@ -20,6 +20,17 @@ fn tree_node_json(n: &TreeNode) -> Value {
         "title": n.title,
         "slug": n.slug,
         "position": n.position,
+    })
+}
+
+fn version_meta_json(v: &VersionMeta) -> Value {
+    json!({
+        "version": v.version,
+        "title": v.title,
+        "author": v.author_name,
+        "via": v.via,
+        "summary": v.summary,
+        "created_at": v.created_at,
     })
 }
 
@@ -185,6 +196,88 @@ pub async fn update(
                 Err(e) => error_response(e),
             }
         }
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct VersionsQuery {
+    cursor: Option<String>,
+    limit: Option<u32>,
+}
+
+pub async fn versions(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path((key, id)): Path<(String, String)>,
+    Query(q): Query<VersionsQuery>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .read(move |tx| {
+            pages::list_versions(tx, &user, &key, PageId(id), q.cursor.as_deref(), q.limit)
+        })
+        .await
+    {
+        Ok(list) => Json(json!({
+            "versions": list.versions.iter().map(version_meta_json).collect::<Vec<_>>(),
+            "next_cursor": list.next_cursor,
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DiffQuery {
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn parse_version_param(raw: Option<&str>) -> Result<Option<u32>, Error> {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let v = s
+        .parse::<u32>()
+        .map_err(|_| Error::Invalid("Invalid version number."))?;
+    if v == 0 {
+        return Err(Error::Invalid("Invalid version number."));
+    }
+    Ok(Some(v))
+}
+
+pub async fn diff(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path((key, id)): Path<(String, String)>,
+    Query(q): Query<DiffQuery>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    let from_raw = q.from;
+    let to_raw = q.to;
+    match st
+        .db
+        .read(move |tx| {
+            // Check space visibility before query parsing so hidden spaces always return 404.
+            crate::domain::spaces::get_space(tx, &user, &key)?;
+            let from = parse_version_param(from_raw.as_deref())?;
+            let to = parse_version_param(to_raw.as_deref())?;
+            pages::version_diff(tx, &user, &key, PageId(id), from, to)
+        })
+        .await
+    {
+        Ok(v) => Json(json!({
+            "from": v.from.as_ref().map(version_meta_json),
+            "to": version_meta_json(&v.to),
+            "diff": v.diff,
+        }))
+        .into_response(),
         Err(e) => error_response(e),
     }
 }
@@ -464,5 +557,211 @@ mod tests {
         let kept = json_body(kept).await;
         assert_eq!(kept["page"]["version"], 3);
         assert_eq!(kept["page"]["updated_by"], "Bob");
+    }
+
+    #[tokio::test]
+    async fn history_and_diff_endpoints_paginate_compare_versions_and_enforce_visibility() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed Editor", PW, false, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Vic Viewer", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let (ed, vw, nobody) = (
+            login(&app, "ed").await,
+            login(&app, "vw").await,
+            login(&app, "nobody").await,
+        );
+        let send = |method: &str, uri: &str, cookie: &str, body: Option<Value>| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                .unwrap()
+        };
+
+        let created = json_body(
+            app.clone()
+                .oneshot(send(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ed,
+                    Some(json!({ "title": "Guide", "markdown": "line one\nline two", "summary": "created" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = created["page"]["id"].as_i64().unwrap();
+        let base_url = format!("/api/spaces/eng/pages/{id}");
+
+        assert_eq!(
+            app.clone()
+                .oneshot(send(
+                    "PUT",
+                    &base_url,
+                    &ed,
+                    Some(json!({ "markdown": "line one\nline two edited", "summary": "second", "base_version": 1 })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(send(
+                    "PUT",
+                    &base_url,
+                    &ed,
+                    Some(json!({ "markdown": "line one\nline three\nline four", "summary": "third", "base_version": 2 })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Unauthenticated is 401; non-member is 404 (even with bad query params).
+        for path in [
+            format!("{base_url}/versions"),
+            format!("{base_url}/diff?from=1&to=3"),
+        ] {
+            let unauth = app
+                .clone()
+                .oneshot(Request::get(&path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+            let hidden = app
+                .clone()
+                .oneshot(send("GET", &path, &nobody, None))
+                .await
+                .unwrap();
+            assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(send("GET", &format!("{base_url}/diff?to=abc"), &nobody, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Viewer reads paginated history newest first.
+        let p1_res = app
+            .clone()
+            .oneshot(send("GET", &format!("{base_url}/versions?limit=2"), &vw, None))
+            .await
+            .unwrap();
+        assert_eq!(p1_res.status(), StatusCode::OK);
+        let p1 = json_body(p1_res).await;
+        assert_eq!(p1["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(p1["versions"][0]["version"], 3);
+        assert_eq!(p1["versions"][0]["author"], "Ed Editor");
+        assert_eq!(p1["versions"][0]["summary"], "third");
+        assert_eq!(p1["versions"][1]["version"], 2);
+        let cursor = p1["next_cursor"].as_str().unwrap();
+
+        let p2_res = app
+            .clone()
+            .oneshot(send(
+                "GET",
+                &format!("{base_url}/versions?limit=2&cursor={cursor}"),
+                &vw,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(p2_res.status(), StatusCode::OK);
+        let p2 = json_body(p2_res).await;
+        assert_eq!(p2["versions"].as_array().unwrap().len(), 1);
+        assert_eq!(p2["versions"][0]["version"], 1);
+        assert!(p2["next_cursor"].is_null());
+
+        // Viewer compares non-adjacent versions v1 -> v3.
+        let d13_res = app
+            .clone()
+            .oneshot(send("GET", &format!("{base_url}/diff?from=1&to=3"), &vw, None))
+            .await
+            .unwrap();
+        assert_eq!(d13_res.status(), StatusCode::OK);
+        let d13 = json_body(d13_res).await;
+        assert_eq!(d13["from"]["version"], 1);
+        assert_eq!(d13["to"]["version"], 3);
+        assert!(
+            d13["diff"]["inline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["op"] == "delete" && s["text"] == "two")
+        );
+        assert!(
+            d13["diff"]["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|l| l["op"] == "insert" && l["text"] == "line four")
+        );
+
+        // Omitting `from` defaults to `to - 1` (and empty base when `to=1`).
+        let d_prev = json_body(
+            app.clone()
+                .oneshot(send("GET", &format!("{base_url}/diff?from=&to=3"), &vw, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(d_prev["from"]["version"], 2);
+        assert_eq!(d_prev["to"]["version"], 3);
+
+        let d_v1 = json_body(
+            app.clone()
+                .oneshot(send("GET", &format!("{base_url}/diff?to=1"), &vw, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(d_v1["from"].is_null());
+        assert_eq!(d_v1["to"]["version"], 1);
+
+        // Bad version param is 422; missing version is 404.
+        assert_eq!(
+            app.clone()
+                .oneshot(send("GET", &format!("{base_url}/diff?to=0"), &vw, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(send("GET", &format!("{base_url}/diff?from=1&to=99"), &vw, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
     }
 }
