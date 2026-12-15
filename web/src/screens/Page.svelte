@@ -1,5 +1,6 @@
 <script>
   import Header from '../parts/Header.svelte'
+  import SpaceTree from '../parts/SpaceTree.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import ActorLine from '../parts/ActorLine.svelte'
   import PageContent from '../parts/PageContent.svelte'
@@ -66,7 +67,11 @@
   ontheme={toggleTheme}
   themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
 />
-<main class="main">
+<div class="space-shell">
+  {#if status !== 'missing'}
+    <SpaceTree key={params.key} currentId={Number.isInteger(id) ? id : undefined} {canEdit} />
+  {/if}
+  <main class="main">
   {#if status === 'loading'}
     <Loading variant="rows" label={t.loading} />
   {:else if status === 'missing'}
@@ -101,10 +106,18 @@
       />
     </article>
   {/if}
-</main>
+  </main>
+</div>
 
 <style>
+  .space-shell {
+    display: flex;
+    min-height: calc(100vh - var(--header-h));
+  }
+
   .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
@@ -133,6 +146,12 @@
     letter-spacing: var(--t-h2-ls);
     font-weight: 700;
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 1023px) {
+    .space-shell {
+      flex-direction: column;
+    }
   }
 
   @media (max-width: 639px) {

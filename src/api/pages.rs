@@ -11,6 +11,17 @@ use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, PageView};
 use crate::domain::{Error, PageId};
+use crate::store::TreeNode;
+
+fn tree_node_json(n: &TreeNode) -> Value {
+    json!({
+        "id": n.id.0,
+        "parent_id": n.parent_id.map(|i| i.0),
+        "title": n.title,
+        "slug": n.slug,
+        "position": n.position,
+    })
+}
 
 fn page_json(v: &PageView) -> Value {
     let p = &v.page;
@@ -88,5 +99,166 @@ pub async fn get(
     {
         Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
         Err(e) => error_response(e),
+    }
+}
+
+pub async fn tree(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st.db.read(move |tx| pages::get_tree(tx, &user, &key)).await {
+        Ok(nodes) => Json(json!({
+            "pages": nodes.iter().map(tree_node_json).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use crate::api::{ApiConfig, router};
+    use crate::domain::spaces::Role;
+    use crate::store::NewSpace;
+    use crate::store::sqlite::Db;
+
+    const PW: &str = "correct horse battery";
+
+    async fn json_body(res: axum::response::Response) -> Value {
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn login(app: &axum::Router, user: &str) -> String {
+        let req = Request::post("/api/login")
+            .header(header::HOST, "wiki.example.com")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(
+                json!({ "username": user, "password": PW }).to_string(),
+            ))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        res.headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn tree_endpoint_returns_flat_nodes_enforces_visibility_and_requires_auth() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed", PW, false, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Vw", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let ed_cookie = login(&app, "ed").await;
+        let vw_cookie = login(&app, "vw").await;
+        let nobody_cookie = login(&app, "nobody").await;
+
+        // Anonymous is 401.
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::get("/api/spaces/eng/tree")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // No role is 404.
+        let hidden = app
+            .clone()
+            .oneshot(
+                Request::get("/api/spaces/eng/tree")
+                    .header(header::COOKIE, &nobody_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+
+        // Create two roots and a child under the first root.
+        let create = |title: &str, parent_id: Option<i64>| {
+            let mut body = json!({ "title": title, "markdown": "hi" });
+            if let Some(p) = parent_id {
+                body["parent_id"] = json!(p);
+            }
+            Request::post("/api/spaces/eng/pages")
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, &ed_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let r1 = json_body(app.clone().oneshot(create("Guides", None)).await.unwrap()).await;
+        let r1_id = r1["page"]["id"].as_i64().unwrap();
+        let r2 = json_body(app.clone().oneshot(create("Notes", None)).await.unwrap()).await;
+        let r2_id = r2["page"]["id"].as_i64().unwrap();
+        let c1 = json_body(
+            app.clone()
+                .oneshot(create("Setup", Some(r1_id)))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let c1_id = c1["page"]["id"].as_i64().unwrap();
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/spaces/eng/tree")
+                    .header(header::COOKIE, &vw_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = json_body(res).await;
+        assert_eq!(
+            body,
+            json!({
+                "pages": [
+                    { "id": r1_id, "parent_id": null, "title": "Guides", "slug": "guides", "position": 0 },
+                    { "id": r2_id, "parent_id": null, "title": "Notes", "slug": "notes", "position": 1 },
+                    { "id": c1_id, "parent_id": r1_id, "title": "Setup", "slug": "setup", "position": 0 },
+                ]
+            })
+        );
     }
 }

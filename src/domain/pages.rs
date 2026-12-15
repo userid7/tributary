@@ -127,6 +127,13 @@ pub fn create_page(
     get_page(tx, actor, key, saved.id)
 }
 
+/// Viewers and above. Returns every live page in the space ordered by parent then position.
+/// Visibility goes through `spaces::get_space` so a hidden space returns `NotFound`.
+pub fn get_tree(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Vec<TreeNode>> {
+    let view = spaces::get_space(tx, actor, key)?;
+    tx.tree(view.space.id)
+}
+
 /// Viewers and above. A page id from another space, a deleted page and a space you cannot
 /// see are all `NotFound`.
 pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<PageView> {
@@ -416,6 +423,123 @@ mod tests {
                 .unwrap();
             assert_eq!(e.event.space_id.map(|s| s.0), Some(1));
             assert_eq!(e.event.target_type.as_deref(), Some("page"));
+        });
+    }
+
+    #[test]
+    fn get_tree_orders_by_parent_then_position_hides_deleted_and_checks_visibility() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let a = make(&db, &ed, "eng", None, "Root A", "").await.unwrap();
+            let b = make(&db, &ed, "eng", None, "Root B", "").await.unwrap();
+            let c1 = make(&db, &ed, "eng", Some(a.page.id), "Child 1", "")
+                .await
+                .unwrap();
+            let c2 = make(&db, &ed, "eng", Some(a.page.id), "Child 2", "")
+                .await
+                .unwrap();
+            let gone = make(&db, &ed, "eng", Some(b.page.id), "Gone", "")
+                .await
+                .unwrap();
+            let gone_id = gone.page.id;
+            let ed_id = ed.id;
+            db.write(move |tx| tx.set_deleted(gone_id, Some(ed_id), 60))
+                .await
+                .unwrap();
+
+            let nodes = db.read(move |tx| get_tree(tx, &vw, "eng")).await.unwrap();
+            let summary: Vec<_> = nodes
+                .iter()
+                .map(|n| {
+                    (
+                        n.id,
+                        n.parent_id,
+                        n.title.as_str(),
+                        n.slug.as_str(),
+                        n.position,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                summary,
+                vec![
+                    (a.page.id, None, "Root A", "root-a", 0),
+                    (b.page.id, None, "Root B", "root-b", 1),
+                    (c1.page.id, Some(a.page.id), "Child 1", "child-1", 0),
+                    (c2.page.id, Some(a.page.id), "Child 2", "child-2", 1),
+                ]
+            );
+
+            let err = db
+                .read(move |tx| get_tree(tx, &nobody, "eng"))
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::NotFound));
+        });
+    }
+
+    #[test]
+    fn get_tree_returns_all_1000_pages_several_levels_deep() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let ed_id = ed.id;
+            db.write(move |tx| {
+                let eng = tx.space_id_by_key("eng")?.unwrap();
+                let mut parents_by_level: Vec<Vec<PageId>> = Vec::new();
+                let mut created = 0usize;
+                // 5 levels: 10 roots, 90 at depth 2, 300 at depth 3, 300 at depth 4, 300 at depth 5.
+                for (depth, count) in [(0, 10usize), (1, 90), (2, 300), (3, 300), (4, 300)] {
+                    let mut level_ids = Vec::with_capacity(count);
+                    for i in 0..count {
+                        let parent_id = if depth == 0 {
+                            None
+                        } else {
+                            let prev = &parents_by_level[depth - 1];
+                            Some(prev[i % prev.len()])
+                        };
+                        created += 1;
+                        let title = format!("Page {created:04}");
+                        let saved = tx.save_page(&PageWrite {
+                            id: None,
+                            space_id: eng,
+                            parent_id,
+                            position: (i as i64),
+                            slug: format!("page-{created:04}"),
+                            title,
+                            body: String::new(),
+                            base_version: None,
+                            actor_id: ed_id,
+                            via: None,
+                            summary: String::new(),
+                            now: 100,
+                        })?;
+                        level_ids.push(saved.id);
+                    }
+                    parents_by_level.push(level_ids);
+                }
+                assert_eq!(created, 1000);
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+            let nodes = db.read(move |tx| get_tree(tx, &vw, "eng")).await.unwrap();
+            assert_eq!(nodes.len(), 1000);
+            // Roots come first (parent_id None), and the deepest node has a parent chain of 4.
+            assert!(nodes.iter().take(10).all(|n| n.parent_id.is_none()));
+            let by_id: HashMap<PageId, Option<PageId>> =
+                nodes.iter().map(|n| (n.id, n.parent_id)).collect();
+            let mut max_depth = 0usize;
+            for n in &nodes {
+                let mut depth = 1;
+                let mut cur = n.parent_id;
+                while let Some(p) = cur {
+                    depth += 1;
+                    cur = by_id[&p];
+                }
+                max_depth = max_depth.max(depth);
+            }
+            assert_eq!(max_depth, 5);
         });
     }
 }

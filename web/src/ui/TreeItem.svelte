@@ -29,6 +29,7 @@
 
   function handleRowClick(event) {
     if (shouldIgnoreClick?.()) return
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
     if (event.target.closest?.('.toggle')) return
     onactivate?.(item)
   }
@@ -72,7 +73,7 @@
     {/if}
 
     {#if item.href}
-      <a id={labelId} class="label" href={item.href} tabindex="-1">{item.label}</a>
+      <a id={labelId} class="label" href={item.href} aria-current={isSelected ? 'page' : undefined} tabindex="-1">{item.label}</a>
     {:else}
       <span id={labelId} class="label">{item.label}</span>
     {/if}

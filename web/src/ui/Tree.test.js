@@ -70,6 +70,8 @@ describe('Tree and TreeItem', () => {
     expect(setup.getAttribute('aria-level')).toBe('2')
     expect(setup.getAttribute('aria-expanded')).toBe('false')
     expect(setup.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Local setup' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Overview' }).hasAttribute('aria-current')).toBe(false)
 
     expect(deploy.getAttribute('aria-level')).toBe('2')
     expect(changelog.getAttribute('aria-level')).toBe('1')

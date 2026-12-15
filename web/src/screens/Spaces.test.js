@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { clearTreeCache } from '../app/spaceTree.svelte.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -166,7 +167,10 @@ describe('Create space', () => {
 
 describe('Space home', () => {
   const view = (role, description = '') => ({ key: 'eng', name: 'Engineering', description, role })
-  beforeEach(() => visit('/s/eng'))
+  beforeEach(() => {
+    clearTreeCache()
+    visit('/s/eng')
+  })
 
   it('editors see the empty state with a Create the first page link', async () => {
     as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('editor', 'How we build.') }))
@@ -198,5 +202,24 @@ describe('Space home', () => {
     render(App)
     expect(await screen.findByText(/Couldn't load this space/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('shows the page tree in the sidebar and lists top-level pages when populated', async () => {
+    as(member, (url) => {
+      if (url === '/api/spaces/eng') return json(200, { space: view('editor') })
+      if (url === '/api/spaces/eng/tree') {
+        return json(200, {
+          pages: [
+            { id: 1, parent_id: null, title: 'Guides', slug: 'guides', position: 0 },
+            { id: 2, parent_id: 1, title: 'Setup', slug: 'setup', position: 0 },
+          ],
+        })
+      }
+    })
+    render(App)
+    const tree = await screen.findByRole('tree', { name: 'Pages' })
+    expect(within(tree).getByRole('treeitem', { name: 'Guides' })).toBeTruthy()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Guides' })).toBeTruthy()
+    expect(screen.getByText('1 subpage')).toBeTruthy()
   })
 })
