@@ -18,15 +18,20 @@
   let status = $state('idle')
   let results = $state([])
   let hasMore = $state(false)
+  let exact = $state(false)
+  let correctedQuery = $state(null)
+  let originalQuery = $state(null)
+  let partial = $state(false)
 
   let timer = null
   let seq = 0
   let lastSearch = null
 
-  function searchUrl(q, sp) {
+  function searchUrl(q, sp, ex) {
     const params = new URLSearchParams()
     if (q.trim()) params.set('q', q.trim())
     if (sp) params.set('space', sp)
+    if (ex) params.set('exact', '1')
     const qs = params.toString()
     return qs ? `/search?${qs}` : '/search'
   }
@@ -36,22 +41,28 @@
     if (res.ok) spaces = res.data.spaces
   }
 
-  async function runSearch(q, sp) {
+  async function runSearch(q, sp, ex = false) {
     const id = ++seq
     if (!hasSearchTerm(q)) {
       results = []
       hasMore = false
+      correctedQuery = originalQuery = null
+      partial = false
       status = 'idle'
       return
     }
     status = 'loading'
     const params = new URLSearchParams({ q: q.trim() })
     if (sp) params.set('space', sp)
+    if (ex) params.set('exact', '1')
     const res = await api.get(`/api/search?${params.toString()}`)
     if (id !== seq) return
     if (res.ok) {
       results = res.data.results
       hasMore = Boolean(res.data.has_more)
+      correctedQuery = res.data.corrected_query ?? null
+      originalQuery = res.data.original_query ?? null
+      partial = Boolean(res.data.partial)
       status = 'ready'
     } else {
       status = 'error'
@@ -59,22 +70,29 @@
   }
 
   function applyUrlAndSearch(q, sp, replace = true) {
-    const next = searchUrl(q, sp)
+    const next = searchUrl(q, sp, exact)
     const targetSearch = next.includes('?') ? next.slice(next.indexOf('?')) : ''
     lastSearch = targetSearch
     go(next, { replace })
-    runSearch(q, sp)
+    runSearch(q, sp, exact)
   }
 
   function onInput() {
     clearTimeout(timer)
+    exact = false
     timer = setTimeout(() => {
       applyUrlAndSearch(query, space, true)
     }, 150)
   }
 
+  function searchOriginal() {
+    exact = true
+    applyUrlAndSearch(originalQuery ?? query, space, false)
+  }
+
   function onSubmit(raw) {
     clearTimeout(timer)
+    exact = false
     query = raw ?? query
     applyUrlAndSearch(query, space, false)
   }
@@ -98,11 +116,13 @@
     const params = new URLSearchParams(current)
     const q = params.get('q') ?? ''
     const sp = params.get('space') ?? ''
+    const ex = params.get('exact') === '1'
     untrack(() => {
       clearTimeout(timer)
       query = q
       space = sp
-      runSearch(q, sp)
+      exact = ex
+      runSearch(q, sp, ex)
     })
   })
 
@@ -143,9 +163,13 @@
       {spaces}
       {results}
       {hasMore}
+      {correctedQuery}
+      {originalQuery}
+      {partial}
+      onsearchoriginal={searchOriginal}
       onspacechange={onSpaceChange}
       onclearspace={clearSpace}
-      onretry={() => runSearch(query, space)}
+      onretry={() => runSearch(query, space, exact)}
     />
   </div>
 </main>

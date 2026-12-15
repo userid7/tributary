@@ -1,5 +1,6 @@
 <script>
   import Select from '../ui/Select.svelte'
+  import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -17,7 +18,11 @@
     spaces = [],
     results = [],
     hasMore = false,
+    correctedQuery = null,
+    originalQuery = null,
+    partial = false,
     loadingDelay = 300,
+    onsearchoriginal = undefined,
     onspacechange = undefined,
     onclearspace = undefined,
     onretry = undefined,
@@ -45,6 +50,17 @@
       />
     </div>
   </div>
+
+  {#if status === 'ready' && results.length > 0 && correctedQuery}
+    <p class="notice" role="status">
+      {t.showingFor} <strong>{correctedQuery}</strong>.
+      <Button variant="ghost" size="mini" onclick={onsearchoriginal}>
+        {t.searchInstead(originalQuery)}
+      </Button>
+    </p>
+  {:else if status === 'ready' && results.length > 0 && partial}
+    <p class="notice" role="status">{t.partial}</p>
+  {/if}
 
   {#if status === 'idle'}
     <EmptyState title={t.promptTitle} cause={t.prompt} />
@@ -102,6 +118,13 @@
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
     color: var(--ink-muted);
+  }
+
+  .notice {
+    margin: 0;
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    color: var(--ink);
   }
 
   .filter {

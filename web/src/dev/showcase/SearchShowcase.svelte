@@ -51,7 +51,7 @@
 <section class="panel">
   <h2>Search</h2>
   <p class="note">
-    Header search bar and the search results view (DESIGN 5.2, 5.22, 6): empty, loading, results with mark highlights, no match, and error. Sample content.
+    Header search bar and the search results view (DESIGN 5.2, 5.22, 6): empty, loading, results with mark highlights, no match, spelling corrected, partial match, and error. Sample content.
   </p>
 
   <div class="group">
@@ -83,6 +83,32 @@
       query="deploy"
       spaces={sampleSpaces}
       results={sampleResults}
+      onspacechange={noop}
+    />
+  </div>
+
+  <div class="group">
+    <h3>Spelling corrected (link searches the original words)</h3>
+    <SearchResults
+      status="ready"
+      query="deploymnet"
+      spaces={sampleSpaces}
+      results={sampleResults}
+      correctedQuery="deployment"
+      originalQuery="deploymnet"
+      onspacechange={noop}
+      onsearchoriginal={noop}
+    />
+  </div>
+
+  <div class="group">
+    <h3>Partial match (no page has every word)</h3>
+    <SearchResults
+      status="ready"
+      query="what to do when the deploy fails"
+      spaces={sampleSpaces}
+      results={sampleResults}
+      partial
       onspacechange={noop}
     />
   </div>
