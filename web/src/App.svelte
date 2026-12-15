@@ -47,11 +47,28 @@
 
   // Temporary password: only Choose a new password (and Log out) until it is changed.
   let ChoosePassword = $state(null)
+  let QuickSwitcher = $state(null)
+  let switcherOpen = $state(false)
   $effect(() => {
     if (session.status === 'must_change' && !ChoosePassword)
       import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default), () => {})
     if (session.status === 'in' && !session.search)
       import('./parts/HeaderSearch.svelte').then((m) => (session.search = m.default), () => {})
+  })
+
+  $effect(() => {
+    if (session.status !== 'in') return
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (!switcherOpen && document.querySelector('[role="dialog"][aria-modal="true"]')) return
+        switcherOpen = !switcherOpen
+        if (switcherOpen && !QuickSwitcher)
+          import('./parts/QuickSwitcher.svelte').then((m) => (QuickSwitcher = m.default), () => {})
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   })
 
   loadSession()
@@ -79,6 +96,7 @@
 {/if}
 
 {#if ToastHost}<ToastHost />{/if}
+{#if QuickSwitcher}<QuickSwitcher bind:open={switcherOpen} />{/if}
 
 <style>
   .not-found {
