@@ -2,8 +2,8 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    Page, PageStore, PageVersion, PageWrite, RecentChange, RecentQuery, Saved, SearchHit,
-    SearchQuery, TreeNode,
+    DeletedSubtree, Page, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
+    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TrashEntry, TreeNode,
 };
 
 use super::{SqliteTx, storage_err};
@@ -168,7 +168,8 @@ impl PageStore for SqliteTx<'_> {
         let updated = self
             .conn
             .execute(
-                "UPDATE pages SET deleted_at = ?1, deleted_by = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+                "UPDATE pages SET deleted_at = ?1, deleted_by = ?2, trash_root_id = id
+                 WHERE id = ?3 AND deleted_at IS NULL",
                 params![at, by.map(|u| u.0), id.0],
             )
             .map_err(storage_err)?;
@@ -443,6 +444,300 @@ impl PageStore for SqliteTx<'_> {
         renumber_siblings(self.conn, &new_siblings)?;
         Ok(())
     }
+
+    fn delete_subtree(
+        &mut self,
+        space: SpaceId,
+        id: PageId,
+        by: UserId,
+        at: i64,
+    ) -> Result<DeletedSubtree> {
+        let Some((title, old_parent)) = self
+            .conn
+            .query_row(
+                "SELECT title, parent_id FROM pages WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NULL",
+                params![id.0, space.0],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.map(PageId))),
+            )
+            .optional()
+            .map_err(storage_err)?
+        else {
+            return Err(Error::NotFound);
+        };
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "WITH RECURSIVE sub(id) AS (
+                   SELECT id FROM pages WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NULL
+                   UNION ALL
+                   SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id
+                    WHERE p.space_id = ?2 AND p.deleted_at IS NULL
+                 )
+                 SELECT id FROM sub ORDER BY id",
+            )
+            .map_err(storage_err)?;
+        let deleted_ids: Vec<PageId> = stmt
+            .query_map(params![id.0, space.0], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)?;
+
+        let id_params: Vec<rusqlite::types::Value> = deleted_ids.iter().map(|i| i.0.into()).collect();
+        let mut update_params: Vec<rusqlite::types::Value> = Vec::with_capacity(3 + id_params.len());
+        update_params.push(at.into());
+        update_params.push(by.0.into());
+        update_params.push(id.0.into());
+        update_params.extend(id_params);
+        let sql = format!(
+            "UPDATE pages SET deleted_at = ?1, deleted_by = ?2, trash_root_id = ?3
+             WHERE id IN ({})",
+            shifted_placeholders(3, deleted_ids.len())
+        );
+        self.conn
+            .execute(&sql, rusqlite::params_from_iter(update_params))
+            .map_err(storage_err)?;
+
+        let siblings = live_siblings_excluding(self.conn, space, old_parent, id)?;
+        renumber_siblings(self.conn, &siblings)?;
+
+        Ok(DeletedSubtree {
+            id,
+            title,
+            deleted_ids,
+        })
+    }
+
+    fn list_trash(&mut self, space: SpaceId) -> Result<Vec<TrashEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.id, p.title, p.deleted_by, u.display_name, p.deleted_at,
+                        (SELECT COUNT(*) FROM pages c
+                         WHERE c.space_id = p.space_id AND c.trash_root_id = p.id
+                           AND c.id != p.id AND c.deleted_at IS NOT NULL) AS child_count
+                 FROM pages p
+                 LEFT JOIN users u ON u.id = p.deleted_by
+                 WHERE p.space_id = ?1
+                   AND p.deleted_at IS NOT NULL
+                   AND (p.trash_root_id = p.id OR p.trash_root_id IS NULL)
+                 ORDER BY p.deleted_at DESC, p.id DESC",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                Ok(TrashEntry {
+                    id: PageId(r.get(0)?),
+                    title: r.get(1)?,
+                    deleted_by: r.get::<_, Option<i64>>(2)?.map(UserId),
+                    deleted_by_name: r.get(3)?,
+                    deleted_at: r.get(4)?,
+                    child_count: r.get::<_, u32>(5)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn restore_subtree(&mut self, space: SpaceId, id: PageId) -> Result<RestoredSubtree> {
+        let Some((title, old_parent)) = self
+            .conn
+            .query_row(
+                "SELECT title, parent_id FROM pages
+                 WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NOT NULL
+                   AND (trash_root_id = id OR trash_root_id IS NULL)",
+                params![id.0, space.0],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.map(PageId))),
+            )
+            .optional()
+            .map_err(storage_err)?
+        else {
+            return Err(Error::NotFound);
+        };
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id FROM pages
+                 WHERE space_id = ?1 AND deleted_at IS NOT NULL
+                   AND (trash_root_id = ?2 OR id = ?2)
+                 ORDER BY id",
+            )
+            .map_err(storage_err)?;
+        let restored_ids: Vec<PageId> = stmt
+            .query_map(params![space.0, id.0], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)?;
+
+        let collision: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM pages live
+                 JOIN pages trashed ON trashed.space_id = live.space_id AND trashed.title = live.title
+                 WHERE live.space_id = ?1 AND live.deleted_at IS NULL
+                   AND trashed.deleted_at IS NOT NULL AND (trashed.trash_root_id = ?2 OR trashed.id = ?2)
+                 LIMIT 1",
+                params![space.0, id.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage_err)?;
+        if collision.is_some() {
+            return Err(Error::Invalid(crate::domain::pages::TITLE_TAKEN));
+        }
+
+        let (target_parent, restored_to_top_level) = match old_parent {
+            Some(pid) => {
+                let parent_live: Option<i64> = self
+                    .conn
+                    .query_row(
+                        "SELECT 1 FROM pages WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NULL",
+                        params![pid.0, space.0],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(storage_err)?;
+                if parent_live.is_some() {
+                    (Some(pid), false)
+                } else {
+                    (None, true)
+                }
+            }
+            None => (None, false),
+        };
+
+        let (placeholders, id_params) = in_list(&restored_ids);
+        let sql = format!(
+            "UPDATE pages SET deleted_at = NULL, deleted_by = NULL, trash_root_id = NULL
+             WHERE id IN ({placeholders})"
+        );
+        self.conn
+            .execute(&sql, rusqlite::params_from_iter(id_params))
+            .map_err(|err| {
+                if let rusqlite::Error::SqliteFailure(ref sqlite_err, _) = err
+                    && sqlite_err.extended_code.get() == ffi::SQLITE_CONSTRAINT_UNIQUE
+                {
+                    return Error::Invalid(crate::domain::pages::TITLE_TAKEN);
+                }
+                storage_err(err)
+            })?;
+
+        let mut siblings = live_siblings_excluding(self.conn, space, target_parent, id)?;
+        siblings.push(id);
+        self.conn
+            .execute(
+                "UPDATE pages SET parent_id = ?1 WHERE id = ?2",
+                params![target_parent.map(|p| p.0), id.0],
+            )
+            .map_err(storage_err)?;
+        renumber_siblings(self.conn, &siblings)?;
+
+        Ok(RestoredSubtree {
+            id,
+            title,
+            parent_id: target_parent,
+            restored_to_top_level,
+            restored_ids,
+        })
+    }
+
+    fn purge_subtree(&mut self, space: SpaceId, id: PageId) -> Result<PurgedSubtree> {
+        let Some(title) = self
+            .conn
+            .query_row(
+                "SELECT title FROM pages
+                 WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NOT NULL
+                   AND (trash_root_id = id OR trash_root_id IS NULL)",
+                params![id.0, space.0],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(storage_err)?
+        else {
+            return Err(Error::NotFound);
+        };
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id FROM pages
+                 WHERE space_id = ?1 AND deleted_at IS NOT NULL
+                   AND (trash_root_id = ?2 OR id = ?2)
+                 ORDER BY id",
+            )
+            .map_err(storage_err)?;
+        let purge_ids: Vec<PageId> = stmt
+            .query_map(params![space.0, id.0], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)?;
+        let child_count = purge_ids.len().saturating_sub(1) as u32;
+
+        let (placeholders, id_params) = in_list(&purge_ids);
+        let shifted = shifted_placeholders(purge_ids.len(), purge_ids.len());
+        let mut double_params = Vec::with_capacity(id_params.len() * 2);
+        double_params.extend(id_params.iter().cloned());
+        double_params.extend(id_params.iter().cloned());
+
+        self.conn
+            .execute(
+                &format!("UPDATE pages SET parent_id = NULL WHERE parent_id IN ({placeholders})"),
+                rusqlite::params_from_iter(id_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                &format!(
+                    "UPDATE pages SET trash_root_id = id
+                     WHERE trash_root_id IN ({placeholders}) AND id NOT IN ({shifted})"
+                ),
+                rusqlite::params_from_iter(double_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                &format!("UPDATE pages SET trash_root_id = NULL WHERE id IN ({placeholders})"),
+                rusqlite::params_from_iter(id_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+
+        for table in [
+            "page_versions",
+            "attachments",
+            "comments",
+            "watches",
+            "notifications",
+        ] {
+            self.conn
+                .execute(
+                    &format!("DELETE FROM {table} WHERE page_id IN ({placeholders})"),
+                    rusqlite::params_from_iter(id_params.iter().cloned()),
+                )
+                .map_err(storage_err)?;
+        }
+        self.conn
+            .execute(
+                &format!(
+                    "DELETE FROM page_links WHERE from_page IN ({placeholders}) OR to_page IN ({shifted})"
+                ),
+                rusqlite::params_from_iter(double_params),
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                &format!("DELETE FROM pages WHERE id IN ({placeholders})"),
+                rusqlite::params_from_iter(id_params),
+            )
+            .map_err(storage_err)?;
+
+        Ok(PurgedSubtree {
+            id,
+            title,
+            child_count,
+        })
+    }
 }
 
 fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) {
@@ -486,6 +781,19 @@ fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) 
          LIMIT ?{limit_idx}"
     );
     (sql, params)
+}
+
+fn in_list(ids: &[PageId]) -> (String, Vec<rusqlite::types::Value>) {
+    let placeholders = shifted_placeholders(0, ids.len());
+    let params = ids.iter().map(|id| id.0.into()).collect();
+    (placeholders, params)
+}
+
+fn shifted_placeholders(offset: usize, count: usize) -> String {
+    (1..=count)
+        .map(|i| format!("?{}", offset + i))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn live_siblings_excluding(

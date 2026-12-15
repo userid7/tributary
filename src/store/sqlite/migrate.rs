@@ -5,6 +5,7 @@ use crate::domain::{Error, Result};
 const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("../../../migrations/0001_initial.sql")),
     (2, include_str!("../../../migrations/0002_fts.sql")),
+    (3, include_str!("../../../migrations/0003_trash_root.sql")),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {
