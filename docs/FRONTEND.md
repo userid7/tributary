@@ -57,8 +57,11 @@ web/
       shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
       strings/               UI text, one file per screen, ready for translation
     editor/
-      extensions.js          Tiptap nodes: wiki links, callouts, footnotes, kept syntax
+      extensions.js          Tiptap config for standard Markdown (later: wiki links, callouts, footnotes, kept syntax)
       Editor.svelte          the editor part, lazy-loaded
+      EditorToolbar.svelte   presentational toolbar (items in, clicks out), no Tiptap import
+      icons.js               toolbar icons, registered with Icon when the editor chunk loads
+      fixtures/              standard Markdown files for the round-trip seam
     dev/
       Showcase.svelte        every component in every state, both themes (see §7)
   dist/                      committed build output
@@ -177,7 +180,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 ## 9. Testing
 
 - **Primitives:** one Vitest + `@testing-library/svelte` test per interactive behaviour (Escape closes Menu, Tree arrow keys, Dialog focus trap). Dev dependency only.
-- **Editor:** the M0 round-trip test (`roundtrip.mjs`) becomes a Vitest suite over a folder of Markdown fixtures, including an Obsidian vault sample.
+- **Editor:** the M0 round-trip test (`roundtrip.mjs`) becomes a Vitest suite over a folder of Markdown fixtures (`editor/fixtures/`; the Obsidian sample comes with the nodes for it). Ticket 20 covers the standard Markdown fixtures: `roundtrip.test.js` loads each through the shipped Tiptap config and serialises it, and the output must equal the input apart from table padding, with a second pass changing nothing. The server's half is the Rust test `fixtures_survive_the_normaliser` over the same files (chosen over a JS port of the normaliser, so there is one implementation): Tiptap leaves the fixture alone and the normaliser leaves it alone, so what is typed is what is stored. `Editor.test.js` drives the toolbar buttons and the Markdown shortcuts.
 - **Screens:** a few Playwright flows for M1's exit (log in, open a page, edit, save, see history). Added when CI exists (M4).
 
 ## 10. Not done, on purpose
@@ -294,3 +297,14 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **States:** loading rows, 404 ("doesn't exist, or you don't have access"), server error with Try again; the create form keeps the text on failure and shows a title error under the field.
 - **Budget:** `Page` first load is 32.6 KB of 35 KB gzipped. `PageContent` imports `MermaidBlock` (and with it `Dialog`) only when a page has a diagram; that brought the screen back under budget after the ticket 16 and 17 merges grew the entry chunk.
 - **Showcase:** `dev/showcase/PagesShowcase.svelte` (Breadcrumbs nested and top-level, ActorLine for a person and an agent).
+
+### Built (`web/`, ticket 20: editor and saving)
+
+- **Route (lazy):** `/s/:key/p/:page/edit` (`EditPage.svelte`). It loads the page, shows the title field, the editor, an optional summary field, **Save page** (primary) and Cancel (a link back to the page). Viewers see "You can't edit this page" and no editor is loaded for them. The Page view shows **Edit page** (primary) to editors and admins only.
+- **Editor chunk:** `EditPage` loads `editor/Editor.svelte` with `import()` after the page has loaded, with a loading row meanwhile. Tiptap (core, starter-kit, markdown, list, table) and ProseMirror live only in that chunk: about 155 KB gzipped, never part of any screen's first load. `scripts/budget.mjs` prints the chunk's size and fails if any screen imports it statically. `EditPage` itself is 32.5 KB of 35 KB.
+- **Parts (`editor/`):** `Editor` (props: `markdown`, `labels`; exports `getMarkdown()` and `focus()`; the surface carries `content` and `editor-surface` classes so `content.css` styles both the page and the editor; task list and selected-cell rules live in the part's scoped style) and `EditorToolbar` (props: `label`, `items` of `{id, label, icon?, text?, pressed?, disabled?, gap?, onclick}`; built on `Toolbar` and `ToolbarButton`).
+- **Icons:** the ten toolbar icons live in `editor/icons.js` and register with `Icon` through `extraIcons` (a module export of `Icon.svelte`) when the editor chunk loads, so they cost the first load nothing (adding them to `Icon.svelte` pushed `AdminAudit` over its 40 KB budget).
+- **Save:** sends `{title, markdown, summary, base_version}` where `base_version` is the version loaded. On success it goes to the page. On `409` it shows "Not saved: someone saved this page first" with what to do; on any other failure "Not saved. Your changes are still here. Check your connection and save again.". In every failure the editor, title and summary keep their text and Save works again. A `422` shows under the title.
+- **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
+- **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
+- **Not done here:** the conflict screen (ticket 21), callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
