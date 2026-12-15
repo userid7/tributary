@@ -45,7 +45,7 @@ Each of these is a later decision, not a "maybe this sprint".
 |---|---|
 | Language | Rust (edition 2024, MSRV 1.89) |
 | Deployment | One static binary. A container image is optional and wraps the same binary. |
-| RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. |
+| RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. M1 release build on Windows (2026-12-15, fresh database, one space, a 220 KB page and 50 small pages): 9.5 MB after setup, 26.2 MB peak working set, 13.8 MB after 400 parallel loads of the big page. Responses (p50 / p95, 100 requests each, local curl): page JSON for the big page 9.2 / 31.9 ms, a small page 2.1 / 14.2 ms, tree 1.9 / 21.6 ms, app shell 1.2 / 22.5 ms, search 5.5 / 24.1 ms. Target: under 50 ms. Linux numbers still to measure. |
 | Storage | One SQLite file plus one attachments folder |
 | Runtime dependencies | None. No Node, no Postgres, no Redis. |
 | Licence | AGPL-3.0 |
