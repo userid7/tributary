@@ -134,6 +134,38 @@
     background: var(--sel-bg);
   }
 
+  /* Obsidian syntax kept as written (obsidian.js): shown as code-like text, never edited inside. */
+  .frame :global(.raw) {
+    font-family: var(--font-mono);
+    font-size: var(--t-code);
+    line-height: var(--t-code-lh);
+    background: var(--sunken);
+    border-radius: var(--r-1);
+    padding: calc(var(--s-1) / 2) var(--s-1);
+    white-space: pre-wrap;
+  }
+
+  .frame :global(pre.raw) {
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+    padding: var(--s-3) var(--s-4);
+    margin: var(--s-4) 0;
+    overflow-x: auto;
+  }
+
+  .frame :global(.raw-wikilink) {
+    color: var(--action);
+  }
+
+  .frame :global(.raw-comment) {
+    color: var(--ink-muted);
+  }
+
+  .frame :global(.ProseMirror-selectednode) {
+    outline: 2px solid var(--action);
+  }
+
   .frame :global(.tableWrapper) {
     overflow-x: auto;
   }

@@ -400,7 +400,8 @@ fn obsidian_fixture_renders_and_lists_its_links() {
     assert_eq!(headings(OBSIDIAN).len(), 2);
 }
 
-/// Exactly what Tiptap emits for `See [[Page]] and [[eng:Other|label]]` (web/src/editor/roundtrip.test.js).
+/// What a plain Tiptap (no Obsidian nodes) emits for `See [[Page]] and [[eng:Other|label]]`; agents and
+/// pages from before the Obsidian nodes still send it.
 #[test]
 fn editor_escaped_links_are_restored() {
     let editor_out = "See \\[\\[Page\\]\\] and \\[\\[eng:Other|label\\]\\]\n\n\n\nend";
@@ -411,7 +412,7 @@ fn editor_escaped_links_are_restored() {
 }
 
 /// The Rust half of the editor round-trip seam: the standard Markdown fixtures that Tiptap
-/// reproduces unchanged (web/src/editor/roundtrip.test.js) are also left alone by the server.
+/// reproduces unchanged (web/src/editor/roundtrip.test.js, including obsidian.md) are also left alone by the server.
 #[test]
 fn fixtures_survive_the_normaliser() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/editor/fixtures");
@@ -423,4 +424,55 @@ fn fixtures_survive_the_normaliser() {
         seen += 1;
     }
     assert!(seen >= 6);
+}
+
+/// Math and comment blocks are kept as written: no unescaping, no blank-line collapsing.
+#[test]
+fn normalise_keeps_math_and_comment_blocks_verbatim() {
+    let md = "$$\na \\[\\[ b\n\n\n\\= c\n$$\n\n%%\nnote \\[\\[x\n\n\n\nmore\n%%\n\nafter \\[\\[Page\\]\\]\n";
+    let want = md.replace("after \\[\\[Page\\]\\]", "after [[Page]]");
+    assert_eq!(normalise(md), want);
+    assert_eq!(normalise(&want), want);
+}
+
+/// Everything Obsidian-specific in the editor fixture is kept by the server and still safe to render.
+#[test]
+fn editor_obsidian_fixture_is_kept_and_renders_safely() {
+    let md = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("web/src/editor/fixtures/obsidian.md"),
+    )
+    .unwrap();
+    assert_eq!(normalise(&md), md);
+    let html = render(&md, &pages);
+    assert!(
+        html.contains("<details class=\"callout callout-caution\""),
+        "{html}"
+    );
+    assert!(html.contains("<mark>highlighted</mark>"), "{html}");
+    assert!(
+        !html.contains("multi-line") && !html.contains("hidden comment"),
+        "{html}"
+    );
+    assert!(!html.contains("Deploy day"), "{html}");
+}
+
+#[test]
+fn render_callouts_and_obsidian_syntax_cannot_inject_html() {
+    let html = render(
+        "> [!note]- <img src=x onerror=alert(1)> <script>alert(2)</script>\n> <b onclick=x>body</b> ==<i>m</i>== [[<u>t</u>|\"><svg onload=x>]]\n\n> [!\"onmouseover=\"x]\n> y\n\n---\ntitle: <script>alert(3)</script>\n---\n\n$<script>x</script>$ %%<script>%%\n",
+        &pages,
+    );
+    for bad in [
+        "<script",
+        "<img",
+        "<svg",
+        "<u>",
+        "<b ",
+        "onerror=alert",
+        "onclick=",
+    ] {
+        assert!(!html.contains(bad), "{bad}: {html}");
+    }
+    assert!(!html.contains("\"onmouseover="), "{html}");
 }

@@ -1,6 +1,6 @@
 //! Undo editor escaping of wiki and Obsidian syntax and collapse blank-line runs.
-//! Ported from the M0 prototype. Line-based: fenced code, inline code spans and a leading
-//! front matter block are copied verbatim.
+//! Ported from the M0 prototype. Line-based: fenced code, `$$` math and `%%` comment blocks, inline code spans
+//! and a leading front matter block are copied verbatim.
 
 pub fn normalise(md: &str) -> String {
     let md = md.replace("\r\n", "\n");
@@ -26,7 +26,13 @@ pub fn normalise(md: &str) -> String {
             continue; // blank-line run, or leading blank line
         }
         if let Some(f) = fence {
-            if t.starts_with(f) {
+            // `$$` and `%%` blocks close on a line of exactly that marker; code fences on a prefix
+            let closes = if f.len() == 2 {
+                t.trim() == f
+            } else {
+                t.starts_with(f)
+            };
+            if closes {
                 fence = None;
             }
             out.push_str(line);
@@ -34,6 +40,12 @@ pub fn normalise(md: &str) -> String {
         }
         if t.starts_with("```") || t.starts_with("~~~") {
             fence = Some(&t[..3]);
+            out.push_str(line);
+            continue;
+        }
+        // Obsidian math and comment blocks: opened by a line of just `$$` or `%%`.
+        if t.trim() == "$$" || t.trim() == "%%" {
+            fence = Some(&t[..2]);
             out.push_str(line);
             continue;
         }

@@ -114,7 +114,7 @@ Picked in the [stack deep dive](research/2026-12-14-stack-deep-dive.md). Read it
 | API | JSON under `/api/*`. Handlers parse input, call the same domain functions as MCP, and serialise the result. Page bodies come back as Markdown plus comrak-rendered HTML (safe mode), which the client inserts with `{@html}`. |
 | Database | rusqlite 0.44 `bundled`, hand-rolled pool, `PRAGMA user_version` migrations |
 | Markdown | comrak 1.4 safe mode (raw HTML dropped, no sanitizer needed), `default-features = false`. Extensions on: table, strikethrough, tasklist, autolink, footnotes, inline footnotes, highlight, math dollars, `ofm_callouts`, `ofm_comments`, `ofm_block_ids`, wikilinks (title after pipe), front matter. Module: `src/domain/markdown/`. |
-| Editor | Tiptap 3 + `@tiptap/markdown`, custom nodes for `[[links]]`, alerts and Mermaid; server normalises Markdown on save. Built assets embedded with rust-embed 8.14 |
+| Editor | Tiptap 3 + `@tiptap/markdown`, custom nodes for `[[links]]`, callouts, footnotes, Obsidian syntax kept as atoms (§7) and Mermaid; server normalises Markdown on save. Built assets embedded with rust-embed 8.14 |
 | Diagrams | mermaid 12.4.1 ESM, vendored, lazy-loaded, `securityLevel: 'strict'` |
 | Search | SQLite FTS5, `unicode61 remove_diacritics 2`, `prefix='2 3'` |
 | Diff | similar 3.3 (default features; word and line diffs, no `inline` feature needed) |
@@ -315,6 +315,7 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 - Mermaid: fenced code blocks with the language `mermaid`
 - Page links: `[[Page Title]]` (same space) or `[[space-key:Page Title]]` (another space), each with optional `#Heading` or `#^block-id` and an optional `|label`: `[[Deploy guide#Rollback|how to roll back]]`. An unknown title renders as a "create this page" link. `page_links` stores the target page; headings and block ids are resolved when rendering.
 - Kept as written, rendered where noted: YAML front matter (kept, not rendered in phase 1), `%% comments %%` (hidden), `==highlight==` (rendered), `$math$` and `$$math$$` (kept as text in phase 1, rendered later), `^block-id` at the end of a block (anchor), inline footnotes `^[note]` (rendered).
+- **In the editor** (`web/src/editor/obsidian.js`): callouts are a real node (the body is editable blocks; the type, fold marker and title are kept as attributes and written back exactly), `==highlight==` is a mark, and footnote definitions `[^id]: text` are editable one-line blocks. These are kept as read-only atoms that write back byte for byte: front matter, `[[wiki links]]` in every form and `![[embeds]]`, `%% comments %%` (inline and `%%` blocks), `$math$` and `$$math$$` blocks, `^block-id`, `^[inline footnotes]` and `[^id]` references. Atoms are removed or moved as a whole, never edited inside; to change one, edit the Markdown source.
 - Mentions: `@username`. Only matched when the username exists, and never inside code.
 - Attachments and images: normal Markdown links to `/files/<sha256>/<filename>`
 - Raw HTML: not supported. comrak drops it.
@@ -326,7 +327,9 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 - Link text: the `|label`, else the title, else `Title > Heading` for a heading link.
 - Heading ids are comrak's GFM slug, unique per page (`rollback`, `rollback-1`). `# Title ^id` also emits an empty `<a id="^id">`. Other blocks get `id="^id"` directly, so `[[Page#^id]]` links to `#^id`.
 - Callouts: `<div class="callout callout-LOOK" data-callout="TYPE">` with a `.callout-title` and a `.callout-content`. `+` or `-` renders `<details>` (with `open` for `+`) and the title becomes `<summary>`. LOOK is one of note, tip, important, warning, caution (DESIGN.md 5.7 mapping). An unknown type gets the note look, `data-callout="note"` and the title "Note".
-- Math renders as comrak's `<span data-math-style>` wrappers around the unrendered source; a client renderer can come later.
+- Front matter, math blocks and comments are never shown as body text. `normalise` copies a leading front matter block, fenced code, and `$$` and `%%` blocks (opened and closed by a line of just that marker) verbatim, so nothing inside them is unescaped or blank-line collapsed.
+- Math renders as comrak's `<span data-math-style>` wrappers around the unrendered source, styled as code (no KaTeX); a client renderer can come later.
+- Editor limits: a footnote definition is one line (no multi-paragraph definitions), callout titles are plain text (a title with Markdown keeps it as typed text), adjacent footnote definitions are separated by a blank line on save, and a callout cannot be inserted from the toolbar yet (typing `> [!type]` becomes a callout after the next save and reload; pasting Obsidian Markdown works at once).
 - `normalise` unescapes `\$` only when two or more appear on a line, so a lone `\$5` stays a price. A trailing `\^id` is unescaped only at the end of a line.
 
 **On every save** (web or MCP), the domain layer runs these steps in one transaction:

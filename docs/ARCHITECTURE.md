@@ -65,9 +65,9 @@ src/
     diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O
     markdown/          [exists] pure functions over &str, no I/O
       mod.rs           wiki_links(), headings(), shared comrak options; re-exports the interface below
-      normalise.rs     normalise(md): undo editor escaping, collapse blank runs (ported from M0)
+      normalise.rs     normalise(md): undo editor escaping, collapse blank runs; code, `$$`, `%%` blocks and front matter copied verbatim (ported from M0)
       render.rs        render(md, &dyn LinkResolver): comrak with a custom node formatter
-      tests.rs         unit tests plus the round trip over tests/fixtures/obsidian.md
+      tests.rs         unit tests plus the round trip over tests/fixtures/obsidian.md and web/src/editor/fixtures/*.md
     mentions.rs        [planned] extract @mentions
   store/
     mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
