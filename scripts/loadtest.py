@@ -54,7 +54,7 @@ class Client:
         self.c = http.client.HTTPConnection(HOST, PORT, timeout=30)
         self.cookie = ""
 
-    def req(self, method, path, body=None):
+    def req(self, method, path, body=None, parse=True):
         h = {"Origin": ORIGIN}
         if self.cookie:
             h["Cookie"] = self.cookie
@@ -77,7 +77,7 @@ class Client:
             if k.lower() == "set-cookie":
                 self.cookie = v.split(";", 1)[0]
         try:
-            js = json.loads(raw) if raw else None
+            js = json.loads(raw) if raw and parse else None
         except ValueError:
             js = None
         return r.status, js
@@ -136,7 +136,7 @@ def worker(arg):
             op, calls = "edit+save", None
         t = time.perf_counter()
         if calls:
-            s, _ = c.req(*calls[0])
+            s, _ = c.req(*calls[0], parse=False)  # parsing a big body would time the client, not the server
             ok = s == 200
         else:
             s, js = c.req("GET", f"/api/spaces/{k}/pages/{pid_}")
