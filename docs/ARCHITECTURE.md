@@ -45,7 +45,7 @@ src/
     mod.rs             [exists] axum router, outer security headers layer (CSP, Referrer-Policy, X-Content-Type-Options), CSRF layer, error_response(), /api/health, 404 fallback
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH/DELETE /api/spaces/{key}, GET/admin/spaces/deleted, POST /api/admin/spaces/{key}/restore, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
-    pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise.
+    pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, POST /api/spaces/{key}/pages/{id}/link-mention, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise.
     search.rs          [exists] GET /api/search?q=&space=&limit=&offset=. Thin handler calling domain::search::search.
     audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise (falls back to `detail.title` when a page was purged).
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
@@ -60,7 +60,7 @@ src/
     audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
-    pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, headings, SQL-filtered visible linked_from, caller's role), get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), move_page (editor role, validates live parent in same space and blocks self/descendant cycles, renumbers old and new siblings 0..n without creating a page version, audits `page.moved` with before/after `{parent_id, position}`), delete_page (editor role, soft-deletes live subtree with one `trash_root_id`, renumbers siblings, syncs FTS, audits `page.deleted`), list_trash (space admin), restore_page (space admin, restores subtree under live parent or top level at end of siblings, enforces title uniqueness, syncs FTS, audits `page.restored`), purge_page (space admin, deletes subtree, versions and links while preserving audit rows, audits `page.purged`), conflict_view, list_versions (viewer role, newest first, opaque cursor `v1_...`), version_diff (viewer role, `domain::diff`), restore_version (editor role, `update_page` with an old version's text), recent_changes (newest version of each live page across spaces the actor can see, `r1_` keyset cursor)]
+    pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, headings, SQL-filtered visible linked_from and mentioned_in, caller's role), get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), link_mention (editor role on mentioning page, checks target visibility and `base_version`, replaces first plain mention with `[[Title]]` or `[[Title|as written]]`, saves via `update_page` with summary `"Linked to <Title>"`), move_page (editor role, validates live parent in same space and blocks self/descendant cycles, renumbers old and new siblings 0..n without creating a page version, audits `page.moved` with before/after `{parent_id, position}`), delete_page (editor role, soft-deletes live subtree with one `trash_root_id`, renumbers siblings, syncs FTS, audits `page.deleted`), list_trash (space admin), restore_page (space admin, restores subtree under live parent or top level at end of siblings, enforces title uniqueness, syncs FTS, audits `page.restored`), purge_page (space admin, deletes subtree, versions and links while preserving audit rows, audits `page.purged`), conflict_view, list_versions (viewer role, newest first, opaque cursor `v1_...`), version_diff (viewer role, `domain::diff`), restore_version (editor role, `update_page` with an old version's text), recent_changes (newest version of each live page across spaces the actor can see, `r1_` keyset cursor)]
     search.rs          [exists] search(tx, actor, query, space_key, limit, offset), fts_query sanitisation (quoted alphanumeric terms, trailing `*` on last term), extract_highlights (U+E000/U+E001 markers to UTF-16 ranges)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden or deleted space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, delete_space (space admins, soft delete keeping key/pages/roles/trash, audited as space.deleted), list_deleted_spaces & restore_space (site admins only, audited as space.restored), list_members, set_member_role, remove_member, list_space_groups, set_group_role, remove_group_role (space admins; audited with before and after and space_id set; the last-admin rule counts direct and live-group admins and rolls back on error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
@@ -72,6 +72,7 @@ src/
     markdown/          [exists] pure functions over &str, no I/O
       mod.rs           wiki_links(), headings(), shared comrak options; re-exports the interface below
       normalise.rs     normalise(md): undo editor escaping, collapse blank runs; code, `$$`, `%%` blocks and front matter copied verbatim (ported from M0)
+      plain_mention.rs has_plain_mention() and link_first_mention(): case-insensitive whole-word plain-text mention matching/linking outside links, code, comments and front matter
       render.rs        render(md, &dyn LinkResolver): comrak with a custom node formatter
       tests.rs         unit tests plus the round trip over tests/fixtures/obsidian.md and web/src/editor/fixtures/*.md
     mentions.rs        [planned] extract @mentions
@@ -91,7 +92,7 @@ src/
 
 ### Markdown module
 
-`domain::markdown` is four functions and one trait. Everything else is private.
+`domain::markdown` is six functions and one trait. Everything else is private.
 
 | Function | Purpose |
 |---|---|
@@ -99,6 +100,8 @@ src/
 | `render(md, &dyn LinkResolver) -> String` | Safe-mode HTML. `[[links]]` go through the resolver; `None` renders a `wikilink-missing` span. |
 | `wiki_links(md) -> Vec<WikiLink>` | Feeds the `page_links` rebuild. Ignores code and `%%` comments. |
 | `headings(md) -> Vec<Heading>` | "On this page". Anchors are the same ids `render` writes. |
+| `has_plain_mention(md, title) -> bool` | Confirms FTS5 unlinked-mention candidates outside links, code, comments and front matter. |
+| `link_first_mention(md, target_space, title) -> Option<String>` | Turns the first plain mention into `[[Title]]` (with `\|as written` when casing differs and `space:` when cross-space). |
 
 The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). The permission check lives in the caller's resolver: a page in a space the viewer cannot see resolves to `None`, so it renders exactly like a missing page and the markdown module never learns about permissions.
 
@@ -127,6 +130,7 @@ pub trait PageStore {
     fn list_versions(&mut self, id: PageId, before_version: Option<u32>, limit: u32) -> Result<Vec<VersionMeta>>; // [implemented]
     fn page_version(&mut self, id: PageId, version: u32) -> Result<Option<PageVersion>>; // [implemented]
     fn backlinks(&mut self, to: PageId, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>>; // [implemented] live pages in live visible spaces linking to `to`
+    fn mentioned_in(&mut self, page: PageId, title: &str, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>>; // [implemented] up to 20 live visible pages mentioning `title` via FTS5 phrase match + plain-text check, excluding self and `page_links`
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>; // [implemented] one query using pages_updated + SQL visibility filter
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>; // [implemented] moves page without creating a version, renumbering old and new siblings 0..n
     fn delete_subtree(&mut self, space: SpaceId, id: PageId, by: UserId, at: i64) -> Result<DeletedSubtree>; // [implemented] soft-deletes page + live descendants under one trash_root_id, renumbers siblings

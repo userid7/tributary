@@ -26,6 +26,8 @@
   let moveOpen = $state(false)
   let DeleteDialog = $state(null)
   let deleteOpen = $state(false)
+  let linkingId = $state(null)
+  let linkError = $state('')
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
@@ -37,7 +39,9 @@
     Boolean(
       page &&
         ((page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-          (page.linked_from ?? []).length > 0),
+          (page.linked_from ?? []).length > 0 ||
+          (page.mentioned_in ?? []).length > 0 ||
+          linkError),
     ),
   )
   let crumbs = $derived(
@@ -53,6 +57,8 @@
   async function load(key, pageId) {
     moveOpen = false
     deleteOpen = false
+    linkingId = null
+    linkError = ''
     if (!Number.isInteger(pageId)) {
       status = 'missing'
       return
@@ -67,7 +73,8 @@
       }
       const hasRail =
         (page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-        (page.linked_from ?? []).length > 0
+        (page.linked_from ?? []).length > 0 ||
+        (page.mentioned_in ?? []).length > 0
       if (hasRail && !RightRail) {
         import('../parts/RightRail.svelte').then((m) => (RightRail = m.default))
       }
@@ -124,6 +131,56 @@
       await refreshTree(params.key)
     }
     return res
+  }
+
+  async function handleLinkMention(mention) {
+    if (!page || linkingId !== null) return
+    linkingId = mention.id
+    linkError = ''
+    const [{ rail: rt }, { pushToast }] = await Promise.all([
+      import('../app/strings/rail.js'),
+      import('../ui/toast.svelte.js'),
+    ])
+    try {
+      const currentRes = await api.get(
+        `/api/spaces/${encodeURIComponent(mention.space_key)}/pages/${mention.id}`,
+      )
+      if (!currentRes.ok) {
+        linkError =
+          currentRes.status === 403
+            ? rt.linkForbidden
+            : currentRes.status === 404
+              ? rt.linkNotFound
+              : rt.linkError
+        return
+      }
+      const res = await api.post(
+        `/api/spaces/${encodeURIComponent(mention.space_key)}/pages/${mention.id}/link-mention`,
+        { target_id: page.id, base_version: currentRes.data.page.version },
+      )
+      if (res.ok) {
+        pushToast({ message: rt.linkedToast(mention.title) })
+        const refreshed = await api.get(
+          `/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`,
+        )
+        if (refreshed.ok) {
+          page = refreshed.data.page
+        }
+      } else if (res.status === 409) {
+        pushToast({
+          message: rt.linkConflict,
+          action: { label: rt.reload, onclick: () => load(params.key, id) },
+        })
+      } else if (res.status === 403) {
+        linkError = rt.linkForbidden
+      } else if (res.status === 404 || res.status === 422) {
+        linkError = res.message || rt.linkNotFound
+      } else {
+        linkError = rt.linkError
+      }
+    } finally {
+      linkingId = null
+    }
   }
 
   $effect(() => {
@@ -198,7 +255,12 @@
           <RightRail
             headings={page.headings}
             linkedFrom={page.linked_from}
+            mentionedIn={page.mentioned_in}
             currentSpaceKey={page.space_key}
+            {canEdit}
+            {linkingId}
+            {linkError}
+            onlinkmention={handleLinkMention}
           />
         </div>
       {/if}

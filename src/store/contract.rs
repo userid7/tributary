@@ -34,6 +34,7 @@ pub fn run(open: impl Fn() -> Db) {
         search_visibility_ranking_and_live_index(&open).await;
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
         backlinks_enforces_visibility_and_live_pages(&open).await;
+        mentioned_in_enforces_visibility_exclusions_and_plain_text(&open).await;
         page_trash_subtree_list_restore_and_purge(&open).await;
         space_delete_list_and_restore(&open).await;
         api_tokens_store_only_the_hash_and_track_use(&open).await;
@@ -2188,6 +2189,209 @@ async fn backlinks_enforces_visibility_and_live_pages(open: &impl Fn() -> Db) {
             .is_empty()
     );
     let _ = (hr, from_deleted);
+}
+
+async fn mentioned_in_enforces_visibility_exclusions_and_plain_text(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    use crate::store::PageRef;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, dave, hr, g_eng, target, m_eng, m_hr) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let dave = tx.create_user(&NewUser {
+                username: "dave".into(),
+                display_name: "Dave".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            let g_eng = tx.create_group(&NewGroup {
+                name: "Eng Readers".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g_eng, bob)?;
+            tx.set_group_role(eng, g_eng, Role::Viewer)?;
+            tx.set_user_role(hr, carol, Role::Viewer)?;
+
+            // Target repeats its own title in its body (must exclude self).
+            let target = tx
+                .save_page(&new_page(eng, alice, "Deploy Guide", "Deploy Guide docs"))?
+                .id;
+            // Visible plain mention (case-insensitive) without a link.
+            let m_eng = tx
+                .save_page(&new_page(
+                    eng,
+                    alice,
+                    "Eng Note",
+                    "Read deploy guide first.",
+                ))?
+                .id;
+            // Visible only in HR.
+            let m_hr = tx
+                .save_page(&new_page(hr, alice, "HR Note", "See Deploy Guide."))?
+                .id;
+            // Already links to target (excluded via page_links).
+            let linked = tx
+                .save_page(&new_page(eng, alice, "Linked", "See [[Deploy Guide]]."))?
+                .id;
+            tx.set_links(linked, &[target])?;
+            // Deleted page (excluded).
+            let deleted = tx
+                .save_page(&new_page(eng, alice, "Gone", "Deploy Guide here"))?
+                .id;
+            tx.set_deleted(deleted, Some(alice), 200)?;
+            // False FTS hits: inside [[...]], inside code, or non-phrase word order.
+            tx.save_page(&new_page(
+                eng,
+                alice,
+                "Link Only",
+                "See [[Deploy Guide]] or `Deploy Guide`.",
+            ))?;
+            tx.save_page(&new_page(
+                eng,
+                alice,
+                "Wrong Order",
+                "This Guide helps you Deploy.",
+            ))?;
+            tx.save_page(&new_page(
+                eng,
+                alice,
+                "Plural Only",
+                "Read Deploy Guides today.",
+            ))?;
+
+            Ok((bob, carol, dave, hr, g_eng, target, m_eng, m_hr))
+        })
+        .await
+        .unwrap();
+
+    let bob_hits = db
+        .read(move |tx| tx.mentioned_in(target, "Deploy Guide", bob, false))
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_hits,
+        vec![PageRef {
+            id: m_eng,
+            space_key: "eng".into(),
+            title: "Eng Note".into(),
+            slug: "eng-note".into(),
+        }]
+    );
+
+    let carol_hits = db
+        .read(move |tx| tx.mentioned_in(target, "Deploy Guide", carol, false))
+        .await
+        .unwrap();
+    assert_eq!(
+        carol_hits,
+        vec![PageRef {
+            id: m_hr,
+            space_key: "hr".into(),
+            title: "HR Note".into(),
+            slug: "hr-note".into(),
+        }]
+    );
+
+    assert!(
+        db.read(move |tx| tx.mentioned_in(target, "Deploy Guide", dave, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let admin_hits = db
+        .read(move |tx| tx.mentioned_in(target, "Deploy Guide", alice, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        admin_hits,
+        vec![
+            PageRef {
+                id: m_eng,
+                space_key: "eng".into(),
+                title: "Eng Note".into(),
+                slug: "eng-note".into(),
+            },
+            PageRef {
+                id: m_hr,
+                space_key: "hr".into(),
+                title: "HR Note".into(),
+                slug: "hr-note".into(),
+            },
+        ]
+    );
+
+    // Limit 20 ordered by title.
+    db.write(move |tx| {
+        for i in 0..25 {
+            let title = format!("Batch {i:02}");
+            tx.save_page(&new_page(eng, alice, &title, "Mentions Deploy Guide here."))?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let limited = db
+        .read(move |tx| tx.mentioned_in(target, "Deploy Guide", bob, false))
+        .await
+        .unwrap();
+    assert_eq!(limited.len(), 20);
+    assert_eq!(limited[0].title, "Batch 00");
+    assert_eq!(limited[19].title, "Batch 19");
+
+    // Soft-deleted group, soft-deleted space, and deactivated user hide mentions.
+    db.write(move |tx| {
+        tx.soft_delete_group(g_eng, 300)?;
+        tx.soft_delete_space(hr, alice, 300)
+    })
+    .await
+    .unwrap();
+    assert!(
+        db.read(move |tx| tx.mentioned_in(target, "Deploy Guide", bob, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.mentioned_in(target, "Deploy Guide", carol, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    db.write(move |tx| tx.set_deactivated(alice, Some(400)))
+        .await
+        .unwrap();
+    assert!(
+        db.read(move |tx| tx.mentioned_in(target, "Deploy Guide", alice, true))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 async fn page_trash_subtree_list_restore_and_purge(open: &impl Fn() -> Db) {

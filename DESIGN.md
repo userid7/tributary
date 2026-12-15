@@ -408,6 +408,8 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 Under "Linked from" in the right rail: pages that contain this page's title as plain text without linking to it. Each row has a ghost **Link it** button that turns the first mention into `[[Title]]` as a new version by you.
 
+Built in ticket 07: `MentionedIn` renders under `LinkedFrom` in `RightRail` (hidden when empty), showing cross-space mono `Tag` labels and, for editors and admins only, a ghost mini **Link it** button (`Linking…` while busy, disabling other rows until done). On success it shows a toast (`Linked in <Title>`) and refreshes the rail; a `409` conflict shows a toast asking to reload with a **Reload** action; other failures show an inline `FormAlert` in the section.
+
 ### 5.14 Sign-in pages
 
 Login and "Choose a new password". Owner picked **Option A, column** on the canvas (board 01).
@@ -494,7 +496,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 
 ### 5.23 API keys and Connect an agent (M2)
 
-- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used ("Never used" in `--ink-muted` until the first call), Client last seen (the client name without its version, in Mono, or "None yet" in `--ink-muted`), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client last seen is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
+- **API keys** is a data table (§5.17): Name (with "Edits show `via <name>`" under it), Created, Last used ("Never used" in `--ink-muted` until the first call), Client last seen (the client name without its version, in plain text; Claude Desktop and T3 Code show "mcp-remote", the bridge that connects for them; or "None yet" in `--ink-muted`), and Revoke with the inline confirm (§5.18): "Agents using <name> stop working at once. Pages they edited keep the 'via <name>' label." One muted line under the table says the client last seen is reported by the agent itself and site admins see it in the audit log. **Connect an agent** is the one primary.
 - **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" and "It can't", ending "Same permissions as you, never more."
 - **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
   1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
@@ -515,6 +517,7 @@ Every list and every data view has three states written out. Each one names the 
 | Inbox | "You're all caught up." | n/a | as above |
 | Comments | "No comments yet." + the comment box | "Posting…" on the button | "Comment not posted. Your text is kept, try again." |
 | Backlinks | Section hidden when empty | n/a | n/a |
+| Mentioned in | Section hidden when empty | "Linking…" on the button | "Couldn't link mention. Check your connection and try again." / conflict toast asking to reload |
 | Space you can't see | 404: "This page doesn't exist, or you don't have access to it." | n/a | n/a |
 | Editor save | n/a | "Saving…" | "Not saved. Your changes are still here. Check your connection and save again." |
 | Login | n/a (the empty form) | "Logging in…" on the button | "Wrong username or password. Check both and try again." / locked until <time> / deactivated / "Couldn't reach the server." |

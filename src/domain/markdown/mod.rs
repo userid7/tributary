@@ -4,6 +4,7 @@
 #![allow(dead_code, unused_imports)]
 
 mod normalise;
+mod plain_mention;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,7 @@ use comrak::nodes::{Node, NodeValue};
 use comrak::{Anchorizer, Arena, Options, parse_document};
 
 pub use normalise::normalise;
+pub use plain_mention::{has_plain_mention, link_first_mention};
 pub use render::{LinkResolver, render};
 
 /// A `[[...]]` link as written. `title` and `space_key` identify the target page.
