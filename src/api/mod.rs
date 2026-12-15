@@ -172,6 +172,10 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
             post(pages::restore_version),
         )
         .route("/spaces/{key}/pages/{id}/move", post(pages::move_page))
+        .route(
+            "/spaces/{key}/pages/{id}/link-mention",
+            post(pages::link_mention),
+        )
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
         .route(

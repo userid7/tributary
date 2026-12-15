@@ -296,6 +296,14 @@ fn table() -> Vec<Row> {
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         live(
+            "link an unlinked mention",
+            "editor",
+            "POST",
+            "/api/spaces/eng/pages/1/link-mention",
+            Some(json!({ "target_id": 3, "base_version": 1 })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
             "restore an old version",
             "editor",
             "POST",
@@ -487,7 +495,7 @@ async fn world() -> (Router, Db) {
             position: 0,
             slug: "seed".into(),
             title: "Seed".into(),
-            body: "seed".into(),
+            body: "seed Target".into(),
             base_version: None,
             actor_id: owner,
             via: None,
@@ -509,6 +517,20 @@ async fn world() -> (Router, Db) {
             now: 1,
         })?;
         tx.delete_subtree(eng, trashed.id, owner, 2)?;
+        tx.save_page(&crate::store::PageWrite {
+            id: None,
+            space_id: eng,
+            parent_id: None,
+            position: 1,
+            slug: "target".into(),
+            title: "Target".into(),
+            body: "target".into(),
+            base_version: None,
+            actor_id: owner,
+            via: None,
+            summary: String::new(),
+            now: 1,
+        })?;
         Ok(())
     })
     .await
@@ -548,7 +570,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 36 * ACTORS.len());
+    assert_eq!(ran, 37 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -582,6 +604,11 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 "POST",
                 "/pages/1/move",
                 Some(json!({ "parent_id": null, "position": 0 })),
+            ),
+            (
+                "POST",
+                "/pages/1/link-mention",
+                Some(json!({ "target_id": 3, "base_version": 1 })),
             ),
             ("DELETE", "/pages/1", None),
             ("GET", "/trash", None),
