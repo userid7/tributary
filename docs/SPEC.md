@@ -66,7 +66,7 @@ Each of these is a later decision, not a "maybe this sprint".
 | **Watch** | A user follows a page and gets notified about its edits and comments. |
 | **Mention** | `@username` in a page or comment. It notifies that user. |
 | **Backlink** | Page B has a backlink from page A when A contains `[[B]]`. |
-| **Trash** | Soft-deleted pages, comments and attachments. The only hard delete in the UI is a space admin's **Purge** of a page already in the trash, behind a confirm step and recorded as `page.purged`. |
+| **Trash** | Soft-deleted spaces, pages, comments and attachments. Deleting a space hides it everywhere for everyone (keeping its key reserved) until a site admin restores it. The only hard delete in the UI is a space admin's **Purge** of a page already in the trash, behind a confirm step and recorded as `page.purged`. |
 
 ## 4. Phase 1 scope and milestones
 
@@ -164,7 +164,8 @@ CREATE TABLE spaces (
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
-  deleted_at INTEGER
+  deleted_at INTEGER,
+  deleted_by INTEGER REFERENCES users(id)  -- added in migrations/0004_space_deleted_by.sql
 );
 
 -- exactly one of user_id / group_id is set
@@ -368,7 +369,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 **Who creates spaces:** site admins, in phase 1. The new space has no members until roles are given; site admins are admin everywhere anyway. Opening space creation to everyone is a later decision.
 
-**Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident. A site must always keep at least one active site admin: deactivating or revoking the flag of the last active site admin (including via the CLI) is refused with "The site needs at least one active site admin." Revoking another user's site admin asks for confirmation first.
+**Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, list and restore deleted spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident. A site must always keep at least one active site admin: deactivating or revoking the flag of the last active site admin (including via the CLI) is refused with "The site needs at least one active site admin." Revoking another user's site admin asks for confirmation first.
+
+**Deleted spaces:** deleting a space sets `spaces.deleted_at` and `spaces.deleted_by` without touching its pages, roles or page trash. While deleted, the space behaves as not found (`404`) on every space-scoped call for every user (site admins included), disappears from Home, search, recent changes, backlinks and wiki links (which render as missing), and keeps its key reserved (`POST /api/spaces` refuses it with `422`). Only site admins can list and restore deleted spaces; restoring clears `deleted_at` and `deleted_by` so the space returns with its pages, roles and page trash intact.
 
 **Last space admin:** a space must always keep at least one admin role (direct or through a group). Removing or lowering the last one is refused with "This space needs at least one admin." Site admins can still manage the space.
 
@@ -650,6 +653,11 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - `DELETE /api/spaces/{key}/trash/{id}` (space admin; editor/viewer `403`, no role or missing/non-root `404`): permanently removes the trash root, its trashed subtree, `page_versions`, and `page_links` (`from_page` or `to_page`) in one transaction (setting `parent_id: null` on any separately trashed pages whose parent was in the purged subtree), preserves `audit_events` rows (audit `target.label` falls back to `detail.title`), and audits `page.purged` with `space_id` and `{title, children}`. Answers `200 {ok: true, id, title, child_count}`.
 
 **Space settings JSON (space admins; ticket 15):** `PATCH /api/spaces/{key}` (`{name, description}`; name rules as on create, description at most 500 characters; key never changes) answers the space, and writes `space.updated` with `before` and `after` of the fields that changed (nothing when nothing changed). `GET /api/spaces/{key}/members` lists active users with a direct or group role: `username`, `display_name`, effective `role`, `direct` role or null, and `groups` (`name`, `role`). `PUT /api/spaces/{key}/members/{username}` (`{role}`) gives the user a direct role or changes it (`space.role_granted` or `space.role_changed`, with `user`, `before`, `after`); an unknown or deactivated username is `422`. `DELETE` on the same path removes the direct role (`space.role_revoked`). Lowering or removing the last admin is `422` "This space needs at least one admin." and changes nothing. Audit events for these use `target_type` `space` and `target_id` the space id. Routes: `/s/{key}/settings` (Details), `/s/{key}/settings/members`, `/s/{key}/settings/trash`, and `/s/{key}/settings/audit`. Editors and viewers can open Details read-only; the Members, Trash and Audit tabs and every edit control are not shown to them.
+
+**Space delete and restore (ticket 30):**
+- `DELETE /api/spaces/{key}` (space admin via `require_role`: viewer/editor `403`, no role or missing/already deleted `404`, unauthenticated `401`): soft-deletes the space (`spaces.deleted_at` and `spaces.deleted_by` set; pages, roles and page trash stay intact), audits `space.deleted` (`space_id` set, `target_type` `space`, `target_id` the space id, detail `{key, name, before: {deleted_at: null}, after: {deleted_at}}`), and answers `200 {ok: true}`. Once deleted, every space-scoped call returns `404` for everyone (site admins included), the space disappears from Home, search, recent changes, backlinks and wiki links (which render as missing), and the space key stays reserved.
+- `GET /api/admin/spaces/deleted` (site admins only; `404` for everyone else, `401` when unauthenticated): lists deleted spaces newest deleted first: `{spaces: [{key, name, description, deleted_by, deleted_at, page_count}]}`. UI route: `/admin/spaces`.
+- `POST /api/admin/spaces/{key}/restore` (site admins only; `404` for everyone else or when missing/not deleted, `401` when unauthenticated): clears `spaces.deleted_at` and `spaces.deleted_by`, bringing the space back with its pages, roles and page trash intact, audits `space.restored` (`space_id` set, `target_type` `space`, `target_id` the space id, detail `{key, name, before: {deleted_at}, after: {deleted_at: null}}`), and answers `200 {space: {key, name, description, role}}`.
 
 **Audit log JSON (ticket 17):** `GET /api/admin/audit` (site admins only; `404` for everyone else, `401` when unauthenticated) and `GET /api/spaces/{key}/audit` (space admins via `require_role`, so no role is `404` and a lower role is `403`), plus the UI route `/admin/audit`. Both endpoints are read-only (no `POST`, `PUT`, `PATCH`, or `DELETE` exists for audit events) and accept the same query parameters: `action` (exact action such as `auth.login` or category prefix such as `auth` / `auth.`), `actor` (username or `cli`), `space` (space key; site-wide only, ignored/scoped on space audit), `from` and `to` (inclusive unix seconds), `cursor` (opaque cursor `a1_...`, newest first by `id`), and `limit` (1 to 100, default 50). Both return `{events: [{id, at, action, actor: {username, display_name, via}, space: {key, name} | null, target: {type, id, label} | null, detail, ip}], next_cursor}`. CLI events store no IP and return `"Local"` for `ip` with `actor: {username: null, display_name: "Command line", via: "cli"}`. `detail` is parsed JSON (`before`, `after`, and metadata; never passwords, temporary passwords, session tokens, or hashes).
 
