@@ -1,7 +1,7 @@
 use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
-use crate::store::{Page, PageStore, PageWrite, Saved, TreeNode};
+use crate::store::{Page, PageStore, PageWrite, RecentChange, RecentQuery, Saved, TreeNode};
 
 use super::{SqliteTx, storage_err};
 
@@ -227,6 +227,72 @@ impl PageStore for SqliteTx<'_> {
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
     }
+
+    fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>> {
+        let (sql, params) = build_recent_query(q);
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                Ok(RecentChange {
+                    page_id: PageId(r.get(0)?),
+                    slug: r.get(1)?,
+                    title: r.get(2)?,
+                    space_key: r.get(3)?,
+                    space_name: r.get(4)?,
+                    version: r.get(5)?,
+                    actor_display_name: r.get(6)?,
+                    via: r.get(7)?,
+                    at: r.get(8)?,
+                    summary: r.get(9)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+}
+
+fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) {
+    let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(5);
+    params.push(q.user_id.0.into());
+    params.push(q.site_admin.into());
+    let cursor_sql = if let Some((before_at, before_id)) = q.before {
+        params.push(before_at.into());
+        params.push(before_id.0.into());
+        " AND p.updated_at <= ?3 AND (p.updated_at < ?3 OR p.id < ?4)"
+    } else {
+        ""
+    };
+    let limit_idx = params.len() + 1;
+    params.push((q.limit as i64).into());
+    let sql = format!(
+        "SELECT p.id, p.slug, p.title, s.key, s.name, p.version,
+                u.display_name, pv.via, p.updated_at, pv.summary
+         FROM pages p
+         JOIN spaces s ON s.id = p.space_id AND s.deleted_at IS NULL
+         JOIN page_versions pv ON pv.page_id = p.id AND pv.version = p.version
+         JOIN users u ON u.id = p.updated_by
+         WHERE p.deleted_at IS NULL
+           AND EXISTS (
+             SELECT 1 FROM users actor
+             WHERE actor.id = ?1 AND actor.deactivated_at IS NULL
+           )
+           AND (?2 OR EXISTS (
+             SELECT 1 FROM space_roles r
+             WHERE r.space_id = s.id
+               AND (
+                 r.user_id = ?1
+                 OR r.group_id IN (
+                   SELECT gm.group_id FROM group_members gm
+                   JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                   WHERE gm.user_id = ?1
+                 )
+               )
+           )){cursor_sql}
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT ?{limit_idx}"
+    );
+    (sql, params)
 }
 
 fn node(r: &rusqlite::Row<'_>) -> rusqlite::Result<TreeNode> {
@@ -278,8 +344,49 @@ fn map_page_write_err(err: rusqlite::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use crate::store::sqlite::Db;
-    use crate::store::{NewSpace, NewUser, PageWrite};
+    use rusqlite::Connection;
+
+    use super::build_recent_query;
+    use crate::domain::{PageId, UserId};
+    use crate::store::sqlite::{Db, migrate};
+    use crate::store::{NewSpace, NewUser, PageWrite, RecentQuery};
+
+    #[test]
+    fn recent_query_uses_existing_indexes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+
+        let plan = |q: RecentQuery| -> String {
+            let (sql, params) = build_recent_query(&q);
+            let explain = format!("EXPLAIN QUERY PLAN {sql}");
+            let mut stmt = conn.prepare(&explain).unwrap();
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(params), |r| {
+                    r.get::<_, String>(3)
+                })
+                .unwrap();
+            rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
+        };
+
+        let first = plan(RecentQuery {
+            user_id: UserId(1),
+            site_admin: false,
+            before: None,
+            limit: 20,
+        });
+        assert!(first.contains("pages_updated"), "plan: {first}");
+        assert!(!first.contains("TEMP B-TREE"), "plan: {first}");
+
+        let paged = plan(RecentQuery {
+            user_id: UserId(1),
+            site_admin: false,
+            before: Some((500, PageId(10))),
+            limit: 20,
+        });
+        assert!(paged.contains("pages_updated"), "plan: {paged}");
+        assert!(!paged.contains("TEMP B-TREE"), "plan: {paged}");
+    }
 
     #[test]
     fn save_page_stores_zstd_compressed_version_body() {
