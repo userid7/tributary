@@ -1,0 +1,110 @@
+<script>
+  import ChangeRow from './ChangeRow.svelte'
+  import Button from '../ui/Button.svelte'
+  import EmptyState from '../ui/EmptyState.svelte'
+  import ErrorState from '../ui/ErrorState.svelte'
+  import Loading from '../ui/Loading.svelte'
+  import { dayBucket } from '../app/time.js'
+  import { recent as t } from '../app/strings/recent.js'
+
+  let {
+    changes = [],
+    status = 'ready',
+    showSpace = true,
+    hasMore = false,
+    loadingMore = false,
+    loadMoreError = false,
+    onretry = undefined,
+    onshowmore = undefined,
+    emptyAction = t.emptyAction,
+    loadingDelay = 300,
+    nowSec = undefined,
+  } = $props()
+
+  let groups = $derived.by(() => {
+    const out = []
+    for (const change of changes) {
+      const b = dayBucket(change.at, nowSec)
+      const label = b.kind === 'today' ? t.today : b.kind === 'yesterday' ? t.yesterday : b.label
+      const last = out[out.length - 1]
+      if (last && last.key === b.key) {
+        last.items.push(change)
+      } else {
+        out.push({ key: b.key, label, items: [change] })
+      }
+    }
+    return out
+  })
+</script>
+
+{#if status === 'loading'}
+  <Loading variant="rows" delay={loadingDelay} label={t.loading} />
+{:else if status === 'error'}
+  <ErrorState
+    title={t.errorTitle}
+    cause={t.error}
+    action={onretry ? { label: t.retry, onclick: onretry } : undefined}
+  />
+{:else if changes.length === 0}
+  <EmptyState title={t.emptyTitle} cause={t.empty} action={emptyAction} />
+{:else}
+  <div class="groups">
+    {#each groups as group (group.key)}
+      <section class="day" aria-label={group.label}>
+        <h3 class="day-label">{group.label}</h3>
+        <ul class="list">
+          {#each group.items as change (`${change.page_id}:${change.version}`)}
+            <li><ChangeRow {change} {showSpace} /></li>
+          {/each}
+        </ul>
+      </section>
+    {/each}
+
+    {#if loadMoreError}
+      <ErrorState
+        cause={t.loadMoreError}
+        action={onshowmore ? { label: t.retry, onclick: onshowmore } : undefined}
+      />
+    {:else if hasMore}
+      <div class="more">
+        <Button variant="secondary" loading={loadingMore} onclick={onshowmore}>
+          {loadingMore ? t.loadingMore : t.showMore}
+        </Button>
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+  }
+
+  .day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+
+  .day-label {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .more {
+    display: flex;
+    justify-content: flex-start;
+  }
+</style>
