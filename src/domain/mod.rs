@@ -8,6 +8,7 @@ pub mod groups;
 pub mod pages;
 pub mod search;
 pub mod spaces;
+pub mod tokens;
 pub mod users;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

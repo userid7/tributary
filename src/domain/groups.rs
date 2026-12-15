@@ -58,7 +58,7 @@ fn audit_group(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: None,
         action: action.into(),
         target_type: Some("group".into()),

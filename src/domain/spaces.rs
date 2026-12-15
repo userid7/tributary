@@ -91,7 +91,7 @@ pub fn create_space(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "space.created".into(),
         target_type: Some("space".into()),
         target_id: Some(id.0),
@@ -143,7 +143,7 @@ fn audit_space(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: action.into(),
         target_type: Some("space".into()),
         target_id: Some(space.0),
