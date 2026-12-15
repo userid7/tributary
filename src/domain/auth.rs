@@ -19,11 +19,32 @@ pub const MIN_PASSWORD_CHARS: usize = 12;
 pub struct Client {
     pub web: bool,
     pub ip: Option<String>,
+    /// The API key's name when an agent acts with a key (SPEC section 12). It is the
+    /// `via` label on page versions and audit events; `None` for the browser and the CLI.
+    pub via: Option<String>,
 }
 
 impl Client {
     pub fn web(ip: Option<String>) -> Self {
-        Self { web: true, ip }
+        Self {
+            web: true,
+            ip,
+            via: None,
+        }
+    }
+
+    pub fn key(ip: Option<String>, key_name: String) -> Self {
+        Self {
+            via: Some(key_name),
+            ..Self::web(ip)
+        }
+    }
+
+    /// The `actor_via` of an audit event: the key name, else `web` or `cli`.
+    pub fn label(&self) -> String {
+        self.via
+            .clone()
+            .unwrap_or_else(|| if self.web { "web" } else { "cli" }.into())
     }
 }
 
@@ -74,11 +95,11 @@ fn dummy_hash() -> &'static str {
     HASH.get_or_init(|| hash_password("not a real password").expect("dummy hash"))
 }
 
-fn token_hash(token: &str) -> [u8; 32] {
+pub(crate) fn token_hash(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
-fn new_token() -> Result<String> {
+pub(crate) fn new_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Storage(e.to_string().into()))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -95,7 +116,7 @@ fn event(
         space_id: None,
         at: now,
         actor_id: actor,
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: action.into(),
         target_type: actor.map(|_| "user".into()),
         target_id: actor.map(|u| u.0),

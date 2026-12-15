@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::auth::AuthUser;
 use super::{AppState, error_response};
 use crate::domain::search::{self, HighlightRange, SearchResult};
+use crate::store::TitleHit;
 
 #[derive(Deserialize)]
 pub struct SearchParams {
@@ -69,6 +70,41 @@ pub async fn query(
         Ok(page) => Json(json!({
             "results": page.results.iter().map(result_json).collect::<Vec<_>>(),
             "has_more": page.has_more,
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SwitchParams {
+    #[serde(default)]
+    q: String,
+}
+
+fn title_hit_json(h: &TitleHit) -> Value {
+    json!({
+        "id": h.page_id.0,
+        "space_key": h.space_key,
+        "space_name": h.space_name,
+        "title": h.title,
+        "slug": h.slug,
+        "parent_path": h.parent_path,
+    })
+}
+
+pub async fn switch(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Query(params): Query<SwitchParams>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| search::find_titles(tx, &user, &params.q, search::SWITCH_LIMIT))
+        .await
+    {
+        Ok(pages) => Json(json!({
+            "pages": pages.iter().map(title_hit_json).collect::<Vec<_>>(),
         }))
         .into_response(),
         Err(e) => error_response(e),
@@ -325,5 +361,181 @@ mod tests {
             .unwrap();
         assert_eq!(weird.status(), StatusCode::OK);
         assert_eq!(json_body(weird).await["results"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn switch_api_returns_recent_on_empty_matches_titles_and_enforces_visibility() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let alice = crate::domain::auth::create_user(tx, "alice", "Alice", PW, true, 1)?;
+            let bob = crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "Human Resources".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            tx.set_user_role(hr, alice, Role::Admin)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let alice = login(&app, "alice").await;
+        let bob = login(&app, "bob").await;
+        let nobody = login(&app, "nobody").await;
+
+        let create_under = |parent_id: Option<i64>, space: &str, title: &str, markdown: &str| {
+            let mut payload = json!({ "title": title, "markdown": markdown });
+            if let Some(pid) = parent_id {
+                payload["parent_id"] = json!(pid);
+            }
+            Request::post(format!("/api/spaces/{space}/pages"))
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, &alice)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        };
+
+        let guides = json_body(
+            app.clone()
+                .oneshot(create_under(None, "eng", "Guides", "root"))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let guides_id = guides["page"]["id"].as_i64().unwrap();
+        app.clone()
+            .oneshot(create_under(
+                Some(guides_id),
+                "eng",
+                "Deploy Staging",
+                "steps",
+            ))
+            .await
+            .unwrap();
+        app.clone()
+            .oneshot(create_under(None, "eng", "Deploy", "exact"))
+            .await
+            .unwrap();
+        app.clone()
+            .oneshot(create_under(
+                None,
+                "eng",
+                "Runbook",
+                "body mentions deploy staging only",
+            ))
+            .await
+            .unwrap();
+        app.clone()
+            .oneshot(create_under(None, "hr", "Deploy Payroll", "private"))
+            .await
+            .unwrap();
+
+        // Unauthenticated is 401.
+        let anon = app
+            .clone()
+            .oneshot(Request::get("/api/switch").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(anon.status(), StatusCode::UNAUTHORIZED);
+
+        // Nobody sees empty recent and empty matches.
+        let nobody_res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/switch")
+                    .header(header::COOKIE, &nobody)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(nobody_res.status(), StatusCode::OK);
+        assert_eq!(json_body(nobody_res).await["pages"], json!([]));
+
+        // Bob empty q returns recent pages in eng only (not hr).
+        let bob_recent = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/switch")
+                        .header(header::COOKIE, &bob)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let recent_pages = bob_recent["pages"].as_array().unwrap();
+        assert_eq!(recent_pages.len(), 4);
+        assert!(recent_pages.iter().all(|p| p["space_key"] == "eng"));
+
+        // Bob query matches titles only, exact first, nested page carries parent_path.
+        let bob_q = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/switch?q=deploy")
+                        .header(header::COOKIE, &bob)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let hits = bob_q["pages"].as_array().unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0]["title"], "Deploy");
+        assert_eq!(hits[0]["slug"], "deploy");
+        assert_eq!(hits[0]["space_key"], "eng");
+        assert_eq!(hits[0]["space_name"], "Engineering");
+        assert_eq!(hits[0]["parent_path"], json!([]));
+        assert_eq!(hits[1]["title"], "Deploy Staging");
+        assert_eq!(hits[1]["parent_path"], json!(["Guides"]));
+
+        // Prefix match on last word works.
+        let bob_prefix = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/switch?q=deploy%20stag")
+                        .header(header::COOKIE, &bob)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let prefix_hits = bob_prefix["pages"].as_array().unwrap();
+        assert_eq!(prefix_hits.len(), 1);
+        assert_eq!(prefix_hits[0]["title"], "Deploy Staging");
+
+        // Punctuation-only query returns empty array.
+        let punct = json_body(
+            app.oneshot(
+                Request::get("/api/switch?q=---")
+                    .header(header::COOKIE, &bob)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(punct["pages"], json!([]));
     }
 }

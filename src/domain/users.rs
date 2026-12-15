@@ -180,7 +180,7 @@ pub fn create_user_as_admin(
         space_id: None,
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "user.created".into(),
         target_type: Some("user".into()),
         target_id: Some(id.0),
@@ -219,27 +219,26 @@ pub fn user_detail(tx: &mut dyn Tx, actor: &User, username: &str) -> Result<User
 fn check_actor(
     actor: Actor<'_>,
     client: &Client,
-) -> Result<(Option<UserId>, &'static str, Option<String>)> {
+) -> Result<(Option<UserId>, String, Option<String>)> {
     match actor {
         Actor::User(u) => {
             if !u.is_site_admin || u.deactivated_at.is_some() {
                 return Err(Error::Forbidden);
             }
-            let via = if client.web { "web" } else { "cli" };
-            Ok((Some(u.id), via, client.ip.clone()))
+            Ok((Some(u.id), client.label(), client.ip.clone()))
         }
         Actor::Cli => {
             if client.web {
                 return Err(Error::Forbidden);
             }
-            Ok((None, "cli", None))
+            Ok((None, "cli".into(), None))
         }
     }
 }
 
 fn audit_user_action(
     tx: &mut dyn Tx,
-    actor_info: (Option<UserId>, &'static str, Option<String>),
+    actor_info: (Option<UserId>, String, Option<String>),
     target_id: UserId,
     action: &str,
     detail: serde_json::Value,
@@ -249,7 +248,7 @@ fn audit_user_action(
         space_id: None,
         at: now,
         actor_id: actor_info.0,
-        actor_via: Some(actor_info.1.into()),
+        actor_via: Some(actor_info.1),
         action: action.into(),
         target_type: Some("user".into()),
         target_id: Some(target_id.0),

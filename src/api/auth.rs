@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use super::{AppState, error_response};
 use crate::domain::Error;
 use crate::domain::auth::{self, Client, LoginOutcome, PasswordOutcome, SESSION_SECS};
-use crate::store::User;
+use crate::domain::tokens;
+use crate::store::{ApiToken, User};
 
 const COOKIE: &str = "trib_session";
 
@@ -41,6 +42,37 @@ fn token_from(headers: &HeaderMap) -> Option<String> {
         .map(String::from)
 }
 
+/// `Authorization: Bearer trib_...`: an API key instead of the cookie (SPEC section 12).
+fn bearer_from(headers: &HeaderMap) -> Option<String> {
+    let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, secret) = v.split_once(' ')?;
+    (scheme.eq_ignore_ascii_case("bearer") && !secret.trim().is_empty())
+        .then(|| secret.trim().to_string())
+}
+
+/// The owner and key behind a Bearer request, resolved once per request.
+#[derive(Clone)]
+struct KeyAuth(User, ApiToken);
+
+async fn key_auth(parts: &mut Parts, st: &AppState, secret: String) -> Result<KeyAuth, Error> {
+    if let Some(k) = parts.extensions.get::<KeyAuth>() {
+        return Ok(k.clone());
+    }
+    let (user, token) = st
+        .db
+        .read(move |tx| tokens::lookup_token(tx, &secret))
+        .await?;
+    // Reads stay on the reader pool; the write happens at most once a minute per key.
+    if tokens::needs_touch(&token, now()) {
+        let id = token.id;
+        // Best effort: a failed bookkeeping write must not fail the request.
+        let _ = st.db.write(move |tx| tx.touch_token(id, now())).await;
+    }
+    let k = KeyAuth(user, token);
+    parts.extensions.insert(k.clone());
+    Ok(k)
+}
+
 /// The peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
 pub struct ClientIp(pub Client);
 
@@ -59,17 +91,31 @@ impl FromRequestParts<AppState> for ClientIp {
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip().to_string());
-        Ok(ClientIp(Client::web(forwarded.or(peer))))
+        let ip = forwarded.or(peer);
+        // A key's name is the via label on everything its request does. A bad key is
+        // ignored here: `AuthUser` rejects it.
+        if let Some(secret) = bearer_from(&parts.headers)
+            && let Ok(KeyAuth(_, token)) = key_auth(parts, st, secret).await
+        {
+            return Ok(ClientIp(Client::key(ip, token.name)));
+        }
+        Ok(ClientIp(Client::web(ip)))
     }
 }
 
-/// A logged-in user, from the session cookie.
+/// A logged-in user, from the session cookie or an API key.
 pub struct AuthUser(pub User);
 
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        if let Some(secret) = bearer_from(&parts.headers) {
+            return key_auth(parts, st, secret)
+                .await
+                .map(|KeyAuth(user, _)| AuthUser(user))
+                .map_err(error_response);
+        }
         let token =
             token_from(&parts.headers).ok_or_else(|| error_response(Error::Unauthenticated))?;
         st.db
@@ -77,6 +123,29 @@ impl FromRequestParts<AppState> for AuthUser {
             .await
             .map(AuthUser)
             .map_err(error_response)
+    }
+}
+
+/// Like `AuthUser` but only the session cookie counts: a key cannot make or revoke keys.
+pub struct SessionUser(pub User);
+
+impl FromRequestParts<AppState> for SessionUser {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        if bearer_from(&parts.headers).is_some() {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "code": "session_required",
+                    "message": "API keys can't make or revoke keys. Do that in the browser.",
+                })),
+            )
+                .into_response());
+        }
+        AuthUser::from_request_parts(parts, st)
+            .await
+            .map(|AuthUser(u)| SessionUser(u))
     }
 }
 

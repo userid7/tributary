@@ -45,6 +45,8 @@ pub struct PageView {
     pub headings: Vec<Heading>,
     /// Live pages in spaces visible to the reader that link here.
     pub linked_from: Vec<PageRef>,
+    /// Live pages in spaces visible to the reader that mention this title without linking here.
+    pub mentioned_in: Vec<PageRef>,
     /// Display name of whoever saved this version.
     pub updated_by_name: String,
 }
@@ -127,7 +129,7 @@ pub fn create_page(
         body: body.clone(),
         base_version: None,
         actor_id: actor.id,
-        via: None,
+        via: client.via.clone(),
         summary: summary.trim().into(),
         now,
     })?;
@@ -138,7 +140,7 @@ pub fn create_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "page.created".into(),
         target_type: Some("page".into()),
         target_id: Some(saved.id.0),
@@ -210,7 +212,7 @@ pub fn update_page(
         body: body.clone(),
         base_version: Some(base_version),
         actor_id: actor.id,
-        via: None,
+        via: client.via.clone(),
         summary: summary.trim().into(),
         now,
     })?;
@@ -221,7 +223,7 @@ pub fn update_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "page.updated".into(),
         target_type: Some("page".into()),
         target_id: Some(id.0),
@@ -421,6 +423,7 @@ pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<
     let breadcrumbs = tx.ancestors(id)?;
     let headings = markdown::headings(&page.body);
     let linked_from = tx.backlinks(id, actor.id, actor.is_site_admin)?;
+    let mentioned_in = tx.mentioned_in(id, &page.title, actor.id, actor.is_site_admin)?;
     let updated_by_name = tx
         .user(page.updated_by)?
         .map(|u| u.display_name)
@@ -433,8 +436,66 @@ pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<
         breadcrumbs,
         headings,
         linked_from,
+        mentioned_in,
         updated_by_name,
     })
+}
+
+/// Editors and above on the mentioning page (`id` in space `key`). Replaces the first plain
+/// mention of `target_id`'s title with `[[Title]]` (or `[[Title|as written]]` when casing
+/// differs, and `[[space:Title...]]` across spaces) and saves through `update_page` with
+/// summary `"Linked to <Title>"`.
+#[allow(clippy::too_many_arguments)]
+pub fn link_mention(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    target_id: PageId,
+    base_version: u32,
+    client: &Client,
+    now: i64,
+) -> Result<PageView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let mentioning = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    if target_id == id {
+        return Err(Error::Invalid("A page cannot link to itself."));
+    }
+    let target = tx.page(target_id)?.ok_or(Error::NotFound)?;
+    let target_space_key = if target.space_id == view.space.id {
+        None
+    } else {
+        let visible = tx.spaces_for(actor.id, actor.is_site_admin)?;
+        let ts = visible
+            .into_iter()
+            .find(|s| s.space.id == target.space_id)
+            .ok_or(Error::NotFound)?;
+        Some(ts.space.key)
+    };
+    if mentioning.version != base_version {
+        return Err(Error::Conflict {
+            current: mentioning.version,
+        });
+    }
+    let updated_body =
+        markdown::link_first_mention(&mentioning.body, target_space_key.as_deref(), &target.title)
+            .ok_or(Error::Invalid("No plain mention of that page was found."))?;
+    let summary = format!("Linked to {}", target.title);
+    update_page(
+        tx,
+        actor,
+        key,
+        id,
+        None,
+        &updated_body,
+        &summary,
+        base_version,
+        client,
+        now,
+    )
 }
 
 type Resolved = HashMap<(Option<String>, String), Option<(PageId, String)>>;
@@ -604,7 +665,7 @@ pub fn move_page(
         tx.audit(&NewAuditEvent {
             at: now,
             actor_id: Some(actor.id),
-            actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+            actor_via: Some(client.label()),
             space_id: Some(space.id),
             action: "page.moved".into(),
             target_type: Some("page".into()),
@@ -666,7 +727,7 @@ pub fn delete_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.deleted".into(),
         target_type: Some("page".into()),
@@ -710,7 +771,7 @@ pub fn restore_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.restored".into(),
         target_type: Some("page".into()),
@@ -746,7 +807,7 @@ pub fn purge_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.purged".into(),
         target_type: Some("page".into()),
@@ -2230,6 +2291,138 @@ mod tests {
                 .unwrap();
             let t_after = get(&db, &vw, "eng", target.page.id).await.unwrap();
             assert!(t_after.linked_from.is_empty());
+        });
+    }
+
+    #[test]
+    fn get_page_returns_visible_mentioned_in_and_link_mention_converts_first_mention() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let sa = user(&db, "sa", true).await;
+
+            let target = make(
+                &db,
+                &ed,
+                "eng",
+                None,
+                "Deploy Guide",
+                "Deploy Guide describes itself.",
+            )
+            .await
+            .unwrap();
+            let mentioning = make(
+                &db,
+                &ed,
+                "eng",
+                None,
+                "Checklist",
+                "Skip `Deploy Guide`.\n\nRead the deploy guide first, then Deploy Guide again.",
+            )
+            .await
+            .unwrap();
+            let hr_mention = make(&db, &sa, "hr", None, "HR Memo", "See Deploy Guide.")
+                .await
+                .unwrap();
+
+            // Viewer in eng sees only Checklist (never HR Memo or target itself).
+            let view_vw = get(&db, &vw, "eng", target.page.id).await.unwrap();
+            assert_eq!(
+                view_vw.mentioned_in,
+                vec![crate::store::PageRef {
+                    id: mentioning.page.id,
+                    space_key: "eng".into(),
+                    title: "Checklist".into(),
+                    slug: "checklist".into(),
+                }]
+            );
+
+            // Site admin sees both eng and hr mentions.
+            let view_sa = get(&db, &sa, "eng", target.page.id).await.unwrap();
+            assert_eq!(
+                view_sa
+                    .mentioned_in
+                    .iter()
+                    .map(|p| p.id)
+                    .collect::<Vec<_>>(),
+                vec![mentioning.page.id, hr_mention.page.id]
+            );
+
+            // Viewer gets RoleTooLow; nobody gets NotFound; target in invisible space gets NotFound.
+            let m_id = mentioning.page.id;
+            let t_id = target.page.id;
+            let hr_id = hr_mention.page.id;
+            assert!(matches!(
+                db.write({
+                    let vw = vw.clone();
+                    move |tx| link_mention(tx, &vw, "eng", m_id, t_id, 1, &Client::web(None), 100)
+                })
+                .await,
+                Err(Error::RoleTooLow)
+            ));
+            assert!(matches!(
+                db.write({
+                    let nobody = nobody.clone();
+                    move |tx| {
+                        link_mention(tx, &nobody, "eng", m_id, t_id, 1, &Client::web(None), 100)
+                    }
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                db.write({
+                    let ed = ed.clone();
+                    move |tx| link_mention(tx, &ed, "eng", m_id, hr_id, 1, &Client::web(None), 100)
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+
+            // Stale base_version returns Conflict without modifying the page.
+            assert!(matches!(
+                db.write({
+                    let ed = ed.clone();
+                    move |tx| link_mention(tx, &ed, "eng", m_id, t_id, 99, &Client::web(None), 100)
+                })
+                .await,
+                Err(Error::Conflict { current: 1 })
+            ));
+
+            // Editor links the first plain mention: keeps casing label, leaves second mention plain,
+            // skips code span, records summary "Linked to Deploy Guide", updates backlinks/mentioned_in.
+            let saved = db
+                .write({
+                    let ed = ed.clone();
+                    move |tx| link_mention(tx, &ed, "eng", m_id, t_id, 1, &Client::web(None), 110)
+                })
+                .await
+                .unwrap();
+            assert_eq!(saved.page.version, 2);
+            assert_eq!(
+                saved.page.body,
+                "Skip `Deploy Guide`.\n\nRead the [[Deploy Guide|deploy guide]] first, then Deploy Guide again.\n"
+            );
+
+            let versions = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| list_versions(tx, &vw, "eng", m_id, None, None)
+                })
+                .await
+                .unwrap();
+            assert_eq!(versions.versions[0].version, 2);
+            assert_eq!(versions.versions[0].summary, "Linked to Deploy Guide");
+
+            let target_after = get(&db, &vw, "eng", t_id).await.unwrap();
+            assert!(target_after.mentioned_in.is_empty());
+            assert_eq!(
+                target_after
+                    .linked_from
+                    .iter()
+                    .map(|p| p.id)
+                    .collect::<Vec<_>>(),
+                vec![m_id]
+            );
         });
     }
 }

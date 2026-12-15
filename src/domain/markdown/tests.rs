@@ -505,3 +505,41 @@ fn render_callouts_and_obsidian_syntax_cannot_inject_html() {
     }
     assert!(!html.contains("\"onmouseover="), "{html}");
 }
+
+// plain_mention
+
+#[test]
+fn has_plain_mention_ignores_links_code_comments_and_front_matter() {
+    let md = "---\ntitle: Deploy guide\n---\n\n```md\nDeploy guide\n```\n\n`Deploy guide` and [[Deploy guide]] and [[Deploy guide|other]] and [Deploy guide](https://example.com) and %%Deploy guide%% and Deploy guides.\n";
+    assert!(!has_plain_mention(md, "Deploy guide"));
+    assert!(!has_plain_mention("See Deploy guide.", ""));
+    assert!(!has_plain_mention("See Deploy guide.", "   "));
+    assert!(has_plain_mention(
+        "After `Deploy guide` see deploy guide here.",
+        "Deploy guide"
+    ));
+}
+
+#[test]
+fn link_first_mention_replaces_first_only_with_casing_label_and_skips_protected_spans() {
+    let md = "```\nDeploy guide\n```\n\nSkip `Deploy guide`, [[Deploy guide]], [Deploy guide](https://x), and Deploy guides.\n\nRead the deploy guide before the second Deploy guide.\n";
+    let linked = link_first_mention(md, None, "Deploy guide").expect("should link");
+    assert_eq!(
+        linked,
+        "```\nDeploy guide\n```\n\nSkip `Deploy guide`, [[Deploy guide]], [Deploy guide](https://x), and Deploy guides.\n\nRead the [[Deploy guide|deploy guide]] before the second Deploy guide.\n"
+    );
+
+    // Exact casing omits the |label.
+    let exact = link_first_mention("See Deploy guide and deploy guide.", None, "Deploy guide")
+        .expect("should link");
+    assert_eq!(exact, "See [[Deploy guide]] and deploy guide.");
+
+    // Cross-space prefix when linking to another space.
+    let cross =
+        link_first_mention("See deploy guide.", Some("eng"), "Deploy guide").expect("should link");
+    assert_eq!(cross, "See [[eng:Deploy guide|deploy guide]].");
+
+    let cross_exact =
+        link_first_mention("See Deploy guide.", Some("eng"), "Deploy guide").expect("should link");
+    assert_eq!(cross_exact, "See [[eng:Deploy guide]].");
+}

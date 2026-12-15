@@ -2,10 +2,11 @@
 //! Sync and I/O free.
 
 use crate::domain::{PageId, Result};
-use crate::store::{SearchQuery, Tx, User};
+use crate::store::{RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
 pub const DEFAULT_LIMIT: u32 = 20;
 pub const MAX_LIMIT: u32 = 50;
+pub const SWITCH_LIMIT: u32 = 8;
 const MAX_QUERY_TERMS: usize = 32;
 
 pub const MARK_START: char = '\u{E000}';
@@ -195,6 +196,58 @@ pub fn search(
         .collect();
 
     Ok(SearchPage { results, has_more })
+}
+
+/// Finds up to `limit` live pages in spaces visible to `actor` for the quick switcher.
+/// An empty/whitespace query returns recent pages across visible spaces; a non-empty query
+/// matches page titles by words with prefix matching on the last word.
+pub fn find_titles(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    limit: u32,
+) -> Result<Vec<TitleHit>> {
+    if actor.deactivated_at.is_some() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let limit = limit.clamp(1, SWITCH_LIMIT);
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        let recent = tx.recent_changes(&RecentQuery {
+            user_id: actor.id,
+            site_admin: actor.is_site_admin,
+            before: None,
+            limit,
+        })?;
+        let mut hits = Vec::with_capacity(recent.len());
+        for r in recent {
+            let parent_path = tx
+                .ancestors(r.page_id)?
+                .into_iter()
+                .map(|n| n.title)
+                .collect();
+            hits.push(TitleHit {
+                page_id: r.page_id,
+                space_key: r.space_key,
+                space_name: r.space_name,
+                title: r.title,
+                slug: r.slug,
+                parent_path,
+            });
+        }
+        return Ok(hits);
+    }
+
+    let Some(fts_expr) = fts_query(trimmed) else {
+        return Ok(Vec::new());
+    };
+    tx.find_titles(&TitleQuery {
+        user_id: actor.id,
+        site_admin: actor.is_site_admin,
+        query: trimmed.to_string(),
+        fts_expr,
+        limit,
+    })
 }
 
 #[cfg(test)]
@@ -390,6 +443,148 @@ mod tests {
                 .unwrap();
             assert_eq!(admin_hr.results.len(), 1);
             assert_eq!(admin_hr.results[0].space_key, "hr");
+        });
+    }
+
+    #[test]
+    fn domain_find_titles_returns_recent_on_empty_and_ranked_titles_on_query() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, mut nobody) = db
+                .write(|tx| {
+                    let a = create_user(tx, "alice", "Alice", PW, true, 1)?;
+                    let b = create_user(tx, "bob", "Bob", PW, false, 1)?;
+                    let n = create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+                    let eng = tx.create_space(&crate::store::NewSpace {
+                        key: "eng".into(),
+                        name: "Engineering".into(),
+                        created_at: 1,
+                    })?;
+                    tx.create_space(&crate::store::NewSpace {
+                        key: "hr".into(),
+                        name: "HR".into(),
+                        created_at: 1,
+                    })?;
+                    tx.set_user_role(eng, b, Role::Editor)?;
+                    Ok((
+                        tx.user(a)?.unwrap(),
+                        tx.user(b)?.unwrap(),
+                        tx.user(n)?.unwrap(),
+                    ))
+                })
+                .await
+                .unwrap();
+
+            let b1 = bob.clone();
+            let root = db
+                .write(move |tx| {
+                    create_page(
+                        tx,
+                        &b1,
+                        "eng",
+                        None,
+                        "Guides",
+                        "root",
+                        "",
+                        &Client::web(None),
+                        10,
+                    )
+                })
+                .await
+                .unwrap();
+            let b2 = bob.clone();
+            let child = db
+                .write(move |tx| {
+                    create_page(
+                        tx,
+                        &b2,
+                        "eng",
+                        Some(root.page.id),
+                        "Deploy Staging",
+                        "overview",
+                        "",
+                        &Client::web(None),
+                        20,
+                    )
+                })
+                .await
+                .unwrap();
+            let b3 = bob.clone();
+            let exact = db
+                .write(move |tx| {
+                    create_page(
+                        tx,
+                        &b3,
+                        "eng",
+                        None,
+                        "Deploy",
+                        "exact",
+                        "",
+                        &Client::web(None),
+                        15,
+                    )
+                })
+                .await
+                .unwrap();
+            let a1 = alice.clone();
+            db.write(move |tx| {
+                create_page(
+                    tx,
+                    &a1,
+                    "hr",
+                    None,
+                    "Deploy Payroll",
+                    "secret",
+                    "",
+                    &Client::web(None),
+                    30,
+                )
+            })
+            .await
+            .unwrap();
+
+            // Empty query returns recent visible pages newest first, with parent_path.
+            let recent = db
+                .read({
+                    let b = bob.clone();
+                    move |tx| find_titles(tx, &b, "   ", SWITCH_LIMIT)
+                })
+                .await
+                .unwrap();
+            let recent_ids: Vec<_> = recent.iter().map(|h| h.page_id).collect();
+            assert_eq!(recent_ids, vec![child.page.id, exact.page.id, root.page.id]);
+            assert_eq!(recent[0].parent_path, vec!["Guides".to_string()]);
+
+            // Title query ranks exact match before nested match, and never leaks hr.
+            let matched = db
+                .read({
+                    let b = bob.clone();
+                    move |tx| find_titles(tx, &b, "deploy", SWITCH_LIMIT)
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                matched.iter().map(|h| h.page_id).collect::<Vec<_>>(),
+                vec![exact.page.id, child.page.id]
+            );
+
+            // Punctuation-only query returns empty (not recent).
+            let punct = db
+                .read({
+                    let b = bob.clone();
+                    move |tx| find_titles(tx, &b, "---", SWITCH_LIMIT)
+                })
+                .await
+                .unwrap();
+            assert!(punct.is_empty());
+
+            // Deactivated user or user without roles sees nothing.
+            nobody.deactivated_at = Some(50);
+            let none = db
+                .read(move |tx| find_titles(tx, &nobody, "", SWITCH_LIMIT))
+                .await
+                .unwrap();
+            assert!(none.is_empty());
         });
     }
 }

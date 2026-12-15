@@ -270,6 +270,14 @@ fn table() -> Vec<Row> {
             None,
             [200, 200, 200, 200, 200, 401, 200, 200, 200],
         ),
+        live(
+            "quick switcher (visible spaces only)",
+            "viewer",
+            "GET",
+            "/api/switch?q=seed",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
         pending("comment, reply, watch", "viewer"),
         live(
             "create a page",
@@ -293,6 +301,14 @@ fn table() -> Vec<Row> {
             "POST",
             "/api/spaces/eng/pages/1/move",
             Some(json!({ "parent_id": null, "position": 0 })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "link an unlinked mention",
+            "editor",
+            "POST",
+            "/api/spaces/eng/pages/1/link-mention",
+            Some(json!({ "target_id": 3, "base_version": 1 })),
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         live(
@@ -361,6 +377,31 @@ fn table() -> Vec<Row> {
             "/api/admin/spaces/old/restore",
             None,
             [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "list my API keys",
+            "any user",
+            "GET",
+            "/api/me/tokens",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
+            "create an API key",
+            "any user",
+            "POST",
+            "/api/me/tokens",
+            Some(json!({ "name": "Claude Code" })),
+            [201, 201, 201, 201, 201, 401, 201, 201, 201],
+        ),
+        // Someone else's key and a missing key look the same.
+        live(
+            "revoke an API key that is not mine",
+            "owner of the key",
+            "DELETE",
+            "/api/me/tokens/999",
+            None,
+            [404, 404, 404, 404, 404, 401, 404, 404, 404],
         ),
     ]
 }
@@ -487,7 +528,7 @@ async fn world() -> (Router, Db) {
             position: 0,
             slug: "seed".into(),
             title: "Seed".into(),
-            body: "seed".into(),
+            body: "seed Target".into(),
             base_version: None,
             actor_id: owner,
             via: None,
@@ -509,6 +550,20 @@ async fn world() -> (Router, Db) {
             now: 1,
         })?;
         tx.delete_subtree(eng, trashed.id, owner, 2)?;
+        tx.save_page(&crate::store::PageWrite {
+            id: None,
+            space_id: eng,
+            parent_id: None,
+            position: 1,
+            slug: "target".into(),
+            title: "Target".into(),
+            body: "target".into(),
+            base_version: None,
+            actor_id: owner,
+            via: None,
+            summary: String::new(),
+            now: 1,
+        })?;
         Ok(())
     })
     .await
@@ -548,7 +603,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 36 * ACTORS.len());
+    assert_eq!(ran, 41 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -582,6 +637,11 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 "POST",
                 "/pages/1/move",
                 Some(json!({ "parent_id": null, "position": 0 })),
+            ),
+            (
+                "POST",
+                "/pages/1/link-mention",
+                Some(json!({ "target_id": 3, "base_version": 1 })),
             ),
             ("DELETE", "/pages/1", None),
             ("GET", "/trash", None),
@@ -678,4 +738,64 @@ async fn a_deleted_group_and_removed_membership_stop_working_on_the_next_request
         call(&app, "GET", "/api/spaces/eng", &group_viewer, None).await,
         404
     );
+}
+
+/// A key acts with exactly its owner's permissions, read on every request: the same rows,
+/// the same answers as the owner's session, and a deactivated owner's key is 401.
+#[tokio::test]
+async fn an_api_key_gets_exactly_its_owners_permissions() {
+    let rows = table();
+    for action in [
+        "see the space",
+        "rename space",
+        "list members",
+        "view site audit log",
+    ] {
+        let row = rows.iter().find(|r| r.action == action).unwrap();
+        let (method, path, body) = row.request.clone().unwrap();
+        for (i, actor) in ACTORS.iter().enumerate() {
+            let (app, db) = world().await;
+            let secret = db
+                .write({
+                    let actor = actor.to_string();
+                    move |tx| {
+                        let user = tx.user_by_name(&actor)?.unwrap();
+                        crate::domain::tokens::create_token(
+                            tx,
+                            &user,
+                            "Claude Code",
+                            &crate::domain::auth::Client::web(None),
+                            2,
+                        )
+                        .map(|(_, secret)| secret)
+                    }
+                })
+                .await
+                .unwrap();
+            if *actor == "deactivated" {
+                db.write(|tx| {
+                    let id = tx.user_by_name("deactivated")?.unwrap().id;
+                    tx.set_deactivated(id, Some(5))
+                })
+                .await
+                .unwrap();
+            }
+            let mut req = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::AUTHORIZATION, format!("Bearer {secret}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    body.clone()
+                        .map_or_else(Body::empty, |b| Body::from(b.to_string())),
+                )
+                .unwrap();
+            req.extensions_mut().insert(axum::extract::ConnectInfo(
+                PEER.parse::<std::net::SocketAddr>().unwrap(),
+            ));
+            let got = app.oneshot(req).await.unwrap().status().as_u16();
+            assert_eq!(got, row.expect[i], "key of {actor}: {method} {path}");
+        }
+    }
 }

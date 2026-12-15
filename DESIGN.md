@@ -403,10 +403,13 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - Arrow keys move, Enter opens, Escape closes and returns focus to where it was. Recent pages show before you type.
 - `--surface`, `--r-3`, the floating shadow, 560 px wide, 15 vh from the top.
 - Empty result: "No page titled *deploy*. Press Enter to search page text."
+- Built in ticket 06: `Ctrl+K` / `Cmd+K` works on every signed-in screen (including inside inputs and the Tiptap editor, since Tiptap does not bind `Mod-k`), ignored when another modal dialog is already open, and lazy-loads `QuickSwitcher` on first press. Focus lands in the search input via `Dialog` `initialFocus`, `ArrowUp` / `ArrowDown` wrap across the rows, `Enter` opens `/s/{key}/p/{id}-{slug}` (or `/search?q=...` on no match), `Escape` closes and returns focus, typing debounces at 80 ms while ignoring stale responses, and `Recent pages` appears before typing.
 
 ### 5.13 Mentioned in
 
 Under "Linked from" in the right rail: pages that contain this page's title as plain text without linking to it. Each row has a ghost **Link it** button that turns the first mention into `[[Title]]` as a new version by you.
+
+Built in ticket 07: `MentionedIn` renders under `LinkedFrom` in `RightRail` (hidden when empty), showing cross-space mono `Tag` labels and, for editors and admins only, a ghost mini **Link it** button (`Linking…` while busy, disabling other rows until done). On success it shows a toast (`Linked in <Title>`) and refreshes the rail; a `409` conflict shows a toast asking to reload with a **Reload** action; other failures show an inline `FormAlert` in the section.
 
 ### 5.14 Sign-in pages
 
@@ -511,10 +514,12 @@ Every list and every data view has three states written out. Each one names the 
 |---|---|---|---|
 | Space tree | "This space has no pages yet." + **Create the first page** | Skeleton rows in the tree column after 300 ms, so fast loads never flash | "Couldn't load pages. Reload the page, or check that the server is running." |
 | Search | "No pages match *deploy*. Try fewer words, or search all spaces." | "Searching…" in the results area | "Search failed. Your query is kept, try again." |
+| Quick switcher | Recent empty: "No recent pages yet. Open a space to create a page." No match: "No page titled *deploy*. Press Enter to search page text." | "Finding pages…" after 300 ms | "Couldn't load pages. Your query is kept, try again." + Try again |
 | Recent changes | "No changes yet. Edits by you and your team will show up here." | n/a | as above |
 | Inbox | "You're all caught up." | n/a | as above |
 | Comments | "No comments yet." + the comment box | "Posting…" on the button | "Comment not posted. Your text is kept, try again." |
 | Backlinks | Section hidden when empty | n/a | n/a |
+| Mentioned in | Section hidden when empty | "Linking…" on the button | "Couldn't link mention. Check your connection and try again." / conflict toast asking to reload |
 | Space you can't see | 404: "This page doesn't exist, or you don't have access to it." | n/a | n/a |
 | Editor save | n/a | "Saving…" | "Not saved. Your changes are still here. Check your connection and save again." |
 | Login | n/a (the empty form) | "Logging in…" on the button | "Wrong username or password. Check both and try again." / locked until <time> / deactivated / "Couldn't reach the server." |

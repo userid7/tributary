@@ -198,6 +198,19 @@ pub struct Session {
     pub expires_at: i64,
 }
 
+/// An API key. Only the sha256 of the secret is stored (SPEC section 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiToken {
+    pub id: i64,
+    pub user_id: UserId,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+    /// MCP client name the agent announced, without version. Self-reported.
+    pub client_last_seen: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAuditEvent {
     pub at: i64,
@@ -275,6 +288,28 @@ pub struct SearchHit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleQuery {
+    pub user_id: UserId,
+    pub site_admin: bool,
+    /// Trimmed raw query string for exact and prefix title ranking.
+    pub query: String,
+    /// Sanitised FTS5 terms expression (wrapped in `{title} : (...)` by the adapter).
+    pub fts_expr: String,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleHit {
+    pub page_id: PageId,
+    pub space_key: String,
+    pub space_name: String,
+    pub title: String,
+    pub slug: String,
+    /// Ancestor titles, top-most first.
+    pub parent_path: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentQuery {
     pub user_id: UserId,
     pub site_admin: bool,
@@ -322,10 +357,22 @@ pub trait PageStore {
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
     /// Live pages in live spaces visible to `user_id` that link to `to`, ordered by title then id.
     fn backlinks(&mut self, to: PageId, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>>;
+    /// Live pages in live spaces visible to `user_id` whose body contains `title` as a phrase
+    /// without linking to `page`, excluding `page` itself, up to 20 ordered by title then id.
+    fn mentioned_in(
+        &mut self,
+        page: PageId,
+        title: &str,
+        user_id: UserId,
+        site_admin: bool,
+    ) -> Result<Vec<PageRef>>;
     /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
     /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
     fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;
+    /// Title-only FTS5 match across live pages in live spaces visible to `q.user_id`,
+    /// ordered by exact match, prefix match, bm25 on title, shorter title, then updated_at desc.
+    fn find_titles(&mut self, q: &TitleQuery) -> Result<Vec<TitleHit>>;
     /// Newest version of each live page across spaces the user can see, ordered by
     /// `updated_at` descending then `page_id` descending.
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>;
@@ -418,6 +465,21 @@ pub trait PeopleStore {
     fn create_session(&mut self, s: &Session) -> Result<()>;
     fn session(&mut self, id_hash: &[u8; 32]) -> Result<Option<Session>>;
     fn delete_session(&mut self, id_hash: &[u8; 32]) -> Result<()>;
+    fn create_token(
+        &mut self,
+        user: UserId,
+        name: &str,
+        hash: &[u8; 32],
+        now: i64,
+    ) -> Result<ApiToken>;
+    /// The user's keys that are not revoked, newest first.
+    fn live_tokens(&mut self, user: UserId) -> Result<Vec<ApiToken>>;
+    /// Revoked keys included.
+    fn token_by_hash(&mut self, hash: &[u8; 32]) -> Result<Option<ApiToken>>;
+    fn token(&mut self, id: i64) -> Result<Option<ApiToken>>;
+    fn revoke_token(&mut self, id: i64, now: i64) -> Result<()>;
+    fn touch_token(&mut self, id: i64, now: i64) -> Result<()>;
+    fn set_token_client(&mut self, id: i64, client: &str) -> Result<()>;
     /// Append-only (SPEC section 13, Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.

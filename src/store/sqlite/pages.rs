@@ -3,7 +3,8 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     DeletedSubtree, Page, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
-    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TrashEntry, TreeNode, VersionMeta,
+    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TitleHit, TitleQuery, TrashEntry,
+    TreeNode, VersionMeta,
 };
 
 use super::{SqliteTx, storage_err};
@@ -366,6 +367,67 @@ impl PageStore for SqliteTx<'_> {
         rows.map(|r| r.map_err(storage_err)).collect()
     }
 
+    fn mentioned_in(
+        &mut self,
+        page: PageId,
+        title: &str,
+        user_id: UserId,
+        site_admin: bool,
+    ) -> Result<Vec<PageRef>> {
+        const TARGET_LIMIT: usize = 20;
+        const BATCH_SIZE: i64 = 50;
+
+        let Some(fts_expr) = fts_phrase_query(title) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        let mut cursor: Option<(String, i64)> = None;
+
+        loop {
+            let (sql, params) = build_mentioned_in_query(
+                &fts_expr,
+                page,
+                user_id,
+                site_admin,
+                cursor.as_ref().map(|(t, id)| (t.as_str(), *id)),
+                BATCH_SIZE,
+            );
+            let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(params), |r| {
+                    Ok((
+                        PageRef {
+                            id: PageId(r.get(0)?),
+                            space_key: r.get(1)?,
+                            title: r.get(2)?,
+                            slug: r.get(3)?,
+                        },
+                        r.get::<_, String>(4)?,
+                    ))
+                })
+                .map_err(storage_err)?;
+
+            let mut count = 0i64;
+            let mut last: Option<(String, i64)> = None;
+            for row in rows {
+                let (pref, body) = row.map_err(storage_err)?;
+                count += 1;
+                last = Some((pref.title.clone(), pref.id.0));
+                if crate::domain::markdown::has_plain_mention(&body, title) {
+                    out.push(pref);
+                    if out.len() >= TARGET_LIMIT {
+                        return Ok(out);
+                    }
+                }
+            }
+            if count < BATCH_SIZE {
+                break;
+            }
+            cursor = last;
+        }
+        Ok(out)
+    }
+
     fn sync_search_index(&mut self, _id: PageId) -> Result<()> {
         // SQLite triggers (pages_ai, pages_ad, pages_au in 0002_fts.sql) keep pages_fts
         // synchronized inside the same transaction on every save and soft-delete.
@@ -453,6 +515,45 @@ impl PageStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn find_titles(&mut self, q: &TitleQuery) -> Result<Vec<TitleHit>> {
+        if q.fts_expr.trim().is_empty() || q.limit == 0 {
+            return Ok(Vec::new());
+        }
+        let (sql, params) = build_find_titles_query(q);
+        let raw_hits: Vec<(TitleHit, Option<PageId>)> = {
+            let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(params), |r| {
+                    Ok((
+                        TitleHit {
+                            page_id: PageId(r.get(0)?),
+                            space_key: r.get(1)?,
+                            space_name: r.get(2)?,
+                            title: r.get(3)?,
+                            slug: r.get(4)?,
+                            parent_path: Vec::new(),
+                        },
+                        r.get::<_, Option<i64>>(5)?.map(PageId),
+                    ))
+                })
+                .map_err(storage_err)?;
+            rows.collect::<std::result::Result<_, _>>()
+                .map_err(storage_err)?
+        };
+        let mut hits = Vec::with_capacity(raw_hits.len());
+        for (mut hit, parent_id) in raw_hits {
+            if parent_id.is_some() {
+                hit.parent_path = self
+                    .ancestors(hit.page_id)?
+                    .into_iter()
+                    .map(|n| n.title)
+                    .collect();
+            }
+            hits.push(hit);
+        }
+        Ok(hits)
     }
 
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>> {
@@ -864,6 +965,138 @@ impl PageStore for SqliteTx<'_> {
     }
 }
 
+fn fts_phrase_query(title: &str) -> Option<String> {
+    let mut terms: Vec<&str> = Vec::new();
+    let mut start: Option<usize> = None;
+    for (idx, ch) in title.char_indices() {
+        if ch.is_alphanumeric() {
+            if start.is_none() {
+                start = Some(idx);
+            }
+        } else if let Some(s) = start.take() {
+            terms.push(&title[s..idx]);
+        }
+    }
+    if let Some(s) = start {
+        terms.push(&title[s..]);
+    }
+    if terms.is_empty() {
+        return None;
+    }
+    let mut out = String::from("{body} : ");
+    for (i, term) in terms.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" + ");
+        }
+        out.push('"');
+        out.push_str(term);
+        out.push('"');
+    }
+    Some(out)
+}
+
+fn build_mentioned_in_query(
+    fts_expr: &str,
+    page: PageId,
+    user_id: UserId,
+    site_admin: bool,
+    after: Option<(&str, i64)>,
+    limit: i64,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(7);
+    params.push(fts_expr.to_string().into());
+    params.push(page.0.into());
+    params.push(user_id.0.into());
+    params.push(site_admin.into());
+    let cursor_sql = if let Some((after_title, after_id)) = after {
+        params.push(after_title.to_string().into());
+        params.push(after_id.into());
+        " AND (p.title COLLATE NOCASE > ?5 OR (p.title COLLATE NOCASE = ?5 AND p.id > ?6))"
+    } else {
+        ""
+    };
+    let limit_idx = params.len() + 1;
+    params.push(limit.into());
+    let sql = format!(
+        "WITH matched AS (
+           SELECT p.id, p.title
+           FROM pages_fts
+           JOIN pages p INDEXED BY pages_live ON p.id = pages_fts.rowid
+           JOIN spaces s ON s.id = p.space_id
+           WHERE pages_fts MATCH ?1
+             AND p.id != ?2
+             AND p.deleted_at IS NULL
+             AND s.deleted_at IS NULL
+             AND EXISTS (
+               SELECT 1 FROM users actor WHERE actor.id = ?3 AND actor.deactivated_at IS NULL
+             )
+             AND (?4 OR EXISTS (
+               SELECT 1 FROM space_roles r
+               WHERE r.space_id = s.id AND (
+                 r.user_id = ?3
+                 OR r.group_id IN (
+                   SELECT gm.group_id FROM group_members gm
+                   JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                   WHERE gm.user_id = ?3
+                 )
+               )
+             ))
+             AND NOT EXISTS (
+               SELECT 1 FROM page_links l WHERE l.from_page = p.id AND l.to_page = ?2
+             ){cursor_sql}
+           ORDER BY p.title COLLATE NOCASE, p.id
+           LIMIT ?{limit_idx}
+         )
+         SELECT m.id, s.key, m.title, p.slug, p.body
+         FROM matched m
+         JOIN pages p ON p.id = m.id
+         JOIN spaces s ON s.id = p.space_id
+         ORDER BY m.title COLLATE NOCASE, m.id"
+    );
+    (sql, params)
+}
+
+fn build_find_titles_query(q: &TitleQuery) -> (String, Vec<rusqlite::types::Value>) {
+    let fts_match = format!("{{title}} : ({})", q.fts_expr);
+    let params: Vec<rusqlite::types::Value> = vec![
+        fts_match.into(),
+        q.user_id.0.into(),
+        q.site_admin.into(),
+        q.query.clone().into(),
+        i64::from(q.limit).into(),
+    ];
+    let sql = "SELECT p.id, s.key, s.name, p.title, p.slug, p.parent_id
+               FROM pages_fts
+               JOIN pages p ON p.id = pages_fts.rowid
+               JOIN spaces s ON s.id = p.space_id
+               WHERE pages_fts MATCH ?1
+                 AND p.deleted_at IS NULL
+                 AND s.deleted_at IS NULL
+                 AND EXISTS (
+                   SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                 )
+                 AND (?3 OR EXISTS (
+                   SELECT 1 FROM space_roles r
+                   WHERE r.space_id = s.id AND (
+                     r.user_id = ?2
+                     OR r.group_id IN (
+                       SELECT gm.group_id FROM group_members gm
+                       JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                       WHERE gm.user_id = ?2
+                     )
+                   )
+                 ))
+               ORDER BY (lower(p.title) = lower(?4)) DESC,
+                        (lower(substr(p.title, 1, length(?4))) = lower(?4)) DESC,
+                        bm25(pages_fts, 1.0, 0.0),
+                        length(p.title) ASC,
+                        p.updated_at DESC,
+                        p.id ASC
+               LIMIT ?5"
+        .to_string();
+    (sql, params)
+}
+
 fn build_recent_query(q: &RecentQuery) -> (String, Vec<rusqlite::types::Value>) {
     let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(5);
     params.push(q.user_id.0.into());
@@ -1003,10 +1236,147 @@ fn map_page_write_err(err: rusqlite::Error) -> Error {
 mod tests {
     use rusqlite::Connection;
 
-    use super::build_recent_query;
+    use super::{
+        build_find_titles_query, build_mentioned_in_query, build_recent_query, fts_phrase_query,
+    };
     use crate::domain::{PageId, UserId};
     use crate::store::sqlite::{Db, migrate};
-    use crate::store::{NewSpace, NewUser, PageWrite, RecentQuery};
+    use crate::store::{NewSpace, NewUser, PageWrite, RecentQuery, TitleQuery};
+
+    #[test]
+    fn mentioned_in_query_uses_fts_index_and_avoids_full_table_scan() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+
+        let expr = fts_phrase_query("Deploy Guide").unwrap();
+        let (sql, params) = build_mentioned_in_query(&expr, PageId(1), UserId(1), false, None, 50);
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = conn.prepare(&explain).unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap();
+        let plan = rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ");
+        assert!(plan.contains("pages_fts"), "plan: {plan}");
+        assert!(plan.contains("pages_live"), "plan: {plan}");
+        assert!(!plan.contains("SCAN p "), "plan: {plan}");
+        assert!(!plan.contains("SCAN pages "), "plan: {plan}");
+        eprintln!("mentioned_in EXPLAIN QUERY PLAN: {plan}");
+    }
+
+    #[test]
+    #[ignore = "slow: seeds 10,000 pages; run with --ignored to see the timing, scripts/loadtest.py checks the budget"]
+    fn mentioned_in_stays_fast_on_10000_seeded_pages() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let (user_id, target_id, common_id) = rt.block_on(async {
+            db.write(|tx| {
+                let user = tx.create_user(&NewUser {
+                    username: "alice".into(),
+                    display_name: "Alice".into(),
+                    password_hash: "hash".into(),
+                    is_site_admin: false,
+                    must_change_password: false,
+                    created_at: 1,
+                })?;
+                let mut space_ids = Vec::new();
+                for key in ["eng", "ops", "sales", "hr"] {
+                    let s = tx.create_space(&NewSpace {
+                        key: key.into(),
+                        name: key.into(),
+                        created_at: 1,
+                    })?;
+                    tx.set_user_role(s, user, crate::domain::spaces::Role::Editor)?;
+                    space_ids.push(s);
+                }
+                let filler = "deploy cluster backup incident runbook onboarding invoice policy release schema migration latency budget roadmap review ";
+                let target = tx
+                    .save_page(&PageWrite {
+                        id: None,
+                        space_id: space_ids[0],
+                        parent_id: None,
+                        position: 0,
+                        slug: "canary-release".into(),
+                        title: "Canary Release".into(),
+                        body: "Target page".into(),
+                        base_version: None,
+                        actor_id: user,
+                        via: None,
+                        summary: String::new(),
+                        now: 1,
+                    })?
+                    .id;
+                let common = tx
+                    .save_page(&PageWrite {
+                        id: None,
+                        space_id: space_ids[0],
+                        parent_id: None,
+                        position: 1,
+                        slug: "deploy".into(),
+                        title: "Deploy".into(),
+                        body: "Common title".into(),
+                        base_version: None,
+                        actor_id: user,
+                        via: None,
+                        summary: String::new(),
+                        now: 1,
+                    })?
+                    .id;
+                for i in 0..10_000usize {
+                    let s = space_ids[i % 4];
+                    let extra = if i % 500 == 0 {
+                        " See Canary Release notes."
+                    } else {
+                        ""
+                    };
+                    let body = format!("# Page {i}\n\n{}{}{}", filler.repeat(3), extra, "\n");
+                    tx.save_page(&PageWrite {
+                        id: None,
+                        space_id: s,
+                        parent_id: None,
+                        position: (i + 2) as i64,
+                        slug: format!("page-{i}"),
+                        title: format!("Page {i}"),
+                        body,
+                        base_version: None,
+                        actor_id: user,
+                        via: None,
+                        summary: String::new(),
+                        now: 1,
+                    })?;
+                }
+                Ok((user, target, common))
+            })
+            .await
+            .unwrap()
+        });
+
+        let start = std::time::Instant::now();
+        let specific = rt.block_on(async {
+            db.read(move |tx| tx.mentioned_in(target_id, "Canary Release", user_id, false))
+                .await
+                .unwrap()
+        });
+        let specific_ms = start.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(specific.len(), 20);
+
+        let start2 = std::time::Instant::now();
+        let common = rt.block_on(async {
+            db.read(move |tx| tx.mentioned_in(common_id, "Deploy", user_id, false))
+                .await
+                .unwrap()
+        });
+        let common_ms = start2.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(common.len(), 20);
+        eprintln!(
+            "10000-page mentioned_in timings: specific={specific_ms:.2} ms, common={common_ms:.2} ms"
+        );
+    }
 
     #[test]
     fn recent_query_uses_existing_indexes() {
@@ -1043,6 +1413,33 @@ mod tests {
         });
         assert!(paged.contains("pages_updated"), "plan: {paged}");
         assert!(!paged.contains("TEMP B-TREE"), "plan: {paged}");
+    }
+
+    #[test]
+    fn find_titles_query_uses_fts_index_and_avoids_full_table_scan() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrate::apply(&mut conn).unwrap();
+
+        let (sql, params) = build_find_titles_query(&TitleQuery {
+            user_id: UserId(1),
+            site_admin: false,
+            query: "deploy stag".into(),
+            fts_expr: "\"deploy\" \"stag\"*".into(),
+            limit: 8,
+        });
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = conn.prepare(&explain).unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap();
+        let plan = rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ");
+        assert!(plan.contains("pages_fts"), "plan: {plan}");
+        assert!(!plan.contains("SCAN p "), "plan: {plan}");
+        assert!(!plan.contains("SCAN pages "), "plan: {plan}");
+        eprintln!("find_titles EXPLAIN QUERY PLAN: {plan}");
     }
 
     #[test]

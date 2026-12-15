@@ -4,6 +4,7 @@ mod groups;
 mod pages;
 mod search;
 mod spaces;
+mod tokens;
 mod users;
 
 pub use auth::now;
@@ -129,6 +130,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/logout", post(auth::logout))
         .route("/me", get(auth::me).patch(auth::update_profile))
         .route("/me/password", post(auth::change_password))
+        .route("/me/tokens", get(tokens::list).post(tokens::create))
+        .route("/me/tokens/{id}", axum::routing::delete(tokens::revoke))
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/recent", get(pages::recent))
         .route(
@@ -165,6 +168,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/admin/audit", get(audit::admin_list))
         .route("/spaces/{key}/tree", get(pages::tree))
         .route("/search", get(search::query))
+        .route("/switch", get(search::switch))
         .route("/spaces/{key}/pages", post(pages::create))
         .route(
             "/spaces/{key}/pages/{id}",
@@ -177,6 +181,10 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
             post(pages::restore_version),
         )
         .route("/spaces/{key}/pages/{id}/move", post(pages::move_page))
+        .route(
+            "/spaces/{key}/pages/{id}/link-mention",
+            post(pages::link_mention),
+        )
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
         .route(

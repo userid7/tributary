@@ -4,6 +4,7 @@ import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { clearTreeCache } from '../app/spaceTree.svelte.js'
+import { clearToasts } from '../ui/toast.svelte.js'
 import { relativeTime } from '../app/time.js'
 
 const json = (status, body) =>
@@ -37,6 +38,7 @@ const page = (over = {}) => ({
   updated_at: Math.floor(Date.now() / 1000) - 7200,
   headings: [],
   linked_from: [],
+  mentioned_in: [],
   ...over,
 })
 
@@ -50,6 +52,7 @@ describe('relativeTime', () => {
 describe('Page view', () => {
   beforeEach(() => {
     clearTreeCache()
+    clearToasts()
     visit('/s/eng/p/7-deploys')
   })
 
@@ -299,6 +302,100 @@ describe('Page view', () => {
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
     expect(screen.queryByRole('complementary', { name: 'Page navigation and backlinks' })).toBeNull()
+  })
+
+  it('links an unlinked mention, shows a toast, refreshes the rail, and handles 409 conflicts', async () => {
+    let linked = false
+    let conflictMode = false
+    let linkPayload = null
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, {
+          page: page({
+            linked_from: linked ? [{ id: 12, space_key: 'eng', title: 'Checklist', slug: 'checklist' }] : [],
+            mentioned_in: linked ? [] : [{ id: 12, space_key: 'eng', title: 'Checklist', slug: 'checklist' }],
+          }),
+        })
+      }
+      if (url === '/api/spaces/eng/pages/12' && (!init?.method || init.method === 'GET')) {
+        return json(200, { page: page({ id: 12, title: 'Checklist', slug: 'checklist', version: 3 }) })
+      }
+      if (url === '/api/spaces/eng/pages/12/link-mention' && init?.method === 'POST') {
+        linkPayload = JSON.parse(init.body)
+        if (conflictMode) {
+          return json(409, { code: 'conflict', message: 'conflict', current: 4 })
+        }
+        linked = true
+        return json(200, { page: page({ id: 12, title: 'Checklist', slug: 'checklist', version: 4 }) })
+      }
+    })
+
+    render(App)
+    const rail = await screen.findByRole('complementary', { name: 'Page navigation and backlinks' })
+    const mentioned = within(rail).getByRole('navigation', { name: 'Mentioned in' })
+    expect(within(mentioned).getByRole('link', { name: 'Checklist' }).getAttribute('href')).toBe('/s/eng/p/12-checklist')
+
+    // Conflict first: shows toast asking to reload and keeps row in Mentioned in.
+    conflictMode = true
+    await fireEvent.click(within(mentioned).getByRole('button', { name: 'Link it' }))
+    expect(await screen.findByText(/Reload and try again/)).toBeTruthy()
+    expect(linkPayload).toEqual({ target_id: 7, base_version: 3 })
+
+    // Success: shows toast and refreshes rail (moves from Mentioned in to Linked from).
+    conflictMode = false
+    await fireEvent.click(within(mentioned).getByRole('button', { name: 'Link it' }))
+    expect(await screen.findByText('Linked in Checklist')).toBeTruthy()
+    const backlinks = await within(rail).findByRole('navigation', { name: 'Linked from' })
+    expect(within(backlinks).getByRole('link', { name: 'Checklist' })).toBeTruthy()
+    expect(within(rail).queryByRole('navigation', { name: 'Mentioned in' })).toBeNull()
+  })
+
+  it('shows an error alert in Mentioned in when linking fails and hides Link it for viewers', async () => {
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, {
+          page: page({
+            role: 'viewer',
+            mentioned_in: [{ id: 12, space_key: 'eng', title: 'Checklist', slug: 'checklist' }],
+          }),
+        })
+      }
+      if (url === '/api/spaces/eng/pages/12' && (!init?.method || init.method === 'GET')) {
+        return json(200, { page: page({ id: 12, title: 'Checklist', slug: 'checklist', version: 1 }) })
+      }
+      if (url === '/api/spaces/eng/pages/12/link-mention' && init?.method === 'POST') {
+        return json(403, { code: 'forbidden', message: 'Your role in this space does not allow that.' })
+      }
+    })
+
+    const { unmount } = render(App)
+    const viewerRail = await screen.findByRole('complementary', { name: 'Page navigation and backlinks' })
+    expect(within(viewerRail).getByRole('navigation', { name: 'Mentioned in' })).toBeTruthy()
+    expect(within(viewerRail).queryByRole('button', { name: 'Link it' })).toBeNull()
+    unmount()
+
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, {
+          page: page({
+            role: 'editor',
+            mentioned_in: [{ id: 12, space_key: 'eng', title: 'Checklist', slug: 'checklist' }],
+          }),
+        })
+      }
+      if (url === '/api/spaces/eng/pages/12' && (!init?.method || init.method === 'GET')) {
+        return json(200, { page: page({ id: 12, title: 'Checklist', slug: 'checklist', version: 1 }) })
+      }
+      if (url === '/api/spaces/eng/pages/12/link-mention' && init?.method === 'POST') {
+        return json(403, { code: 'forbidden', message: 'Your role in this space does not allow that.' })
+      }
+    })
+
+    render(App)
+    const rail = await screen.findByRole('complementary', { name: 'Page navigation and backlinks' })
+    const mentioned = within(rail).getByRole('navigation', { name: 'Mentioned in' })
+    await fireEvent.click(within(mentioned).getByRole('button', { name: 'Link it' }))
+    expect((await within(mentioned).findByRole('alert')).textContent).toContain("don't have permission")
   })
 })
 
