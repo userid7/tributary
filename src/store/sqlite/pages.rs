@@ -9,6 +9,56 @@ use crate::store::{
 
 use super::{SqliteTx, storage_err};
 
+// Rank with index-only work (pages_live covers the columns that sit after the body),
+// then build snippets for the shown rows only: highlight() and snippet() load page text.
+// The second step scans the matches once and keeps the shown rows (`rowid + 0` stops SQLite
+// from re-running the whole MATCH once per shown row, which was about half the search time).
+// Order: title starts with the query words (the expression turned into a phrase), then every
+// word in the title, then bm25, then newest.
+const SEARCH_SQL: &str = "WITH ranked AS MATERIALIZED (
+                   SELECT p.id, p.updated_at,
+                          pages_fts.rowid IN (
+                            SELECT rowid FROM pages_fts WHERE pages_fts MATCH '{title} : (' || ?1 || ')'
+                          ) AS title_hit,
+                          /*TITLE_START*/ AS title_start,
+                          /*MATCHED*/ AS matched,
+                          bm25(pages_fts, 10.0, 1.0) AS rank
+                   FROM pages_fts
+                   JOIN pages p INDEXED BY pages_live ON p.id = pages_fts.rowid
+                   JOIN spaces s ON s.id = p.space_id
+                   WHERE pages_fts MATCH ?1
+                     AND p.deleted_at IS NULL
+                     AND s.deleted_at IS NULL
+                     AND EXISTS (
+                       SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                     )
+                     AND (?4 IS NULL OR s.key = ?4)
+                     AND (?3 OR EXISTS (
+                       SELECT 1 FROM space_roles r
+                       WHERE r.space_id = s.id AND (
+                         r.user_id = ?2
+                         OR r.group_id IN (
+                           SELECT gm.group_id FROM group_members gm
+                           JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                           WHERE gm.user_id = ?2
+                         )
+                       )
+                     ))
+                   ORDER BY matched DESC, title_start DESC, title_hit DESC, rank, p.updated_at DESC, p.id ASC
+                   LIMIT ?5 OFFSET ?6
+                 )
+                 SELECT p.id, p.slug, p.title, s.key, s.name,
+                        snippet(pages_fts, 1, char(57344), char(57345), '…', 16) AS snip,
+                        highlight(pages_fts, 0, char(57344), char(57345)) AS title_marked,
+                        p.version, u.display_name, p.updated_via, p.updated_at
+                 FROM pages_fts
+                 CROSS JOIN ranked ON ranked.id = pages_fts.rowid + 0
+                 JOIN pages p ON p.id = ranked.id
+                 JOIN spaces s ON s.id = p.space_id
+                 JOIN users u ON u.id = p.updated_by
+                 WHERE pages_fts MATCH ?1
+                 ORDER BY ranked.matched DESC, ranked.title_start DESC, ranked.title_hit DESC, ranked.rank, ranked.updated_at DESC, ranked.id ASC";
+
 impl PageStore for SqliteTx<'_> {
     fn page(&mut self, id: PageId) -> Result<Option<Page>> {
         self.conn
@@ -438,72 +488,48 @@ impl PageStore for SqliteTx<'_> {
         if q.fts_expr.trim().is_empty() || q.limit == 0 {
             return Ok(Vec::new());
         }
-        let mut stmt = self
-            .conn
-            .prepare(
-                // Rank with index-only work (pages_live covers the columns that sit after the body),
-                // then build snippets for the shown rows only: highlight() and snippet() load page text.
-                // The second step scans the matches once and keeps the shown rows (`rowid + 0` stops SQLite
-                // from re-running the whole MATCH once per shown row, which was about half the search time).
-                // Order: title starts with the query words (the expression turned into a phrase), then every
-                // word in the title, then bm25, then newest.
-                "WITH ranked AS MATERIALIZED (
-                   SELECT p.id, p.updated_at,
-                          pages_fts.rowid IN (
-                            SELECT rowid FROM pages_fts WHERE pages_fts MATCH '{title} : (' || ?1 || ')'
-                          ) AS title_hit,
-                          pages_fts.rowid IN (
+        let partial = !q.partial_terms.is_empty();
+        // Partial fallback: count how many of the words each page has (one posting-list scan per word).
+        let matched = if partial {
+            let parts: Vec<String> = (0..q.partial_terms.len())
+                .map(|i| {
+                    format!(
+                        "(pages_fts.rowid IN (SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?{}))",
+                        7 + i
+                    )
+                })
+                .collect();
+            parts.join(" + ")
+        } else {
+            "0".to_string()
+        };
+        // The title-start phrase trick needs one AND phrase, so the OR fallback skips it.
+        let title_start = if partial {
+            "0"
+        } else {
+            "pages_fts.rowid IN (
                             SELECT rowid FROM pages_fts
                             WHERE pages_fts MATCH '{title} : ^ ' || replace(replace(?1, '\" \"', '\" + \"'), '\"* \"', '\"* + \"')
-                          ) AS title_start,
-                          bm25(pages_fts, 10.0, 1.0) AS rank
-                   FROM pages_fts
-                   JOIN pages p INDEXED BY pages_live ON p.id = pages_fts.rowid
-                   JOIN spaces s ON s.id = p.space_id
-                   WHERE pages_fts MATCH ?1
-                     AND p.deleted_at IS NULL
-                     AND s.deleted_at IS NULL
-                     AND EXISTS (
-                       SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
-                     )
-                     AND (?4 IS NULL OR s.key = ?4)
-                     AND (?3 OR EXISTS (
-                       SELECT 1 FROM space_roles r
-                       WHERE r.space_id = s.id AND (
-                         r.user_id = ?2
-                         OR r.group_id IN (
-                           SELECT gm.group_id FROM group_members gm
-                           JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
-                           WHERE gm.user_id = ?2
-                         )
-                       )
-                     ))
-                   ORDER BY title_start DESC, title_hit DESC, rank, p.updated_at DESC, p.id ASC
-                   LIMIT ?5 OFFSET ?6
-                 )
-                 SELECT p.id, p.slug, p.title, s.key, s.name,
-                        snippet(pages_fts, 1, char(57344), char(57345), '…', 16) AS snip,
-                        highlight(pages_fts, 0, char(57344), char(57345)) AS title_marked,
-                        p.version, u.display_name, p.updated_via, p.updated_at
-                 FROM pages_fts
-                 CROSS JOIN ranked ON ranked.id = pages_fts.rowid + 0
-                 JOIN pages p ON p.id = ranked.id
-                 JOIN spaces s ON s.id = p.space_id
-                 JOIN users u ON u.id = p.updated_by
-                 WHERE pages_fts MATCH ?1
-                 ORDER BY ranked.title_start DESC, ranked.title_hit DESC, ranked.rank, ranked.updated_at DESC, ranked.id ASC",
-            )
-            .map_err(storage_err)?;
+                          )"
+        };
+        let sql = SEARCH_SQL
+            .replace("/*MATCHED*/", &matched)
+            .replace("/*TITLE_START*/", title_start);
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
         let rows = stmt
             .query_map(
-                params![
-                    q.fts_expr,
-                    q.user_id.0,
-                    q.site_admin,
-                    q.space_key.as_deref(),
-                    i64::from(q.limit),
-                    i64::from(q.offset),
-                ],
+                rusqlite::params_from_iter(
+                    [
+                        rusqlite::types::Value::from(q.fts_expr.clone()),
+                        q.user_id.0.into(),
+                        q.site_admin.into(),
+                        q.space_key.clone().into(),
+                        i64::from(q.limit).into(),
+                        i64::from(q.offset).into(),
+                    ]
+                    .into_iter()
+                    .chain(q.partial_terms.iter().cloned().map(Into::into)),
+                ),
                 |r| {
                     Ok(SearchHit {
                         page_id: PageId(r.get(0)?),
@@ -519,6 +545,50 @@ impl PageStore for SqliteTx<'_> {
                         updated_at: r.get(10)?,
                     })
                 },
+            )
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn vocab_has_prefix(&mut self, prefix: &str) -> Result<bool> {
+        if prefix.is_empty() {
+            return Ok(false);
+        }
+        self.conn
+            .query_row(
+                "SELECT 1 FROM pages_fts_vocab WHERE term >= ?1 AND term < ?1 || char(1114111) AND doc > 0 LIMIT 1",
+                [prefix],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(storage_err)
+    }
+
+    fn vocab_candidates(
+        &mut self,
+        first: char,
+        min_len: usize,
+        max_len: usize,
+    ) -> Result<Vec<(String, u32)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT term, doc FROM pages_fts_vocab
+                 WHERE term >= ?1 AND term < ?1 || char(1114111) AND doc > 0
+                   AND length(term) BETWEEN ?2 AND ?3
+                 LIMIT ?4",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    first.to_string(),
+                    min_len as i64,
+                    max_len as i64,
+                    crate::store::VOCAB_LIMIT as i64
+                ],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)),
             )
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
