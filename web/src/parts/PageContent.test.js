@@ -15,13 +15,17 @@ async function settle() {
 
 const mockInitialize = vi.fn()
 const mockRender = vi.fn()
+const factorySpy = vi.fn()
 
-vi.mock('mermaid', () => ({
-  default: {
-    initialize: mockInitialize,
-    render: mockRender,
-  },
-}))
+vi.mock('mermaid', () => {
+  factorySpy()
+  return {
+    default: {
+      initialize: mockInitialize,
+      render: mockRender,
+    },
+  }
+})
 
 describe('PageContent', () => {
   let writeText
@@ -44,6 +48,16 @@ describe('PageContent', () => {
     vi.unstubAllGlobals()
   })
 
+  it('does not import mermaid when the page has no diagram', async () => {
+    const html = '<p>Plain text</p><pre><code class="language-rust">fn main() {}</code></pre>'
+    render(PageContent, { html })
+    await settle()
+
+    expect(factorySpy).not.toHaveBeenCalled()
+    expect(mockInitialize).not.toHaveBeenCalled()
+    expect(mockRender).not.toHaveBeenCalled()
+  })
+
   it('swaps mermaid code blocks for MermaidBlock and adds CopyButton to other code blocks', async () => {
     const html = `
       <h2 id="overview"><a id="^h1"></a>Overview</h2>
@@ -64,6 +78,8 @@ describe('PageContent', () => {
     expect(container.querySelector('[data-testid="rendered-mermaid"]')).toBeTruthy()
     expect(screen.getByText('Mermaid diagram')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open full size' })).toBeTruthy()
+    expect(factorySpy).toHaveBeenCalledTimes(1)
+    expect(mockInitialize).toHaveBeenCalledWith(expect.objectContaining({ securityLevel: 'strict' }))
     expect(mockRender).toHaveBeenCalledTimes(1)
     expect(mockRender.mock.calls[0][1]).toContain('A --> B')
 

@@ -57,8 +57,11 @@ web/
       shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
       strings/               UI text, one file per screen, ready for translation
     editor/
-      extensions.js          Tiptap config: standard Markdown plus obsidian.js
+      extensions.js          Tiptap config: standard Markdown, obsidian.js and mermaidNodeView.js
       obsidian.js            Obsidian nodes and marks: callout, highlight, footnote definition, and raw atoms (front matter, wiki links, comments, math, block ids, footnotes)
+      mermaidNodeView.js     ProseMirror node view for fenced mermaid blocks (editable code + lazy live preview)
+      MermaidPreview.svelte  debounced (300 ms) live Mermaid preview with theme tracking and last-good-diagram error state
+      mermaidState.svelte.js reactive $state props bridge for mounted MermaidPreview instances
       Editor.svelte          the editor part, lazy-loaded
       EditorToolbar.svelte   presentational toolbar (items in, clicks out), no Tiptap import
       icons.js               toolbar icons, registered with Icon when the editor chunk loads
@@ -366,3 +369,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Parts:** `VersionTimeline` (1 px `--line` vertical trunk with horizontal side branches for `via` agent versions, checkboxes with the third-tick drop rule, `ActorLine` with `vN` link and summary), `VersionPicker` (`Select` + `ActorLine` + summary or initial-version note), `DiffPanel` (side-by-side From/To `VersionPicker`s, title-change note, Rendered / Raw Markdown `ChoiceGroup`, `DiffView`, and a reserved header comment slot for ticket 27's Restore button). `DiffView` adds `aria-label` prefixes on `<ins>` / `<del>` and underlines `<ins>`.
 - **Loading & strings:** `app/strings/history.js` is separate from `pages.js`. `History` lazy-loads `VersionTimeline` and `Diff` lazy-loads `DiffPanel` so first loads stay at 33.3 KB (`History`) and 31.6 KB (`Diff`) of 35 KB gzipped.
 - **Showcase:** `dev/showcase/HistoryShowcase.svelte` (interactive timeline, From/To diff pickers with view switch, empty, loading and error states).
+
+### Built (`web/`, ticket 22: Mermaid live preview)
+
+- **Page view (`parts/PageContent.svelte`, `parts/MermaidBlock.svelte`, `app/mermaid.js`):** already lazy-loads `MermaidBlock` and `mermaid` (`securityLevel: 'strict'`) only when a diagram is present, keeps source visible on error, and re-renders when `theme.current` / `data-theme` changes. Added explicit test coverage verifying `mermaid` is not imported when a page has no diagram.
+- **Editor node view (`editor/mermaidNodeView.js`, `editor/MermaidPreview.svelte`, `editor/mermaidState.svelte.js`):** ProseMirror `Plugin` node view on `codeBlock` leaves non-mermaid blocks as `<pre><code>` and wraps `language === 'mermaid'` blocks with a `"Mermaid diagram"` header, editable `<pre class="mermaid-source"><code>`, and a lazily mounted `MermaidPreview` below (`contenteditable="false"`). Typing updates are debounced 300 ms; syntax errors render `ErrorState` while preserving the last good SVG (or none if never valid); empty source shows a hint; theme changes re-render immediately. Headless editors (`roundtrip.test.js` without `element`) do not mount the preview or import `mermaid`.
+- **Round-trip seam (`editor/fixtures/mermaid.md`):** LF fixture with flowchart, sequence, and state diagrams; passes both `roundtrip.test.js` and Rust `fixtures_survive_the_normaliser` unchanged.
+- **Strings & budget:** `mermaidEditor` in `app/strings/editor.js`. Lazy editor chunk is 168.3 KB gzipped (not in any screen's first load); `npm run budget` passes across all screens.
+- **Showcase:** `dev/showcase/MermaidEditorShowcase.svelte` (live editor plus empty, valid, and syntax-error preview cards) rendered in `dev/Showcase.svelte`.

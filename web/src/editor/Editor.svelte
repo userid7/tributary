@@ -6,7 +6,7 @@
 
   // The rich editor (SPEC section 3: Tiptap). Loaded with import() only by the edit screen, so
   // Tiptap never reaches the first load (FRONTEND rule 11). `labels` is the `toolbar` strings.
-  let { markdown = '', labels } = $props()
+  let { markdown = '', labels, mermaidLabels = undefined } = $props()
 
   let host = $state(null)
   let editor = $state.raw(null)
@@ -23,7 +23,7 @@
   onMount(() => {
     editor = new Editor({
       element: host,
-      extensions: extensions(),
+      extensions: extensions({ mermaidLabels }),
       content: markdown,
       contentType: 'markdown',
       editorProps: {
@@ -168,5 +168,34 @@
 
   .frame :global(.tableWrapper) {
     overflow-x: auto;
+  }
+
+  .frame :global(.mermaid-node) {
+    margin: var(--s-4) 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .frame :global(.mermaid-node-bar) {
+    display: flex;
+    align-items: center;
+    padding: var(--s-1) var(--s-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--chrome);
+  }
+
+  .frame :global(.mermaid-node-label) {
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .frame :global(.mermaid-node pre.mermaid-source) {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
   }
 </style>

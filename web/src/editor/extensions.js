@@ -5,12 +5,14 @@ import { Markdown } from '@tiptap/markdown'
 import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { obsidianExtensions } from './obsidian.js'
+import { MermaidPreviewExtension } from './mermaidNodeView.js'
 
-export const extensions = () => [
+export const extensions = (options = {}) => [
   StarterKit.configure({ link: { openOnClick: false } }),
   TableKit,
   TaskList,
   TaskItem.configure({ nested: true }),
   Markdown,
   ...obsidianExtensions(),
+  MermaidPreviewExtension.configure({ labels: options.mermaidLabels }),
 ]

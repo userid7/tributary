@@ -342,6 +342,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - **Mermaid blocks:**
   - preview by default, with "Edit diagram" switching to the code
   - a syntax error shows the code with the error message under it in `--del-ink`
+- **Built in ticket 22:** fenced `mermaid` code blocks in the editor use a ProseMirror node view (`mermaidNodeView.js`) showing the editable code block with a live preview (`MermaidPreview.svelte`) below it, debounced 300 ms while typing. A syntax error shows `ErrorState` (`--del-ink` on `--del-bg`) while keeping the last good diagram (or none if never valid). `mermaid` (`securityLevel: 'strict'`, `theme: 'base'` with token variables) is imported only when a diagram is rendered, and diagrams re-render on light/dark theme changes on both the page view and the editor. (The "Edit diagram" toggle to hide the code by default is deferred.)
 - **Typing `@`** opens a picker of people with access to the space. Typing `[[` opens a picker of page titles.
 
 ### 5.7 Alerts in content

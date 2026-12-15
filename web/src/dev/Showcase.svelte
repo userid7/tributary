@@ -25,6 +25,7 @@
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
+  import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
 
@@ -205,6 +206,7 @@
   <MoveShowcase />
   <RecentShowcase />
   <ObsidianShowcase />
+  <MermaidEditorShowcase />
   <SearchShowcase />
   <HistoryShowcase />
   <section class="panel">
