@@ -42,5 +42,7 @@ describe('App', () => {
     await fireEvent.click(toggle)
     const next = document.documentElement.getAttribute('data-theme')
     expect(next).not.toBe(initial)
-  }, 20000)
+    // Let Showcase's lazy Editor and MermaidBlock imports settle before happy-dom tears down.
+    await Promise.allSettled([import('./editor/Editor.svelte'), import('./parts/MermaidBlock.svelte')])
+  }, 45000)
 })
