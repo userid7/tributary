@@ -662,7 +662,12 @@ mod tests {
         }
         assert_eq!(
             app.clone()
-                .oneshot(send("GET", &format!("{base_url}/diff?to=abc"), &nobody, None))
+                .oneshot(send(
+                    "GET",
+                    &format!("{base_url}/diff?to=abc"),
+                    &nobody,
+                    None
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -672,7 +677,12 @@ mod tests {
         // Viewer reads paginated history newest first.
         let p1_res = app
             .clone()
-            .oneshot(send("GET", &format!("{base_url}/versions?limit=2"), &vw, None))
+            .oneshot(send(
+                "GET",
+                &format!("{base_url}/versions?limit=2"),
+                &vw,
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(p1_res.status(), StatusCode::OK);
@@ -703,7 +713,12 @@ mod tests {
         // Viewer compares non-adjacent versions v1 -> v3.
         let d13_res = app
             .clone()
-            .oneshot(send("GET", &format!("{base_url}/diff?from=1&to=3"), &vw, None))
+            .oneshot(send(
+                "GET",
+                &format!("{base_url}/diff?from=1&to=3"),
+                &vw,
+                None,
+            ))
             .await
             .unwrap();
         assert_eq!(d13_res.status(), StatusCode::OK);
@@ -728,7 +743,12 @@ mod tests {
         // Omitting `from` defaults to `to - 1` (and empty base when `to=1`).
         let d_prev = json_body(
             app.clone()
-                .oneshot(send("GET", &format!("{base_url}/diff?from=&to=3"), &vw, None))
+                .oneshot(send(
+                    "GET",
+                    &format!("{base_url}/diff?from=&to=3"),
+                    &vw,
+                    None,
+                ))
                 .await
                 .unwrap(),
         )
@@ -757,7 +777,12 @@ mod tests {
         );
         assert_eq!(
             app.clone()
-                .oneshot(send("GET", &format!("{base_url}/diff?from=1&to=99"), &vw, None))
+                .oneshot(send(
+                    "GET",
+                    &format!("{base_url}/diff?from=1&to=99"),
+                    &vw,
+                    None
+                ))
                 .await
                 .unwrap()
                 .status(),

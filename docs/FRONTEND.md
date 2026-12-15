@@ -119,7 +119,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `AttachmentList`, `Watchers` | page view | §5.5, §5.13 |
 | `CommentThread`, `CommentItem`, `CommentComposer` | page view | §5.5 |
 | `SaveBar` | editor | §5.6 |
-| `VersionTimeline` (with two-version selection), `DiffView`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
+| `VersionTimeline` (with two-version selection), `DiffView`, `DiffPanel`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
 | `SaveConflict` | editor | §5.22 |
 | `MoveDialog`, `TreePicker` | page actions | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
@@ -323,3 +323,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Edit screen:** a `409` with the diff data replaces the editor with `ConflictPanel`; the title and summary stay. `api.js` hands the 409 body to the caller as `res.conflict`. Keep my text sends the text held in memory with `base_version` = their version; Take their version re-reads the page from the 409 into the editor.
 - **Loading:** `ConflictPanel` (with `DiffView`, `Tabs`, `ChoiceGroup`, `CopyButton`, `InlineConfirm`) and `strings/diff.js` are one dynamic import, fetched only on the first conflict, so the EditPage first load moved from 32.5 to 33.5 KB of 35 KB gzipped (the `api.js` change and the lazy import call).
 - **Showcase:** `dev/showcase/DiffShowcase.svelte` (inline, raw, no differences, and the conflict screen idle, saving and failed).
+
+### Built (`web/`, ticket 26: history and diff)
+
+- **Routes (lazy):** `/s/:key/p/:page/history` (`History.svelte`) and `/s/:key/p/:page/diff` (`Diff.svelte`, query `?from=&to=`). Both correct a stale slug with `replace: true` and show 404/error/loading states.
+- **Page view (`Page.svelte`):** adds the ghost **History** button in the title row for all roles (viewers included) and links the version in `ActorLine` to `/diff?to=N`. Lazy-loads `PageContent.svelte` when `page.html` contains `<pre` so `Page` first load stays at 34.4 KB of 35 KB gzipped.
+- **Parts:** `VersionTimeline` (1 px `--line` vertical trunk with horizontal side branches for `via` agent versions, checkboxes with the third-tick drop rule, `ActorLine` with `vN` link and summary), `VersionPicker` (`Select` + `ActorLine` + summary or initial-version note), `DiffPanel` (side-by-side From/To `VersionPicker`s, title-change note, Rendered / Raw Markdown `ChoiceGroup`, `DiffView`, and a reserved header comment slot for ticket 27's Restore button). `DiffView` adds `aria-label` prefixes on `<ins>` / `<del>` and underlines `<ins>`.
+- **Loading & strings:** `app/strings/history.js` is separate from `pages.js`. `History` lazy-loads `VersionTimeline` and `Diff` lazy-loads `DiffPanel` so first loads stay at 33.3 KB (`History`) and 31.6 KB (`Diff`) of 35 KB gzipped.
+- **Showcase:** `dev/showcase/HistoryShowcase.svelte` (interactive timeline, From/To diff pickers with view switch, empty, loading and error states).

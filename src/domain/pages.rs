@@ -924,7 +924,12 @@ mod tests {
             assert_eq!(
                 p1.versions
                     .iter()
-                    .map(|v| (v.version, v.author_name.as_str(), v.via.as_deref(), v.summary.as_str()))
+                    .map(|v| (
+                        v.version,
+                        v.author_name.as_str(),
+                        v.via.as_deref(),
+                        v.summary.as_str()
+                    ))
                     .collect::<Vec<_>>(),
                 vec![
                     (3, "ed", None, "human edit"),
@@ -984,11 +989,13 @@ mod tests {
                 let u1 = u.clone();
                 let u2 = u.clone();
                 assert!(matches!(
-                    db.read(move |tx| list_versions(tx, &u1, key, id, None, None)).await,
+                    db.read(move |tx| list_versions(tx, &u1, key, id, None, None))
+                        .await,
                     Err(Error::NotFound)
                 ));
                 assert!(matches!(
-                    db.read(move |tx| version_diff(tx, &u2, key, id, Some(1), Some(2))).await,
+                    db.read(move |tx| version_diff(tx, &u2, key, id, Some(1), Some(2)))
+                        .await,
                     Err(Error::NotFound)
                 ));
             }
@@ -1007,7 +1014,8 @@ mod tests {
                 Err(Error::NotFound)
             ));
             assert!(matches!(
-                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(2))).await,
+                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(2)))
+                    .await,
                 Err(Error::NotFound)
             ));
         });
@@ -1017,10 +1025,14 @@ mod tests {
     fn version_diff_compares_non_adjacent_versions_and_defaults_from_to_previous() {
         block_on(async {
             let (db, ed, vw, _) = world().await;
-            let p = make(&db, &ed, "eng", None, "Doc", "alpha\nbeta").await.unwrap();
+            let p = make(&db, &ed, "eng", None, "Doc", "alpha\nbeta")
+                .await
+                .unwrap();
             let id = p.page.id;
             edit(&db, &ed, id, None, "alpha\ngamma", 1).await.unwrap();
-            edit(&db, &ed, id, None, "alpha\ndelta\nepsilon", 2).await.unwrap();
+            edit(&db, &ed, id, None, "alpha\ndelta\nepsilon", 2)
+                .await
+                .unwrap();
 
             // Non-adjacent: v1 -> v3.
             let d13 = db
@@ -1032,9 +1044,24 @@ mod tests {
                 .unwrap();
             assert_eq!(d13.from.as_ref().map(|v| v.version), Some(1));
             assert_eq!(d13.to.version, 3);
-            assert!(d13.diff.inline.iter().any(|s| s.op == diff::Op::Delete && s.text == "beta"));
-            assert!(d13.diff.inline.iter().any(|s| s.op == diff::Op::Insert && s.text.contains("delta")));
-            assert!(d13.diff.lines.iter().any(|l| l.op == diff::Op::Insert && l.text == "epsilon"));
+            assert!(
+                d13.diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Delete && s.text == "beta")
+            );
+            assert!(
+                d13.diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Insert && s.text.contains("delta"))
+            );
+            assert!(
+                d13.diff
+                    .lines
+                    .iter()
+                    .any(|l| l.op == diff::Op::Insert && l.text == "epsilon")
+            );
 
             // Default from: to=3 with from=None diffs v2 -> v3.
             let d_prev = db
@@ -1046,7 +1073,13 @@ mod tests {
                 .unwrap();
             assert_eq!(d_prev.from.as_ref().map(|v| v.version), Some(2));
             assert_eq!(d_prev.to.version, 3);
-            assert!(d_prev.diff.inline.iter().any(|s| s.op == diff::Op::Delete && s.text == "gamma"));
+            assert!(
+                d_prev
+                    .diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Delete && s.text == "gamma")
+            );
 
             // to=1 with from=None diffs empty text -> v1.
             let d_first = db
@@ -1070,7 +1103,8 @@ mod tests {
                 Err(Error::NotFound)
             ));
             assert!(matches!(
-                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(0), Some(2))).await,
+                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(0), Some(2)))
+                    .await,
                 Err(Error::Invalid(_))
             ));
         });

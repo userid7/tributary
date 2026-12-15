@@ -368,7 +368,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
 - **Raw view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
-- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:".
+- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
 
 ### 5.9 Mention chip and notifications
 
@@ -482,8 +482,8 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 ### 5.22 Search, history and space home
 
 - **Search results:** its own screen, results update as you type, title matches first. Each result: title link, space and path in muted 13 px, a snippet of about 150 characters, the actor line. Matched words are bold on `--sel-bg` with `--ink`, so the match does not rely on colour. One Space select beside the result count.
-- **History:** versions on the stream line. Tick two versions and press one primary "Compare vA and vB"; a third tick drops the oldest. The version number opens that version's own change. "Show older versions" at the end.
-- **Diff header:** From and To selects, each with its actor line. Restore (editors only) restores the From version and says "Restore saves the text of vN as a new version".
+- **History:** versions on the stream line. Tick two versions and press one primary "Compare vA and vB"; a third tick drops the oldest. The version number opens that version's own change. "Show older versions" at the end. (Built in ticket 26: agent versions join the vertical `--line` trunk from a horizontal side branch, page view shows the ghost History button for all roles and links `vN` in `ActorLine` to `?to=N`.)
+- **Diff header:** From and To selects, each with its actor line. Restore (editors only) restores the From version and says "Restore saves the text of vN as a new version". (Ticket 26 builds the From and To pickers with actor lines and leaves the Restore slot for ticket 27.)
 - **Save conflict:** when a save is refused because someone saved first, the editor body is replaced (not a dialog) by a warning "Changed by <name> while you were editing", the diff with a switch between "Their changes" and "Your changes", and a bar with Copy my text, Take their version (asks "Drop your edits?" first) and **Keep my text** (primary). Nothing is saved or dropped until the user chooses.
 - **Move to:** a dialog with a radio list of the space's tree and a Position select, with a "New place:" preview. The page itself and its children are listed but disabled, with the reason beside them.
 - **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers. Until pages exist (ticket 18) the editor's button is disabled with a visible "Coming soon" beside it.
