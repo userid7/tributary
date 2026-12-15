@@ -229,6 +229,14 @@ fn table() -> Vec<Row> {
             None,
             see,
         ),
+        live(
+            "read the page tree",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/tree",
+            None,
+            see,
+        ),
         pending("history, attachments", "viewer"),
         pending("search (visible spaces only)", "viewer"),
         pending("comment, reply, watch", "viewer"),
@@ -410,7 +418,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 21 * ACTORS.len());
+    assert_eq!(ran, 22 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -429,6 +437,7 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("GET", "/groups", None),
             ("PUT", "/groups/1", Some(json!({ "role": "admin" }))),
             ("DELETE", "/groups/1", None),
+            ("GET", "/tree", None),
             ("GET", "/pages/1", None),
             ("POST", "/pages", Some(json!({ "title": "T" }))),
         ] {
