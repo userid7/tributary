@@ -2,7 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::spaces::Role;
 use crate::domain::{GroupId, Result, SpaceId, UserId};
-use crate::store::{Member, Space, SpaceGroup, SpaceStore, SpaceView};
+use crate::store::{DeletedSpace, Member, RestoredSpace, Space, SpaceGroup, SpaceStore, SpaceView};
 
 use super::{SqliteTx, storage_err};
 
@@ -275,6 +275,87 @@ impl SpaceStore for SqliteTx<'_> {
         rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
     }
+
+    fn soft_delete_space(&mut self, space: SpaceId, by: UserId, at: i64) -> Result<bool> {
+        let n = self
+            .conn
+            .execute(
+                "UPDATE spaces SET deleted_at = ?2, deleted_by = ?3
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![space.0, at, by.0],
+            )
+            .map_err(storage_err)?;
+        Ok(n > 0)
+    }
+
+    fn list_deleted_spaces(&mut self) -> Result<Vec<DeletedSpace>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.key, s.name, s.description, s.created_at, s.deleted_at,
+                        s.deleted_by, u.display_name,
+                        (SELECT COUNT(*) FROM pages p
+                         WHERE p.space_id = s.id AND p.deleted_at IS NULL) AS page_count
+                 FROM spaces s
+                 LEFT JOIN users u ON u.id = s.deleted_by
+                 WHERE s.deleted_at IS NOT NULL
+                 ORDER BY s.deleted_at DESC, s.id DESC",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(DeletedSpace {
+                    id: SpaceId(r.get(0)?),
+                    key: r.get(1)?,
+                    name: r.get(2)?,
+                    description: r.get(3)?,
+                    created_at: r.get(4)?,
+                    deleted_at: r.get(5)?,
+                    deleted_by: r.get::<_, Option<i64>>(6)?.map(UserId),
+                    deleted_by_name: r.get(7)?,
+                    page_count: r.get::<_, u32>(8)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn restore_space(&mut self, key: &str) -> Result<Option<RestoredSpace>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT id, key, name, description, created_at, deleted_at
+                 FROM spaces WHERE key = ?1 AND deleted_at IS NOT NULL",
+                [key],
+                |r| {
+                    Ok(RestoredSpace {
+                        space: Space {
+                            id: SpaceId(r.get(0)?),
+                            key: r.get(1)?,
+                            name: r.get(2)?,
+                            description: r.get(3)?,
+                            created_at: r.get(4)?,
+                        },
+                        deleted_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(storage_err)?;
+        let Some(restored) = found else {
+            return Ok(None);
+        };
+        let n = self
+            .conn
+            .execute(
+                "UPDATE spaces SET deleted_at = NULL, deleted_by = NULL
+                 WHERE id = ?1 AND deleted_at IS NOT NULL",
+                [restored.space.id.0],
+            )
+            .map_err(storage_err)?;
+        Ok((n > 0).then_some(restored))
+    }
 }
 
 #[cfg(test)]
@@ -285,7 +366,6 @@ mod tests {
     use crate::store::sqlite::migrate;
     use crate::store::{GroupStore, NewGroup, NewSpace, NewUser, PeopleStore};
 
-    // Space deletion has no store method yet (ticket 30), so deleted spaces use raw SQL here.
     #[test]
     fn group_roles_count_until_the_group_is_deleted_and_deleted_spaces_are_hidden() {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -335,9 +415,7 @@ mod tests {
         tx.set_group_role(eng, g, Role::Admin).unwrap();
         tx.set_group_role(ops, g, Role::Viewer).unwrap();
         tx.set_group_role(old, g, Role::Admin).unwrap();
-        conn.execute("UPDATE spaces SET deleted_at = 9 WHERE id = ?1", [old.0])
-            .unwrap();
-        let mut tx = SqliteTx { conn: &conn };
+        tx.soft_delete_space(old, bob, 9).unwrap();
         let got = |tx: &mut SqliteTx<'_>| {
             tx.spaces_for(bob, false)
                 .unwrap()

@@ -35,6 +35,7 @@ pub fn run(open: impl Fn() -> Db) {
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
         backlinks_enforces_visibility_and_live_pages(&open).await;
         page_trash_subtree_list_restore_and_purge(&open).await;
+        space_delete_list_and_restore(&open).await;
     });
 }
 
@@ -2408,5 +2409,166 @@ async fn page_trash_subtree_list_restore_and_purge(open: &impl Fn() -> Db) {
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+async fn space_delete_list_and_restore(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let ops = db
+        .write(move |tx| {
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, alice, Role::Admin)?;
+            let live = tx.save_page(&new_page(eng, alice, "Deploy", "canary rollout"))?;
+            let gone = tx.save_page(&new_page(eng, alice, "Old", "old guide"))?;
+            tx.delete_subtree(eng, gone.id, alice, 150)?;
+            let ops_page =
+                tx.save_page(&new_page(ops, alice, "Ops Home", "links to [[eng:Deploy]]"))?;
+            tx.set_links(ops_page.id, &[live.id])?;
+            Ok(ops)
+        })
+        .await
+        .unwrap();
+    let _ = ops;
+
+    // Soft-delete eng; read-only tx rejects writes.
+    assert!(matches!(
+        db.read(move |tx| tx.soft_delete_space(eng, alice, 200))
+            .await,
+        Err(Error::Storage(_))
+    ));
+    assert!(
+        db.write(move |tx| tx.soft_delete_space(eng, alice, 200))
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        db.read(|tx| tx.restore_space("eng")).await,
+        Err(Error::Storage(_))
+    ));
+    assert!(
+        !db.write(move |tx| tx.soft_delete_space(eng, alice, 201))
+            .await
+            .unwrap(),
+        "second soft-delete returns false"
+    );
+
+    // Hidden from spaces_for, space_for (even site admin), search, recent_changes, and backlinks.
+    assert_eq!(
+        db.read(move |tx| tx.spaces_for(alice, true))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|v| v.space.key)
+            .collect::<Vec<_>>(),
+        vec!["ops"]
+    );
+    assert!(
+        db.read(move |tx| tx.space_for(alice, true, "eng"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(db.read(|tx| tx.space_key_taken("eng")).await.unwrap());
+    assert!(
+        db.read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: alice,
+                site_admin: true,
+                fts_expr: "\"canary\"".into(),
+                space_key: None,
+                limit: 10,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap()
+        .is_empty()
+    );
+    let recent = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: alice,
+                site_admin: true,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(recent.iter().all(|c| c.space_key != "eng"));
+
+    // Listed in deleted spaces with live page count and deleter name.
+    let deleted = db.read(|tx| tx.list_deleted_spaces()).await.unwrap();
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].key, "eng");
+    assert_eq!(deleted[0].deleted_at, 200);
+    assert_eq!(deleted[0].deleted_by, Some(alice));
+    assert_eq!(deleted[0].deleted_by_name.as_deref(), Some("Alice"));
+    assert_eq!(deleted[0].page_count, 1);
+
+    // Restoring missing or live space returns None.
+    assert!(
+        db.write(|tx| tx.restore_space("nope"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db.write(|tx| tx.restore_space("ops"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Restore brings space, live pages, page trash, and roles back.
+    let restored = db
+        .write(|tx| tx.restore_space("eng"))
+        .await
+        .unwrap()
+        .expect("restored space");
+    assert_eq!(restored.space.id, eng);
+    assert_eq!(restored.deleted_at, 200);
+    assert!(
+        db.read(|tx| tx.list_deleted_spaces())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.space_for(alice, false, "eng"))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(db.read(move |tx| tx.tree(eng)).await.unwrap().len(), 1);
+    assert_eq!(
+        db.read(move |tx| tx.list_trash(eng)).await.unwrap().len(),
+        1
+    );
+    assert_eq!(
+        db.read(move |tx| tx.user_role(eng, alice)).await.unwrap(),
+        Some(Role::Admin)
+    );
+    assert_eq!(
+        db.read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: alice,
+                site_admin: true,
+                fts_expr: "\"canary\"".into(),
+                space_key: None,
+                limit: 10,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap()
+        .len(),
+        1
     );
 }

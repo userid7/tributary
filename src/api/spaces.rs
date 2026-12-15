@@ -12,7 +12,7 @@ use super::groups::group_json;
 use super::{AppState, error_response, now};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, GroupId};
-use crate::store::{Member, SpaceView};
+use crate::store::{DeletedSpace, Member, SpaceView};
 
 fn space_json(v: &SpaceView) -> Value {
     json!({
@@ -239,6 +239,63 @@ pub async fn remove_group(
         .await;
     match done {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn delete(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(key): Path<String>,
+) -> Response {
+    let done = st
+        .db
+        .write(move |tx| spaces::delete_space(tx, &user, &key, &client, now()))
+        .await;
+    match done {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+fn deleted_space_json(s: &DeletedSpace) -> Value {
+    json!({
+        "key": s.key,
+        "name": s.name,
+        "description": s.description,
+        "deleted_by": s.deleted_by_name,
+        "deleted_at": s.deleted_at,
+        "page_count": s.page_count,
+    })
+}
+
+pub async fn deleted(State(st): State<AppState>, AuthUser(user): AuthUser) -> Response {
+    match st
+        .db
+        .read(move |tx| spaces::list_deleted_spaces(tx, &user))
+        .await
+    {
+        Ok(spaces) => Json(json!({
+            "spaces": spaces.iter().map(deleted_space_json).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn restore(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(key): Path<String>,
+) -> Response {
+    let done = st
+        .db
+        .write(move |tx| spaces::restore_space(tx, &user, &key, &client, now()))
+        .await;
+    match done {
+        Ok(v) => Json(json!({ "space": space_json(&v) })).into_response(),
         Err(e) => error_response(e),
     }
 }
