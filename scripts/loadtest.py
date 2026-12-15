@@ -10,8 +10,8 @@ generated ones (pages_per_space is ignored) and the search step uses the benchma
 
 Budget gate: `--check` needs the 10,000-page corpus (`TRIB_BENCH_EXPORT=corpus.jsonl TRIB_BENCH_PAGES=10000 cargo test --release export_corpus`),
 runs levels 10 and 60 and exits 1 when a SPEC section 2 budget is missed (p95 at 10 users: page view 50, tree 50, search 100, save 150 ms;
-quick switcher 20 ms is skipped until that endpoint exists), when any request errors, or when peak RSS at 60 users reaches 100 MB.
-`--allow search` skips a named budget (view, tree, search, save). Simulated users are processes, because Python threads share one GIL
+quick switcher 20 ms), when any request errors, or when peak RSS at 60 users reaches 100 MB.
+`--allow search` skips a named budget (view, tree, search, save, switcher). Simulated users are processes, because Python threads share one GIL
 and can cap the request rate; `--threads` switches back to threads to compare.
 """
 import argparse, http.client, json, multiprocessing, os, random, shutil, subprocess, sys, threading, time
@@ -25,7 +25,7 @@ ap.add_argument("pages", nargs="?", type=int, default=2500)
 ap.add_argument("levels", nargs="?", default="10,30,60")
 ap.add_argument("seconds", nargs="?", type=int, default=30)
 ap.add_argument("--check", action="store_true")
-ap.add_argument("--allow", action="append", default=[], choices=["view", "tree", "search", "save"])
+ap.add_argument("--allow", action="append", default=[], choices=["view", "tree", "search", "save", "switcher"])
 ap.add_argument("--threads", action="store_true")
 ARGS = ap.parse_args()
 BIN, DATA, PER_SPACE, SECS = ARGS.bin, ARGS.data, ARGS.pages, ARGS.seconds
@@ -123,7 +123,11 @@ def worker(arg):
         k = rnd.choice(mine)
         pid_ = rnd.choice(ids[k])
         r = rnd.random()
-        if r < 0.65:
+        if r < 0.05:
+            # The quick switcher sends a few letters of a title while typing.
+            w = (rnd.choice(QUERIES) if QUERIES else rnd.choice(WORDS)).split()[0]
+            op, calls = "switcher", [("GET", f"/api/switch?q={quote(w[:rnd.randint(2, max(2, len(w)))])}", None)]
+        elif r < 0.65:
             op, calls = "view page", [("GET", f"/api/spaces/{k}/pages/{pid_}", None)]
         elif r < 0.75:
             op, calls = "tree", [("GET", f"/api/spaces/{k}/tree", None)]
@@ -185,7 +189,7 @@ def main():
         sys.exit(check(results))
 
 
-BUDGETS = [("view", "view page", 50), ("tree", "tree", 50), ("search", "search", 100), ("save", "edit+save", 150)]
+BUDGETS = [("view", "view page", 50), ("tree", "tree", 50), ("search", "search", 100), ("save", "edit+save", 150), ("switcher", "switcher", 20)]
 
 
 def check(results):
@@ -198,7 +202,6 @@ def check(results):
         status = "SKIP" if name in ARGS.allow else ("PASS" if v <= limit else "FAIL")
         bad += [name] if status == "FAIL" else []
         print(f"  {status}  {op:10s} p95 {v:6.1f} ms  budget {limit} ms")
-    print("  SKIP  quick switcher  budget 20 ms (endpoint not built yet)")
     for level, (_, errors, peak) in results.items():
         status = "FAIL" if errors else "PASS"
         bad += ["errors"] if errors else []

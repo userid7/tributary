@@ -8,6 +8,7 @@
 
 mod read;
 mod spaces;
+mod write;
 
 use std::sync::Arc;
 
@@ -40,6 +41,7 @@ const CLIENT_FIELD_MAX: usize = 100;
 #[derive(Clone)]
 pub struct Wiki {
     db: Db,
+    /// `TRIB_BASE_URL`, for the page URLs tools return.
     base_url: String,
     tool_router: ToolRouter<Wiki>,
 }
@@ -49,7 +51,7 @@ impl Wiki {
         Self {
             db,
             base_url: base_url.trim_end_matches('/').to_string(),
-            tool_router: Self::spaces_router() + Self::read_router(),
+            tool_router: Self::spaces_router() + Self::read_router() + Self::write_router(),
         }
     }
 }
