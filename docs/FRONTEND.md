@@ -134,7 +134,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `AgentScope`, `SetupSteps`, `SetupStep`, `AgentPicker`, `SetupSnippet`, `ConnectionCheck` | connect an agent; snippets and prompts come from one strings entry per client | §5.23 |
 | `AdminNav` | site admin | §5.16 |
 | `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
-| `TrashList` | space settings | §5.17 |
+| `TrashList`, `SpaceTrashPanel`, `DeletePageDialog` | space settings (`TrashList`, lazy `SpaceTrashPanel`), page view (lazy `DeletePageDialog` naming child count) | §5.5, §5.17, §5.18 |
 | `AuditFilters`, `AuditTable` (`showSpace`, expandable rows), `AuditLogPanel` | space settings, site admin | §5.20 |
 | `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
 | `MentionChip` | content | §5.9 |
@@ -358,3 +358,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Budget adjustments:** `Page.svelte` lazy-loads `ErrorState` (`34.7 KB / 35 KB`) and `NewPage.svelte` lazy-loads `FormAlert` and `ErrorState` (`33.8 KB / 35 KB`).
 - **Strings & tokens:** `app/strings/search.js`; `--search-max-w` (`420px`) and `--search-popover-max-h` (`420px`) in `styles/tokens.css`.
 - **Showcase:** `dev/showcase/SearchShowcase.svelte` (header search, empty, loading, results, no match, error) rendered in `dev/Showcase.svelte`.
+
+### Built (`web/`, ticket 29: page trash)
+
+- **Page view (`screens/Page.svelte`):** adds the destructive **Move to trash** button for editors and admins. Clicking it lazily loads `parts/DeletePageDialog.svelte` via `import()`, which names how many child pages in the live tree go with the page (`0`, `1`, or `N`), handles loading/error state, deletes via `DELETE /api/spaces/:key/pages/:id`, refreshes the tree cache (`refreshTree`), and navigates to the parent page or space home.
+- **Space settings Trash tab (`screens/SpaceSettings.svelte`, route `/s/:key/settings/trash`):** shown to space admins only; lazily imports `parts/SpaceTrashPanel.svelte` (and `parts/TrashList.svelte` built on `ui/DataTable`) with DESIGN §6 loading, empty, and error states, **Restore** (refreshes the tree cache and reports 422 title collisions in `FormAlert`), and **Purge** behind `ui/ConfirmDialog` (`"This can't be undone."`).
+- **Strings:** `app/strings/trash.js` holds all trash dialog, table, and state strings so other screens' first load does not grow; `strings/pages.js` adds `pageView.moveToTrash` and `strings/settings.js` adds `settings.trash`.
+- **Showcase:** `dev/showcase/TrashShowcase.svelte` (delete confirm with and without children, trash table, empty, loading, error, restore failure, and purge confirm) rendered in `dev/Showcase.svelte`.
