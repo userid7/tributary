@@ -32,6 +32,7 @@
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
   import RailShowcase from './showcase/RailShowcase.svelte'
+  import ApiKeysShowcase from './showcase/ApiKeysShowcase.svelte'
   import MentionedInShowcase from './showcase/MentionedInShowcase.svelte'
 
   let textValue = $state('')
@@ -218,6 +219,7 @@
   <TrashShowcase />
   <SpaceTrashShowcase />
   <RailShowcase />
+  <ApiKeysShowcase />
   <MentionedInShowcase />
   <section class="panel">
     <h2>FormAlert</h2>

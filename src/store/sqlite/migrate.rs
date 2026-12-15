@@ -14,6 +14,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         5,
         include_str!("../../../migrations/0005_covering_indexes.sql"),
     ),
+    (
+        6,
+        include_str!("../../../migrations/0006_api_token_client.sql"),
+    ),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

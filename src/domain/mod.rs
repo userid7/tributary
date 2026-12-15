@@ -10,6 +10,7 @@ pub mod search;
 #[cfg(test)]
 mod search_bench;
 pub mod spaces;
+pub mod tokens;
 pub mod users;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

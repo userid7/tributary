@@ -398,6 +398,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings & budget:** `app/strings/spaceTrash.js` holds all dialog and deleted-spaces strings; `app/strings/settings.js` adds `danger`; `app/strings/admin.js` adds `nav.spaces`; `app/strings/audit.js` adds `space.deleted` and `space.restored` to `filters.actionOptions`. First load: `SpaceSettings` 36.9 KB / 40 KB, `AdminSpaces` 36.2 KB / 40 KB, `Space` 34.7 KB / 35 KB.
 - **Showcase:** `dev/showcase/SpaceTrashShowcase.svelte` (typed-confirm dialog success and server-error states, populated `DeletedSpacesList`, restore error alert, empty, loading, and error) rendered in `dev/Showcase.svelte`.
 
+### Built (`web/`, ticket 08: API keys)
+
+- **Profile (`screens/Profile.svelte`):** gets an API keys section below Change password. `parts/ApiKeys.svelte` is lazy-loaded with `import()` after the page mounts, so Profile's first load stays within its 35 KB budget. Profile's main column now uses `--content-max`; its forms keep `--auth-w`.
+- **Parts:** `ApiKeys` (loads `GET /api/me/tokens`, creates and revokes, refreshes after a created key is dismissed), `ApiKeysPanel` (presentational: loading, error, empty, table with the inline confirm per row, revoking and revoke-failed alert; props `status`, `tokens`, `alert`, `confirming`, `revokingId`, `onconnect`, `onretry`, `onrevoke`), `CreateKeyDialog` (name field with the identity hint, then `SecretReveal` with the "Copy it now" notice and the "<person> · via <key name>" sentence). Ticket 12 replaces the dialog behind `onconnect` with the Connect an agent page.
+- **Strings:** `app/strings/apikeys.js`. **Showcase:** `dev/showcase/ApiKeysShowcase.svelte` (panel in every state, the dialog with success, name taken, creating and failed scenarios). **Tests:** `parts/ApiKeys.test.js`.
+
 ### Built (`web/`, ticket 07: Mentioned in)
 
 - **Parts (`parts/`):** `MentionedIn` (renders unlinked mentions under `LinkedFrom` with cross-space mono `Tag`, ghost mini **Link it** button per row for editors and admins only with `Linking…` busy state and `FormAlert` error display, hidden when empty) and `RightRail` (adds `MentionedIn` under `LinkedFrom`).
