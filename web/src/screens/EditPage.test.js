@@ -107,7 +107,7 @@ describe('Edit page', () => {
     expect(putCalls()).toHaveLength(0)
   })
 
-  it('a refused save keeps the text and says what to do (409 stale version)', async () => {
+  it('a 409 without the diff data keeps the text and says what to do', async () => {
     as((url, init) => {
       if (init?.method === 'PUT') return json(409, { code: 'conflict', message: 'conflict', current: 5 })
       if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
@@ -117,7 +117,6 @@ describe('Edit page', () => {
     editorEl().editor.commands.setContent('my unsaved text', { contentType: 'markdown' })
     await fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
     expect(await screen.findByText(/someone saved this page first/)).toBeTruthy()
-    expect(screen.getByText(/Copy your text/)).toBeTruthy()
     expect(editorEl().textContent).toBe('my unsaved text')
     expect(location.pathname).toBe('/s/eng/p/7-deploys/edit')
   })
@@ -143,5 +142,100 @@ describe('Edit page', () => {
     await waitForEditor()
     expect(screen.getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('/s/eng/p/7-deploys')
     expect(putCalls()).toHaveLength(0)
+  })
+})
+
+describe('Save conflict', () => {
+  const span = (op, text) => ({ op, text })
+  const line = (op, text, old_no, new_no) => ({ op, text, old_no, new_no })
+  const theirsPage = page({ version: 5, title: 'Deploys (Alice)', markdown: 'Hello **there**\n', updated_by: 'Alice', updated_via: 'claude' })
+  const body = {
+    code: 'conflict',
+    message: 'conflict',
+    current: 5,
+    page: theirsPage,
+    theirs: { inline: [span('equal', 'Hello '), span('delete', 'world'), span('insert', 'there <b>x</b>')], lines: [line('delete', 'Hello world', 1, null), line('insert', 'Hello there', null, 1)] },
+    yours: { inline: [span('equal', 'my '), span('insert', 'unsaved text')], lines: [line('insert', 'my unsaved text', null, 1)] },
+  }
+  let puts
+  async function conflicted(second = () => json(200, { page: page({ version: 6, title: 'Deploys', slug: 'deploys' }) })) {
+    puts = []
+    visit('/s/eng/p/7-deploys/edit')
+    as((url, init) => {
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(init.body))
+        return puts.length === 1 ? json(409, body) : second()
+      }
+      if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
+    })
+    render(App)
+    await waitForEditor()
+    editorEl().editor.commands.setContent('my unsaved text', { contentType: 'markdown' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await screen.findByText(/Changed by Alice via claude while you were editing/)
+  }
+
+  it('replaces the editor with the diff of their changes and saves nothing', async () => {
+    await conflicted()
+    expect(editorEl()).toBeNull()
+    expect(puts).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'Their changes' }).getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('del').textContent).toBe('world')
+    // Markup in the diff is shown as text, never parsed.
+    expect(document.querySelector('ins').textContent).toBe('there <b>x</b>')
+    expect(document.querySelector('ins b')).toBeNull()
+  })
+
+  it('switches between their changes and yours, and between rendered and raw', async () => {
+    await conflicted()
+    await fireEvent.click(screen.getByRole('tab', { name: 'Your changes' }))
+    expect(document.querySelector('ins').textContent).toBe('unsaved text')
+    await fireEvent.click(screen.getByRole('radio', { name: 'Raw Markdown' }))
+    expect(screen.getByText('my unsaved text').closest('.line').className).toContain('insert')
+    await fireEvent.click(screen.getByRole('tab', { name: 'Their changes' }))
+    expect(screen.getByText('Hello world').closest('.line').className).toContain('delete')
+  })
+
+  it('Keep my text saves my text on top of theirs with their version as the base', async () => {
+    await conflicted()
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep my text' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys'))
+    expect(puts).toHaveLength(2)
+    expect({ ...puts[1], markdown: puts[1].markdown.trim() }).toEqual({ title: 'Deploys', markdown: 'my unsaved text', summary: '', base_version: 5 })
+  })
+
+  it('Keep my text that fails keeps the screen and the text', async () => {
+    await conflicted(() => json(500, { code: 'internal', message: 'x' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep my text' }))
+    expect(await screen.findByText(/Your text is still here/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Keep my text' })).toBeTruthy()
+  })
+
+  it('Take their version asks first, then loads theirs into the editor without saving', async () => {
+    await conflicted()
+    await fireEvent.click(screen.getByRole('button', { name: 'Take their version' }))
+    expect(screen.getByText('Drop your edits?')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.queryByText('Drop your edits?')).toBeNull()
+    expect(puts).toHaveLength(1)
+    await fireEvent.click(screen.getByRole('button', { name: 'Take their version' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Drop my edits' }))
+    await waitForEditor()
+    expect(editorEl().querySelector('strong').textContent).toBe('there')
+    expect(screen.getByRole('textbox', { name: 'Title' }).value).toBe('Deploys (Alice)')
+    expect(puts).toHaveLength(1)
+    // The next save starts from their version.
+    await fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1].base_version).toBe(5)
+  })
+
+  it('Copy my text copies the Markdown', async () => {
+    await conflicted()
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    expect(writeText.mock.calls[0][0].trim()).toBe('my unsaved text')
   })
 })

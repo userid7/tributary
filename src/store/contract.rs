@@ -17,6 +17,7 @@ pub fn run(open: impl Fn() -> Db) {
         write_rolls_back_on_err(&open).await;
         save_and_read_page(&open).await;
         stale_base_version_returns_conflict_and_changes_nothing(&open).await;
+        page_version_returns_each_saved_body(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
         title_lookup_ancestors_and_links(&open).await;
         users_login_state_and_sessions(&open).await;
@@ -239,6 +240,40 @@ async fn stale_base_version_returns_conflict_and_changes_nothing(open: &impl Fn(
     assert_eq!(page.title, "Doc");
     assert_eq!(page.body, "v2");
     assert_eq!(page.version, 2);
+}
+
+async fn page_version_returns_each_saved_body(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed_user_and_space(&db).await;
+    let v1 = db
+        .write(move |tx| tx.save_page(&new_page(space, user, "Doc", "first body")))
+        .await
+        .unwrap();
+    db.write(move |tx| {
+        tx.save_page(&PageWrite {
+            id: Some(v1.id),
+            base_version: Some(1),
+            body: "second body".into(),
+            ..new_page(space, user, "Doc", "")
+        })
+    })
+    .await
+    .unwrap();
+    let id = v1.id;
+    let (one, two, three) = db
+        .read(move |tx| {
+            Ok((
+                tx.page_version(id, 1)?,
+                tx.page_version(id, 2)?,
+                tx.page_version(id, 3)?,
+            ))
+        })
+        .await
+        .unwrap();
+    let one = one.expect("version 1");
+    assert_eq!((one.body.as_str(), one.author_id), ("first body", user));
+    assert_eq!(two.expect("version 2").body, "second body");
+    assert!(three.is_none());
 }
 
 async fn set_deleted_hides_page_from_page_and_tree(open: &impl Fn() -> Db) {

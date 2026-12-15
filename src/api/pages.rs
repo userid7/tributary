@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
-use crate::domain::pages::{self, PageView};
+use crate::domain::pages::{self, ConflictView, PageView};
 use crate::domain::{Error, PageId};
 use crate::store::TreeNode;
 
@@ -42,6 +42,23 @@ fn page_json(v: &PageView) -> Value {
         "updated_via": p.updated_via,
         "updated_at": p.updated_at,
     })
+}
+
+/// 409 body: `current` stays the bare version number (the contract of ticket 20); the rest is
+/// what the conflict screen renders. Diffs are data, the client draws them as text.
+fn conflict_response(c: &ConflictView) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({
+            "code": "conflict",
+            "message": "conflict",
+            "current": c.current.page.version,
+            "page": page_json(&c.current),
+            "theirs": c.theirs,
+            "yours": c.yours,
+        })),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -136,6 +153,8 @@ pub async fn update(
     let Ok(id) = id.parse::<i64>() else {
         return error_response(Error::NotFound);
     };
+    let (uid, ukey) = (user.clone(), key.clone());
+    let (markdown, base) = (body.markdown.clone(), body.base_version);
     let saved = st
         .db
         .write(move |tx| {
@@ -155,6 +174,17 @@ pub async fn update(
         .await;
     match saved {
         Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(Error::Conflict { current }) => {
+            let view = st
+                .db
+                .read(move |tx| pages::conflict_view(tx, &uid, &ukey, PageId(id), base, &markdown))
+                .await;
+            match view {
+                Ok(c) => conflict_response(&c),
+                Err(Error::NotFound) => error_response(Error::Conflict { current }),
+                Err(e) => error_response(e),
+            }
+        }
         Err(e) => error_response(e),
     }
 }
@@ -303,5 +333,136 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[tokio::test]
+    async fn second_editor_from_the_same_version_gets_409_with_diffs_and_nothing_is_overwritten() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let a = crate::domain::auth::create_user(tx, "ann", "Ann", PW, false, 1)?;
+            let b = crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, a, Role::Editor)?;
+            tx.set_user_role(eng, b, Role::Editor)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let (ann, bob) = (login(&app, "ann").await, login(&app, "bob").await);
+        let send = |method: &str, uri: &str, cookie: &str, body: Value| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let made = json_body(
+            app.clone()
+                .oneshot(send(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ann,
+                    json!({ "title": "Deploy", "markdown": "one two three" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = made["page"]["id"].as_i64().unwrap();
+        let url = format!("/api/spaces/eng/pages/{id}");
+
+        // Both start from version 1. Ann saves first.
+        let ok = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &ann,
+                json!({ "markdown": "one TWO three", "base_version": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+
+        // Bob's save from version 1 is rejected with everything the screen needs.
+        let res = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &bob,
+                json!({ "markdown": "one two three four", "base_version": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let c = json_body(res).await;
+        assert_eq!(c["code"], "conflict");
+        assert_eq!(c["current"], 2);
+        assert_eq!(c["page"]["version"], 2);
+        assert_eq!(c["page"]["updated_by"], "Ann");
+        assert_eq!(c["page"]["markdown"], "one TWO three\n");
+        let theirs = c["theirs"]["inline"].as_array().unwrap();
+        assert!(
+            theirs
+                .iter()
+                .any(|s| s["op"] == "insert" && s["text"] == "TWO")
+        );
+        assert!(
+            theirs
+                .iter()
+                .any(|s| s["op"] == "delete" && s["text"] == "two")
+        );
+        let yours = c["yours"]["lines"].as_array().unwrap();
+        assert!(
+            yours
+                .iter()
+                .any(|l| l["op"] == "insert" && l["text"] == "one two three four")
+        );
+
+        // Nothing was overwritten.
+        let still = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get(&url)
+                        .header(header::COOKIE, &bob)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(still["page"]["version"], 2);
+        assert_eq!(still["page"]["markdown"], "one TWO three\n");
+
+        // Keep my text: Bob saves again on top of the current version. History has both.
+        let kept = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &bob,
+                json!({ "markdown": "one two three four", "base_version": 2 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(kept.status(), StatusCode::OK);
+        let kept = json_body(kept).await;
+        assert_eq!(kept["page"]["version"], 3);
+        assert_eq!(kept["page"]["updated_by"], "Bob");
     }
 }

@@ -60,6 +60,18 @@ pub struct Saved {
     pub version: u32,
 }
 
+/// One saved version of a page, body decompressed.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageVersion {
+    pub version: u32,
+    pub title: String,
+    pub body: String,
+    pub author_id: UserId,
+    pub via: Option<String>,
+    pub created_at: i64,
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeNode {
@@ -162,6 +174,8 @@ pub struct AuditEntry {
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;
     fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
+    /// One historical version of a page (live or deleted), or None if it does not exist.
+    fn page_version(&mut self, id: PageId, version: u32) -> Result<Option<PageVersion>>;
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>;
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
     /// A live page by exact title in one space.
