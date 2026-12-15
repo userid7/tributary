@@ -886,3 +886,133 @@ async fn mcp_write_tools_match_the_api_rows() {
         }
     }
 }
+
+fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
+    match action {
+        "list my spaces" => vec![("list_spaces", json!({}))],
+        "list recent changes" => vec![("recent_changes", json!({}))],
+        "read a page" => vec![
+            ("read_page", json!({ "page_id": 1 })),
+            ("read_page", json!({ "space": "eng", "title": "Seed" })),
+            ("backlinks", json!({ "page_id": 1 })),
+        ],
+        "read the page tree" => vec![("page_tree", json!({ "space": "eng" }))],
+        "read page history" => vec![("page_history", json!({ "page_id": 1 }))],
+        "read page diff" => vec![("read_version", json!({ "page_id": 1, "version": 1 }))],
+        "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
+        _ => Vec::new(),
+    }
+}
+
+async fn call_mcp(app: &Router, secret: &str, tool: &str, args: Value) -> (u16, Value) {
+    let mut req = Request::post("/mcp")
+        .header(header::HOST, "wiki.example.com")
+        .header(header::AUTHORIZATION, format!("Bearer {secret}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-06-18")
+        .body(Body::from(
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": tool, "arguments": args },
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    req.extensions_mut().insert(axum::extract::ConnectInfo(
+        PEER.parse::<std::net::SocketAddr>().unwrap(),
+    ));
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status().as_u16();
+    let bytes = http_body_util::BodyExt::collect(res.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn mcp_read_tools_match_spec_section_8_permission_table() {
+    let mut ran = 0;
+    for row in table() {
+        for (tool, args) in mcp_read_calls(row.action) {
+            for (i, actor) in ACTORS.iter().enumerate() {
+                let (app, db) = world().await;
+                let secret = db
+                    .write({
+                        let actor = actor.to_string();
+                        move |tx| {
+                            let user = tx.user_by_name(&actor)?.unwrap();
+                            crate::domain::tokens::create_token(
+                                tx,
+                                &user,
+                                "Claude Code",
+                                &crate::domain::auth::Client::web(None),
+                                2,
+                            )
+                            .map(|(_, secret)| secret)
+                        }
+                    })
+                    .await
+                    .unwrap();
+                if *actor == "deactivated" {
+                    db.write(|tx| {
+                        let id = tx.user_by_name("deactivated")?.unwrap().id;
+                        tx.set_deactivated(id, Some(5))
+                    })
+                    .await
+                    .unwrap();
+                }
+                let (status, body) = call_mcp(&app, &secret, tool, args.clone()).await;
+                match row.expect[i] {
+                    401 => assert_eq!(status, 401, "{} ({}): {actor} {tool}", row.action, row.min),
+                    404 => {
+                        assert_eq!(status, 200, "{} ({}): {actor} {tool}", row.action, row.min);
+                        assert_eq!(
+                            body["error"]["code"], -32602,
+                            "{} ({}): {actor} {tool}: {body}",
+                            row.action, row.min
+                        );
+                        assert!(
+                            body["error"]["message"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .contains("Not found"),
+                            "{} ({}): {actor} {tool}: {body}",
+                            row.action,
+                            row.min
+                        );
+                    }
+                    200 => {
+                        assert_eq!(status, 200, "{} ({}): {actor} {tool}", row.action, row.min);
+                        assert!(
+                            body["error"].is_null(),
+                            "{} ({}): {actor} {tool}: {body}",
+                            row.action,
+                            row.min
+                        );
+                        let sc = &body["result"]["structuredContent"];
+                        assert!(sc.is_object(), "{tool}: {body}");
+                        if *actor == "none" {
+                            let list = match tool {
+                                "list_spaces" => &sc["spaces"],
+                                "search" => &sc["results"],
+                                "recent_changes" => &sc["changes"],
+                                _ => unreachable!("unexpected 200 for none on {tool}"),
+                            };
+                            assert_eq!(list, &json!([]), "{tool} leaked to none: {body}");
+                        }
+                    }
+                    other => panic!("unexpected expect code {other} for {tool}"),
+                }
+                ran += 1;
+            }
+        }
+    }
+    assert_eq!(ran, 9 * ACTORS.len());
+}

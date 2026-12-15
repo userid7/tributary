@@ -33,6 +33,7 @@ pub fn run(open: impl Fn() -> Db) {
         audit_query_filters_and_cursor(&open).await;
         search_visibility_ranking_and_live_index(&open).await;
         recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
+        recent_changes_filtered_supports_space_and_since(&open).await;
         backlinks_enforces_visibility_and_live_pages(&open).await;
         mentioned_in_enforces_visibility_exclusions_and_plain_text(&open).await;
         page_trash_subtree_list_restore_and_purge(&open).await;
@@ -1845,6 +1846,136 @@ async fn recent_changes_respects_visibility_soft_deletes_and_cursor(open: &impl 
         .await
         .unwrap();
     assert!(deactivated_rows.is_empty());
+}
+
+async fn recent_changes_filtered_supports_space_and_since(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, p_eng1, p_ops1, p_ops2, _p_hr1) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            tx.set_user_role(ops, bob, Role::Viewer)?;
+
+            let mut w1 = new_page(eng, alice, "Eng One", "body");
+            w1.now = 100;
+            let p_eng1 = tx.save_page(&w1)?.id;
+
+            let mut w2 = new_page(ops, alice, "Ops Old", "body");
+            w2.now = 150;
+            let p_ops1 = tx.save_page(&w2)?.id;
+
+            let mut w3 = new_page(ops, alice, "Ops New", "body");
+            w3.now = 300;
+            let p_ops2 = tx.save_page(&w3)?.id;
+
+            let mut w4 = new_page(hr, alice, "HR Secret", "body");
+            w4.now = 400;
+            let p_hr1 = tx.save_page(&w4)?.id;
+            Ok((bob, p_eng1, p_ops1, p_ops2, p_hr1))
+        })
+        .await
+        .unwrap();
+
+    // Filter to space=ops: ignores eng and hr.
+    let ops_all = db
+        .read(move |tx| {
+            tx.recent_changes_filtered(
+                &RecentQuery {
+                    user_id: bob,
+                    site_admin: false,
+                    before: None,
+                    limit: 10,
+                },
+                Some("ops"),
+                None,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        ops_all.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+        vec![p_ops2, p_ops1]
+    );
+
+    // Filter to since=200 across visible spaces: returns only ops2 (at=300), never hr (at=400).
+    let since_200 = db
+        .read(move |tx| {
+            tx.recent_changes_filtered(
+                &RecentQuery {
+                    user_id: bob,
+                    site_admin: false,
+                    before: None,
+                    limit: 10,
+                },
+                None,
+                Some(200),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        since_200.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+        vec![p_ops2]
+    );
+
+    // Filter to space=ops AND since=150 (inclusive): returns both ops2 and ops1.
+    let ops_since = db
+        .read(move |tx| {
+            tx.recent_changes_filtered(
+                &RecentQuery {
+                    user_id: bob,
+                    site_admin: false,
+                    before: None,
+                    limit: 10,
+                },
+                Some("ops"),
+                Some(150),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        ops_since.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+        vec![p_ops2, p_ops1]
+    );
+
+    // Filter to hidden space hr returns empty for bob.
+    let hidden = db
+        .read(move |tx| {
+            tx.recent_changes_filtered(
+                &RecentQuery {
+                    user_id: bob,
+                    site_admin: false,
+                    before: None,
+                    limit: 10,
+                },
+                Some("hr"),
+                None,
+            )
+        })
+        .await
+        .unwrap();
+    assert!(hidden.is_empty());
+    let _ = p_eng1;
 }
 
 async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
