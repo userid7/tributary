@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
@@ -7,7 +8,7 @@
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
-  import { go } from '../app/router.svelte.js'
+  import { go, route, scrollToHash } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { treeState, refreshTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
@@ -20,6 +21,7 @@
   let status = $state('loading')
   let page = $state(null)
   let PageContent = $state(null)
+  let RightRail = $state(null)
   let MoveDialog = $state(null)
   let moveOpen = $state(false)
 
@@ -29,6 +31,13 @@
   let pagePath = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let tree = $derived(treeState(params.key))
+  let showRail = $derived(
+    Boolean(
+      page &&
+        ((page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
+          (page.linked_from ?? []).length > 0),
+    ),
+  )
   let crumbs = $derived(
     page
       ? [
@@ -53,8 +62,19 @@
       if (page.html.includes('<pre') && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
+      const hasRail =
+        (page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
+        (page.linked_from ?? []).length > 0
+      if (hasRail && !RightRail) {
+        import('../parts/RightRail.svelte').then((m) => (RightRail = m.default))
+      }
       const current = `${pageId}-${page.slug}`
-      if (params.page !== current) go(`${base}/p/${current}`, { replace: true })
+      if (params.page !== current) {
+        go(`${base}/p/${current}${location.search}${location.hash}`, { replace: true })
+      }
+      if (route.hash) {
+        tick().then(() => scrollToHash(route.hash))
+      }
     } else {
       status = res.status === 404 ? 'missing' : 'error'
     }
@@ -110,42 +130,53 @@
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key, id) }} />
     {/await}
   {:else}
-    <article class="page">
-      <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
-      <div class="title-row">
-        <h1 class="title">{page.title}</h1>
-        <div class="title-actions">
-          <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
-          {#if canEdit}
-            <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
-            <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
-            <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
-          {/if}
+    <div class="page-layout" data-has-rail={showRail ? 'true' : undefined}>
+      <article class="page">
+        <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
+        <div class="title-row">
+          <h1 class="title">{page.title}</h1>
+          <div class="title-actions">
+            <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
+            {#if canEdit}
+              <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
+              <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
+              <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
+            {/if}
+          </div>
         </div>
-      </div>
-      <ActorLine
-        prefix={page.version === 1 ? actor.created : actor.edited}
-        name={page.updated_by}
-        viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
-        version={page.version}
-        versionHref={`${pagePath}/diff?to=${page.version}`}
-        at={page.updated_at}
-      />
-      {#if PageContent}
-        <PageContent
-          html={page.html}
-          copyLabel={c.copy}
-          copiedLabel={c.copied}
-          diagramLabel={c.diagram}
-          openDiagramLabel={c.openDiagram}
-          loadingDiagramLabel={c.loadingDiagram}
-          diagramErrorTitle={c.diagramError}
-          closeDialogLabel={c.close}
+        <ActorLine
+          prefix={page.version === 1 ? actor.created : actor.edited}
+          name={page.updated_by}
+          viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
+          version={page.version}
+          versionHref={`${pagePath}/diff?to=${page.version}`}
+          at={page.updated_at}
         />
-      {:else}
-        <div class="content">{@html page.html}</div>
+        {#if PageContent}
+          <PageContent
+            html={page.html}
+            copyLabel={c.copy}
+            copiedLabel={c.copied}
+            diagramLabel={c.diagram}
+            openDiagramLabel={c.openDiagram}
+            loadingDiagramLabel={c.loadingDiagram}
+            diagramErrorTitle={c.diagramError}
+            closeDialogLabel={c.close}
+          />
+        {:else}
+          <div class="content">{@html page.html}</div>
+        {/if}
+      </article>
+      {#if showRail && RightRail}
+        <div class="rail-slot">
+          <RightRail
+            headings={page.headings}
+            linkedFrom={page.linked_from}
+            currentSpaceKey={page.space_key}
+          />
+        </div>
       {/if}
-    </article>
+    </div>
     {#if MoveDialog}
       <MoveDialog
         bind:open={moveOpen}
@@ -176,6 +207,24 @@
     padding: var(--main-pad-top) var(--main-pad-x);
   }
 
+  .page-layout {
+    display: grid;
+    grid-template-columns: minmax(0, var(--content-max));
+    gap: var(--s-6);
+    align-items: start;
+  }
+
+  .page-layout[data-has-rail='true'] {
+    grid-template-columns: minmax(0, var(--content-max)) var(--rail-w);
+    column-gap: var(--rail-gap);
+  }
+
+  .rail-slot {
+    position: sticky;
+    top: calc(var(--header-h) + var(--s-5));
+    width: var(--rail-w);
+  }
+
   .page {
     display: flex;
     flex-direction: column;
@@ -203,6 +252,18 @@
     letter-spacing: var(--t-h2-ls);
     font-weight: 700;
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 1179px) {
+    .page-layout[data-has-rail='true'] {
+      grid-template-columns: minmax(0, var(--content-max));
+      row-gap: var(--s-6);
+    }
+
+    .rail-slot {
+      position: static;
+      width: auto;
+    }
   }
 
   @media (max-width: 1023px) {

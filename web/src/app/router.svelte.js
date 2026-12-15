@@ -1,7 +1,22 @@
 export const route = $state({
   path: typeof location !== 'undefined' ? location.pathname : '/',
   search: typeof location !== 'undefined' ? location.search : '',
+  hash: typeof location !== 'undefined' ? location.hash : '',
 })
+
+export function scrollToHash(hash = typeof location !== 'undefined' ? location.hash : '') {
+  if (!hash || hash.length < 2 || typeof document === 'undefined') return false
+  let id = hash.slice(1)
+  try {
+    id = decodeURIComponent(id)
+  } catch {
+    // keep raw id when percent-encoding is malformed
+  }
+  const target = document.getElementById(id)
+  if (!target) return false
+  target.scrollIntoView?.()
+  return true
+}
 
 function normalize(path) {
   if (path.length > 1 && path.endsWith('/')) {
@@ -42,17 +57,29 @@ export function go(to, { replace = false } = {}) {
   const url = new URL(to, location.origin)
   const next = url.pathname + url.search + url.hash
   const current = location.pathname + location.search + location.hash
-  if (next === current && url.pathname === route.path) return
+  if (next === current && url.pathname === route.path) {
+    if (url.hash) scrollToHash(url.hash)
+    return
+  }
 
   history[replace ? 'replaceState' : 'pushState'](null, '', next)
+  const samePath = url.pathname === route.path
   route.path = url.pathname
   route.search = url.search
+  route.hash = url.hash
+  if (samePath && url.hash) {
+    scrollToHash(url.hash)
+  } else if (url.hash) {
+    Promise.resolve().then(() => scrollToHash(url.hash))
+  }
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     route.path = location.pathname
     route.search = location.search
+    route.hash = location.hash
+    if (location.hash) scrollToHash(location.hash)
   })
 
   window.addEventListener('click', (e) => {
