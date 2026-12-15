@@ -10,6 +10,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         4,
         include_str!("../../../migrations/0004_space_deleted_by.sql"),
     ),
+    (
+        5,
+        include_str!("../../../migrations/0005_covering_indexes.sql"),
+    ),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

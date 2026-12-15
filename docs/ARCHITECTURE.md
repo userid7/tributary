@@ -78,7 +78,7 @@ src/
     mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
     contract.rs        [exists] tests every adapter must pass
     sqlite/
-      mod.rs           [exists] Db: 1 writer + 3 readers, open(), open_in_memory(), migrate(), read()/write()
+      mod.rs           [exists] Db: 1 writer + 1 reader per core (2 to 8, an idle one is taken first), open(), open_in_memory(), migrate(), read()/write()
       migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql, migrations/0002_fts.sql
       pages.rs         [exists] PageStore impl (zstd level 3 version bodies, FTS5 search)
       people.rs        [exists] PeopleStore impl

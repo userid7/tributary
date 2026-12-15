@@ -365,35 +365,50 @@ impl PageStore for SqliteTx<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT p.id, p.slug, p.title, s.key, s.name,
+                // Rank with index-only work (pages_live covers the columns that sit after the body),
+                // then build snippets for the shown rows only: highlight() and snippet() load page text.
+                // CROSS JOIN keeps SQLite starting from those rows instead of every match.
+                "WITH ranked AS (
+                   SELECT p.id, p.updated_at,
+                          pages_fts.rowid IN (
+                            SELECT rowid FROM pages_fts WHERE pages_fts MATCH '{title} : (' || ?1 || ')'
+                          ) AS title_hit,
+                          bm25(pages_fts, 10.0, 1.0) AS rank
+                   FROM pages_fts
+                   JOIN pages p INDEXED BY pages_live ON p.id = pages_fts.rowid
+                   JOIN spaces s ON s.id = p.space_id
+                   WHERE pages_fts MATCH ?1
+                     AND p.deleted_at IS NULL
+                     AND s.deleted_at IS NULL
+                     AND EXISTS (
+                       SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                     )
+                     AND (?4 IS NULL OR s.key = ?4)
+                     AND (?3 OR EXISTS (
+                       SELECT 1 FROM space_roles r
+                       WHERE r.space_id = s.id AND (
+                         r.user_id = ?2
+                         OR r.group_id IN (
+                           SELECT gm.group_id FROM group_members gm
+                           JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                           WHERE gm.user_id = ?2
+                         )
+                       )
+                     ))
+                   ORDER BY title_hit DESC, rank, p.updated_at DESC, p.id ASC
+                   LIMIT ?5 OFFSET ?6
+                 )
+                 SELECT p.id, p.slug, p.title, s.key, s.name,
                         snippet(pages_fts, 1, char(57344), char(57345), '…', 16) AS snip,
                         highlight(pages_fts, 0, char(57344), char(57345)) AS title_marked,
-                        p.version, u.display_name, p.updated_via, p.updated_at,
-                        (instr(highlight(pages_fts, 0, char(57344), char(57345)), char(57344)) > 0) AS title_hit
-                 FROM pages_fts
-                 JOIN pages p ON p.id = pages_fts.rowid
+                        p.version, u.display_name, p.updated_via, p.updated_at
+                 FROM ranked
+                 CROSS JOIN pages_fts ON pages_fts.rowid = ranked.id
+                 JOIN pages p ON p.id = ranked.id
                  JOIN spaces s ON s.id = p.space_id
                  JOIN users u ON u.id = p.updated_by
                  WHERE pages_fts MATCH ?1
-                   AND p.deleted_at IS NULL
-                   AND s.deleted_at IS NULL
-                   AND EXISTS (
-                     SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
-                   )
-                   AND (?4 IS NULL OR s.key = ?4)
-                   AND (?3 OR EXISTS (
-                     SELECT 1 FROM space_roles r
-                     WHERE r.space_id = s.id AND (
-                       r.user_id = ?2
-                       OR r.group_id IN (
-                         SELECT gm.group_id FROM group_members gm
-                         JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
-                         WHERE gm.user_id = ?2
-                       )
-                     )
-                   ))
-                 ORDER BY title_hit DESC, bm25(pages_fts, 10.0, 1.0), p.updated_at DESC, p.id ASC
-                 LIMIT ?5 OFFSET ?6",
+                 ORDER BY ranked.title_hit DESC, ranked.rank, ranked.updated_at DESC, ranked.id ASC",
             )
             .map_err(storage_err)?;
         let rows = stmt

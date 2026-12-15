@@ -13,7 +13,6 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use crate::domain::{Error, Result};
 use crate::store::Tx;
 
-const READER_COUNT: usize = 3;
 #[allow(dead_code)]
 static MEM_DB_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -54,8 +53,8 @@ impl Db {
             .map_err(storage_err)?;
         migrate::apply(&mut writer)?;
 
-        let mut readers = Vec::with_capacity(READER_COUNT);
-        for _ in 0..READER_COUNT {
+        let mut readers = Vec::with_capacity(reader_count());
+        for _ in 0..reader_count() {
             let reader = Connection::open(path).map_err(storage_err)?;
             configure_reader(&reader)?;
             readers.push(Mutex::new(reader));
@@ -85,8 +84,8 @@ impl Db {
             .map_err(storage_err)?;
         migrate::apply(&mut writer)?;
 
-        let mut readers = Vec::with_capacity(READER_COUNT);
-        for _ in 0..READER_COUNT {
+        let mut readers = Vec::with_capacity(reader_count());
+        for _ in 0..reader_count() {
             let reader = Connection::open_with_flags(&uri, flags).map_err(storage_err)?;
             configure_reader(&reader)?;
             readers.push(Mutex::new(reader));
@@ -147,10 +146,17 @@ impl Db {
     {
         let inner = self.0.clone();
         tokio::task::spawn_blocking(move || {
-            let idx = inner.next_reader.fetch_add(1, Ordering::Relaxed) % inner.readers.len();
-            let mut conn = inner.readers[idx]
-                .lock()
-                .map_err(|e| Error::Storage(e.to_string().into()))?;
+            // Take any idle reader so a quick read never queues behind a slow one;
+            // wait on the next one in turn only when all are busy.
+            let start = inner.next_reader.fetch_add(1, Ordering::Relaxed);
+            let n = inner.readers.len();
+            let idle = (0..n).find_map(|i| inner.readers[(start + i) % n].try_lock().ok());
+            let mut conn = match idle {
+                Some(conn) => conn,
+                None => inner.readers[start % n]
+                    .lock()
+                    .map_err(|e| Error::Storage(e.to_string().into()))?,
+            };
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Deferred)
                 .map_err(storage_err)?;
@@ -160,6 +166,11 @@ impl Db {
         .await
         .map_err(|e| Error::Storage(Box::new(e)))?
     }
+}
+
+/// One read connection per core, 2 to 8: reads run in parallel, each connection costs about 2 MB of cache.
+fn reader_count() -> usize {
+    std::thread::available_parallelism().map_or(3, |n| n.get().clamp(2, 8))
 }
 
 fn configure_reader(conn: &Connection) -> Result<()> {
@@ -239,7 +250,7 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
@@ -278,7 +289,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let fts_sql: String = conn
             .query_row(

@@ -45,7 +45,7 @@ Each of these is a later decision, not a "maybe this sprint".
 |---|---|
 | Language | Rust (edition 2024, MSRV 1.89) |
 | Deployment | One static binary. A container image is optional and wraps the same binary. |
-| RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. M1 release build on Windows (2026-12-15, fresh database, one space, a 220 KB page and 50 small pages): 9.5 MB after setup, 26.2 MB peak working set, 13.8 MB after 400 parallel loads of the big page. Responses (p50 / p95, 100 requests each, local curl): page JSON for the big page 9.2 / 31.9 ms, a small page 2.1 / 14.2 ms, tree 1.9 / 21.6 ms, app shell 1.2 / 22.5 ms, search 5.5 / 24.1 ms. Target: under 50 ms. Linux numbers still to measure. |
+| RAM | Under 100 MB peak. M0 measured 8.4 MB idle and 10.4 MB peak under load on Windows ([results](../prototype/RESULTS.md)). Recheck on Linux. M1 release build on Windows (2026-12-15, fresh database, one space, a 220 KB page and 50 small pages): 9.5 MB after setup, 26.2 MB peak working set, 13.8 MB after 400 parallel loads of the big page. Responses (p50 / p95, 100 requests each, local curl): page JSON for the big page 9.2 / 31.9 ms, a small page 2.1 / 14.2 ms, tree 1.9 / 21.6 ms, app shell 1.2 / 22.5 ms, search 5.5 / 24.1 ms. Target: under 50 ms. Load test (2026-12-15, `scripts/loadtest.py`, 4 spaces, 10,000 pages, 30 users, 109 MB database, client and server on one 8-core Windows laptop, each simulated user sending requests back to back): 10 users gave 211 requests/s with page views at 13 / 44 ms, tree 44 / 86 ms, saves 48 / 114 ms and search 226 / 324 ms, peak 54 MB. 60 users gave 144 requests/s, the CPU is the limit, page views at 299 / 566 ms, peak 79 MB. No errors at any level. Search is the slowest call because every test page shares the same words; real pages match far fewer. Linux numbers still to measure. |
 | Storage | One SQLite file plus one attachments folder |
 | Runtime dependencies | None. No Node, no Postgres, no Redis. |
 | Licence | AGPL-3.0 |
@@ -91,7 +91,7 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
                  │                         │                                         │
                  │          domain functions (pages, perms, notify, ...)             │
                  │                         │ spawn_blocking                          │
-                 │   Db: 1 writer + 3 reader rusqlite connections (WAL)              │
+                 │   Db: 1 writer + 2-8 reader connections (WAL, 1 per core)         │
                  │   background task: email digest every 5 min, PRAGMA optimize hourly│
                  └───────────────────────────────────────────────────────────────────┘
                           │                          │
@@ -196,7 +196,7 @@ CREATE TABLE pages (
   deleted_at INTEGER,
   deleted_by INTEGER REFERENCES users(id)
 );
-CREATE INDEX pages_tree    ON pages(space_id, parent_id, position);
+CREATE INDEX pages_tree    ON pages(space_id, parent_id, position, id, slug, title, deleted_at);  -- covering, since migration 0005
 CREATE INDEX pages_updated ON pages(updated_at);
 CREATE UNIQUE INDEX pages_title ON pages(space_id, title) WHERE deleted_at IS NULL;
 
