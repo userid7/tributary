@@ -300,8 +300,15 @@ fn render_unknown_callout_is_a_note() {
 
 #[test]
 fn render_wiki_links_resolve_with_anchors_and_labels() {
+    let target_md = "## Rollback plan\n\n### `code` & **bold**\n\nStep three ^b1\n";
+    let target_html = render(target_md, &pages);
+    let target_headings = headings(target_md);
+    assert!(target_html.contains(&format!("id=\"{}\"", target_headings[0].anchor)));
+    assert!(target_html.contains(&format!("id=\"{}\"", target_headings[1].anchor)));
+    assert!(target_html.contains("id=\"^b1\""));
+
     let html = render(
-        "[[Deploy guide]] [[Deploy guide#Rollback plan|go back]] [[Deploy guide#^b1]] [[ops:Rota]]",
+        "[[Deploy guide]] [[Deploy guide#Rollback plan|go back]] [[Deploy guide#code & bold]] [[Deploy guide#^b1]] [[Deploy guide#^b1|step 3]] [[ops:Rota]] [[#Local]] [[#^loc|here]]",
         &pages,
     );
     assert!(
@@ -309,14 +316,36 @@ fn render_wiki_links_resolve_with_anchors_and_labels() {
         "{html}"
     );
     assert!(
-        html.contains("href=\"/p/Deploy-guide#rollback-plan\">go back</a>"),
+        html.contains(&format!(
+            "href=\"/p/Deploy-guide#{}\">go back</a>",
+            target_headings[0].anchor
+        )),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!(
+            "href=\"/p/Deploy-guide#{}\">Deploy guide &gt; code &amp; bold</a>",
+            target_headings[1].anchor
+        )),
         "{html}"
     );
     assert!(
         html.contains("href=\"/p/Deploy-guide#%5Eb1\">Deploy guide</a>"),
         "{html}"
     );
+    assert!(
+        html.contains("href=\"/p/Deploy-guide#%5Eb1\">step 3</a>"),
+        "{html}"
+    );
     assert!(html.contains("href=\"/ops/Rota\">Rota</a>"), "{html}");
+    assert!(
+        html.contains("<a class=\"wikilink\" href=\"#local\">Local</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a class=\"wikilink\" href=\"#%5Eloc\">here</a>"),
+        "{html}"
+    );
 }
 
 #[test]
