@@ -1143,7 +1143,12 @@ mod tests {
         );
         assert_eq!(
             app.clone()
-                .oneshot(req_with("GET", "/api/spaces/eng/trash", &nobody_cookie, None))
+                .oneshot(req_with(
+                    "GET",
+                    "/api/spaces/eng/trash",
+                    &nobody_cookie,
+                    None
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -1263,7 +1268,10 @@ mod tests {
         )
         .await;
         let events = audit["events"].as_array().unwrap();
-        let purged_ev = events.iter().find(|e| e["action"] == "page.purged").unwrap();
+        let purged_ev = events
+            .iter()
+            .find(|e| e["action"] == "page.purged")
+            .unwrap();
         assert_eq!(purged_ev["target"]["label"], "Runbook");
         assert!(events.iter().any(|e| e["action"] == "page.restored"));
         assert!(events.iter().any(|e| e["action"] == "page.deleted"));

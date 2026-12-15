@@ -1365,14 +1365,32 @@ mod tests {
             .await
             .unwrap();
 
-            let parent = make(&db, &ed, "eng", None, "Guides", "links [[Deploy]]").await.unwrap();
-            let child = make(&db, &ed, "eng", Some(parent.page.id), "Deploy", "deploy steps [[Keep]]")
+            let parent = make(&db, &ed, "eng", None, "Guides", "links [[Deploy]]")
                 .await
                 .unwrap();
-            let grand = make(&db, &ed, "eng", Some(child.page.id), "Rollback", "rollback steps")
+            let child = make(
+                &db,
+                &ed,
+                "eng",
+                Some(parent.page.id),
+                "Deploy",
+                "deploy steps [[Keep]]",
+            )
+            .await
+            .unwrap();
+            let grand = make(
+                &db,
+                &ed,
+                "eng",
+                Some(child.page.id),
+                "Rollback",
+                "rollback steps",
+            )
+            .await
+            .unwrap();
+            let keep = make(&db, &ed, "eng", None, "Keep", "see [[Deploy]]")
                 .await
                 .unwrap();
-            let keep = make(&db, &ed, "eng", None, "Keep", "see [[Deploy]]").await.unwrap();
 
             // Viewer gets RoleTooLow; nobody gets NotFound; foreign space gets NotFound.
             let vw_c = vw.clone();
@@ -1481,10 +1499,19 @@ mod tests {
             .await
             .unwrap();
 
-            let p_a = make(&db, &ed, "eng", None, "Parent A", "alpha").await.unwrap();
-            let p_b = make(&db, &ed, "eng", Some(p_a.page.id), "Child B", "bravo unique")
+            let p_a = make(&db, &ed, "eng", None, "Parent A", "alpha")
                 .await
                 .unwrap();
+            let p_b = make(
+                &db,
+                &ed,
+                "eng",
+                Some(p_a.page.id),
+                "Child B",
+                "bravo unique",
+            )
+            .await
+            .unwrap();
             let p_c = make(&db, &ed, "eng", Some(p_b.page.id), "Grand C", "charlie")
                 .await
                 .unwrap();

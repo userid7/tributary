@@ -483,8 +483,10 @@ impl PageStore for SqliteTx<'_> {
             .collect::<std::result::Result<_, _>>()
             .map_err(storage_err)?;
 
-        let id_params: Vec<rusqlite::types::Value> = deleted_ids.iter().map(|i| i.0.into()).collect();
-        let mut update_params: Vec<rusqlite::types::Value> = Vec::with_capacity(3 + id_params.len());
+        let id_params: Vec<rusqlite::types::Value> =
+            deleted_ids.iter().map(|i| i.0.into()).collect();
+        let mut update_params: Vec<rusqlite::types::Value> =
+            Vec::with_capacity(3 + id_params.len());
         update_params.push(at.into());
         update_params.push(by.0.into());
         update_params.push(id.0.into());
@@ -548,7 +550,12 @@ impl PageStore for SqliteTx<'_> {
                  WHERE id = ?1 AND space_id = ?2 AND deleted_at IS NOT NULL
                    AND (trash_root_id = id OR trash_root_id IS NULL)",
                 params![id.0, space.0],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.map(PageId))),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<i64>>(1)?.map(PageId),
+                    ))
+                },
             )
             .optional()
             .map_err(storage_err)?

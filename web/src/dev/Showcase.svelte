@@ -26,6 +26,7 @@
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
+  import TrashShowcase from './showcase/TrashShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -205,6 +206,7 @@
   <RecentShowcase />
   <ObsidianShowcase />
   <SearchShowcase />
+  <TrashShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

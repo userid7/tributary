@@ -2048,7 +2048,10 @@ async fn page_trash_subtree_list_restore_and_purge(open: &impl Fn() -> Db) {
         .map(|n| (n.id, n.position))
         .collect();
     assert_eq!(roots, vec![(sib, 0), (b, 1)]);
-    assert_eq!(db.read(move |tx| tx.linked_from(sib)).await.unwrap(), vec![b1]);
+    assert_eq!(
+        db.read(move |tx| tx.linked_from(sib)).await.unwrap(),
+        vec![b1]
+    );
 
     // Restore Root A, move B back under Root A, delete B, then restore B -> B restores under live Root A!
     let res_a = db
@@ -2125,11 +2128,18 @@ async fn page_trash_subtree_list_restore_and_purge(open: &impl Fn() -> Db) {
     assert_eq!(trash_left[0].id, b);
 
     // Purging B removes B, B1, and links from Sibling -> B.
-    let purged_b = db
-        .write(move |tx| tx.purge_subtree(eng, b))
-        .await
-        .unwrap();
+    let purged_b = db.write(move |tx| tx.purge_subtree(eng, b)).await.unwrap();
     assert_eq!(purged_b.child_count, 1);
-    assert!(db.read(move |tx| tx.list_trash(eng)).await.unwrap().is_empty());
-    assert!(db.read(move |tx| tx.page_version(b1, 1)).await.unwrap().is_none());
+    assert!(
+        db.read(move |tx| tx.list_trash(eng))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.page_version(b1, 1))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
