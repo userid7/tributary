@@ -1,7 +1,5 @@
 <script>
-  import Button from '../../ui/Button.svelte'
   import ApiKeysPanel from '../../parts/ApiKeysPanel.svelte'
-  import CreateKeyDialog from '../../parts/CreateKeyDialog.svelte'
   import { keys as t } from '../../app/strings/apikeys.js'
 
   // Sample content for the Showcase only.
@@ -13,28 +11,11 @@
   const noop = () => {}
   let confirming = $state(undefined)
   const askOpen = 1
-
-  let scenario = $state('ok')
-  let dialogOpen = $state(false)
-  const labels = { ok: 'Create a key', taken: 'Name already taken', slow: 'Creating (never finishes)', fail: 'Create fails' }
-
-  async function oncreate(name) {
-    if (scenario === 'taken') {
-      return { ok: false, status: 422, message: 'You already have a key with that name. Choose another name.' }
-    }
-    if (scenario === 'slow') return new Promise(() => {})
-    if (scenario === 'fail') return { ok: false, status: 0, message: 'Network request failed' }
-    return { ok: true, data: { token: { id: 9, name }, secret: `trib_${'0123456789abcdef'.repeat(4)}` } }
-  }
-  function open(kind) {
-    scenario = kind
-    dialogOpen = true
-  }
 </script>
 
 <section class="panel">
   <h2>API keys</h2>
-  <p class="note">The Profile section in every state, and the create key dialog with its secret reveal. Sample content.</p>
+  <p class="note">The Profile section in every state. Sample content.</p>
 
   <div class="group">
     <h3>Loading</h3>
@@ -70,16 +51,6 @@
       onretry={noop}
       onrevoke={noop}
     />
-  </div>
-
-  <div class="group">
-    <h3>CreateKeyDialog</h3>
-    <div class="row">
-      {#each Object.entries(labels) as [kind, label] (kind)}
-        <Button variant="secondary" onclick={() => open(kind)}>{label}</Button>
-      {/each}
-    </div>
-    <CreateKeyDialog bind:open={dialogOpen} person="Alex (sample)" {oncreate} />
   </div>
 </section>
 
@@ -120,12 +91,6 @@
   .group {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
-  }
-
-  .row {
-    display: flex;
-    flex-wrap: wrap;
     gap: var(--s-2);
   }
 </style>

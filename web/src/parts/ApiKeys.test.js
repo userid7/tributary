@@ -35,12 +35,12 @@ describe('API keys section', () => {
   it('shows a loading line, then the keys with how they appear and when they were used', async () => {
     let release
     backend({ gate: new Promise((resolve) => (release = resolve)) })
-    render(ApiKeys, { person: 'Alex' })
+    render(ApiKeys)
     await screen.findByText('Loading your API keys…')
     release()
     await screen.findByRole('table', { name: 'Your API keys' })
     expect(screen.getByText('Edits show via Claude Code')).toBeTruthy()
-    expect(screen.getByText('claude-code')).toBeTruthy()
+    expect(screen.queryByText('claude-code')).toBeNull() // shown by its display name
     expect(screen.getByText('Never used')).toBeTruthy()
     expect(screen.getByText('None yet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
@@ -55,66 +55,14 @@ describe('API keys section', () => {
     await screen.findByRole('table')
   })
 
-  it('has an empty state whose one primary opens the create dialog', async () => {
+  it('has an empty state whose one primary opens the Connect an agent page', async () => {
     backend({ list: [] })
     render(ApiKeys)
     await screen.findByText('No API keys yet')
     expect(screen.queryByRole('table')).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'Connect an agent' }))
-    expect(screen.getByRole('dialog')).toBeTruthy()
-  })
-
-  it('creates a key, shows the secret once with the via line, then refreshes the list', async () => {
-    const list = []
-    const calls = backend({
-      list,
-      create: (body) => {
-        const token = { id: 7, name: body.name, created_at: now, last_used_at: null, client_last_seen: null }
-        list.push(token)
-        return json(201, { token, secret: 'trib_' + 'ab'.repeat(32) })
-      },
-    })
-    render(ApiKeys, { person: 'Alex' })
-    await fireEvent.click(await screen.findByRole('button', { name: 'Connect an agent' }))
-    expect(screen.getByText(/Everyone who can see your edits sees it/)).toBeTruthy()
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    expect(screen.getByText('Enter a name for the key.')).toBeTruthy()
-
-    await fireEvent.input(screen.getByLabelText('Key name'), { target: { value: '  Claude Code ' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    await screen.findByText('trib_' + 'ab'.repeat(32))
-    expect(screen.getByText("Copy it now. You won't see this key again.")).toBeTruthy()
-    expect(screen.getByText('Edits made with this key show as "Alex · via Claude Code".')).toBeTruthy()
-    expect(calls.find((c) => c[0] === 'POST')[2]).toEqual({ name: 'Claude Code' })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-    await screen.findByRole('table')
-    expect(screen.queryByText(/trib_/)).toBeNull()
-    expect(screen.getByText('Edits show via Claude Code')).toBeTruthy()
-  })
-
-  it('shows the server message under the name when it is taken, and keeps the name', async () => {
-    backend({
-      list: [claude],
-      create: () => json(422, { code: 'invalid', message: 'You already have a key with that name. Choose another name.' }),
-    })
-    render(ApiKeys)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Connect an agent' }))
-    await fireEvent.input(screen.getByLabelText('Key name'), { target: { value: 'claude code' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    await screen.findByText('You already have a key with that name. Choose another name.')
-    expect(screen.getByLabelText('Key name').value).toBe('claude code')
-  })
-
-  it('keeps the name and says so when the key could not be created', async () => {
-    backend({ list: [], create: () => json(500, { code: 'x', message: 'x' }) })
-    render(ApiKeys)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Connect an agent' }))
-    await fireEvent.input(screen.getByLabelText('Key name'), { target: { value: 'Codex' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    await screen.findByText('Key not created.')
-    expect(screen.getByLabelText('Key name').value).toBe('Codex')
+    expect(location.pathname).toBe('/profile/agents/connect')
+    history.replaceState(null, '', '/')
   })
 
   it('revokes only after the inline confirm, and Cancel changes nothing', async () => {

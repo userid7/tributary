@@ -9,6 +9,7 @@
   import Tag from '../ui/Tag.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
   import { keys as t } from '../app/strings/apikeys.js'
+  import { clientName } from '../app/strings/connect.js'
 
   // status: 'loading' | 'error' | 'ready'. `onrevoke(token)` runs after the inline confirm.
   let {
@@ -69,7 +70,7 @@
             <span class="muted">{t.neverUsed}</span>
           {/if}
         {:else if col.key === 'client'}
-          {#if row.client_last_seen}<Tag mono text={row.client_last_seen} />{:else}<span class="muted">{t.noClient}</span>{/if}
+          {#if row.client_last_seen}<Tag mono text={clientName(row.client_last_seen)} />{:else}<span class="muted">{t.noClient}</span>{/if}
         {:else}
           <div class="actions">
             <Button
