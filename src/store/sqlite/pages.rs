@@ -227,6 +227,118 @@ impl PageStore for SqliteTx<'_> {
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
     }
+
+    fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()> {
+        if position < 0 {
+            return Err(Error::Invalid("Position must be zero or greater."));
+        }
+        let Some((space_id, old_parent)) = self
+            .conn
+            .query_row(
+                "SELECT space_id, parent_id FROM pages WHERE id = ?1 AND deleted_at IS NULL",
+                [id.0],
+                |r| Ok((SpaceId(r.get(0)?), r.get::<_, Option<i64>>(1)?.map(PageId))),
+            )
+            .optional()
+            .map_err(storage_err)?
+        else {
+            return Err(Error::NotFound);
+        };
+
+        if parent == Some(id) {
+            return Err(Error::Invalid("A page cannot be moved under itself."));
+        }
+
+        if let Some(new_parent) = parent {
+            let parent_row: Option<(SpaceId, Option<PageId>)> = self
+                .conn
+                .query_row(
+                    "SELECT space_id, parent_id FROM pages WHERE id = ?1 AND deleted_at IS NULL",
+                    [new_parent.0],
+                    |r| Ok((SpaceId(r.get(0)?), r.get::<_, Option<i64>>(1)?.map(PageId))),
+                )
+                .optional()
+                .map_err(storage_err)?;
+            let Some((_, mut cur)) = parent_row.filter(|(s, _)| *s == space_id) else {
+                return Err(Error::Invalid("Choose a parent page in this space."));
+            };
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(new_parent);
+            while let Some(anc) = cur {
+                if anc == id {
+                    return Err(Error::Invalid(
+                        "A page cannot be moved under one of its own child pages.",
+                    ));
+                }
+                if !seen.insert(anc) {
+                    break;
+                }
+                cur = self
+                    .conn
+                    .query_row(
+                        "SELECT parent_id FROM pages WHERE id = ?1 AND deleted_at IS NULL",
+                        [anc.0],
+                        |r| r.get::<_, Option<i64>>(0),
+                    )
+                    .optional()
+                    .map_err(storage_err)?
+                    .flatten()
+                    .map(PageId);
+            }
+        }
+
+        if old_parent != parent {
+            let old_siblings = live_siblings_excluding(self.conn, space_id, old_parent, id)?;
+            renumber_siblings(self.conn, &old_siblings)?;
+        }
+
+        let mut new_siblings = live_siblings_excluding(self.conn, space_id, parent, id)?;
+        let insert_at = usize::try_from(position)
+            .unwrap_or(usize::MAX)
+            .min(new_siblings.len());
+        new_siblings.insert(insert_at, id);
+
+        self.conn
+            .execute(
+                "UPDATE pages SET parent_id = ?1 WHERE id = ?2",
+                params![parent.map(|p| p.0), id.0],
+            )
+            .map_err(storage_err)?;
+        renumber_siblings(self.conn, &new_siblings)?;
+        Ok(())
+    }
+}
+
+fn live_siblings_excluding(
+    conn: &rusqlite::Connection,
+    space_id: SpaceId,
+    parent: Option<PageId>,
+    exclude: PageId,
+) -> Result<Vec<PageId>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM pages
+             WHERE space_id = ?1 AND deleted_at IS NULL AND parent_id IS ?2 AND id != ?3
+             ORDER BY position, id",
+        )
+        .map_err(storage_err)?;
+    let rows = stmt
+        .query_map(params![space_id.0, parent.map(|p| p.0), exclude.0], |r| {
+            Ok(PageId(r.get(0)?))
+        })
+        .map_err(storage_err)?;
+    rows.map(|r| r.map_err(storage_err)).collect()
+}
+
+fn renumber_siblings(conn: &rusqlite::Connection, siblings: &[PageId]) -> Result<()> {
+    for (idx, sib) in siblings.iter().enumerate() {
+        conn.execute(
+            "UPDATE pages SET position = ?1 WHERE id = ?2",
+            params![idx as i64, sib.0],
+        )
+        .map_err(storage_err)?;
+    }
+    Ok(())
 }
 
 fn node(r: &rusqlite::Row<'_>) -> rusqlite::Result<TreeNode> {
