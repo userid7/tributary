@@ -9,7 +9,7 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { hasSearchTerm } from '../app/searchRanges.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
   import { search as t } from '../app/strings/search.js'
 
   let query = $state('')

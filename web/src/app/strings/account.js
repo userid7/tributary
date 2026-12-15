@@ -15,14 +15,6 @@ export const fields = {
   mismatch: 'The two passwords do not match.',
 }
 
-export const bar = {
-  logout: 'Log out',
-  toLight: 'Switch to light theme',
-  toDark: 'Switch to dark theme',
-  profile: 'Profile',
-  admin: 'Administration',
-}
-
 export const profile = {
   heading: 'Profile',
   username: 'Username',

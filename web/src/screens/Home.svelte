@@ -11,7 +11,7 @@
   import { home as t } from '../app/strings/spaces.js'
   import { recent as rt } from '../app/strings/recent.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
 
   // Started at once, alongside the recent-changes fetch; keeps Home's first load under budget (FRONTEND rule 11).
   const recentList = import('../parts/RecentChanges.svelte')

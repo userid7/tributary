@@ -34,7 +34,7 @@
     load(params.key)
   })
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
 </script>
 
 <Header

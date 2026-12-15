@@ -12,7 +12,7 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { treeState, refreshTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/account.js'
+  import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { pageView as t, actor, content as c } from '../app/strings/pages.js'
 
