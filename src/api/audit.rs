@@ -57,6 +57,7 @@ fn audit_entry_json(e: &AuditEntry) -> Value {
             .get("username")
             .and_then(Value::as_str)
             .or_else(|| detail.get("key").and_then(Value::as_str))
+            .or_else(|| detail.get("title").and_then(Value::as_str))
             .map(String::from)
     });
     let target = ev.target_type.as_deref().map(|ty| {

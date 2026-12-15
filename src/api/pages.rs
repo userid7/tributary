@@ -11,7 +11,7 @@ use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
 use crate::domain::{Error, PageId};
-use crate::store::{RecentChange, TreeNode};
+use crate::store::{RecentChange, TrashEntry, TreeNode};
 
 fn tree_node_json(n: &TreeNode) -> Value {
     json!({
@@ -224,6 +224,107 @@ pub async fn move_page(
         .await;
     match moved {
         Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn delete(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .write(move |tx| pages::delete_page(tx, &user, &key, PageId(id), &client, now()))
+        .await
+    {
+        Ok(d) => Json(json!({
+            "ok": true,
+            "id": d.id.0,
+            "title": d.title,
+            "child_count": d.child_count,
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+fn trash_entry_json(t: &TrashEntry) -> Value {
+    json!({
+        "id": t.id.0,
+        "title": t.title,
+        "deleted_by": t.deleted_by_name,
+        "deleted_at": t.deleted_at,
+        "child_count": t.child_count,
+    })
+}
+
+pub async fn trash(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| pages::list_trash(tx, &user, &key))
+        .await
+    {
+        Ok(entries) => Json(json!({
+            "pages": entries.iter().map(trash_entry_json).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn restore(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .write(move |tx| pages::restore_page(tx, &user, &key, PageId(id), &client, now()))
+        .await
+    {
+        Ok(r) => Json(json!({
+            "page": page_json(&r.page),
+            "restored_to_top_level": r.restored_to_top_level,
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn purge(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+) -> Response {
+    let Ok(id) = id.parse::<i64>() else {
+        return error_response(Error::NotFound);
+    };
+    match st
+        .db
+        .write(move |tx| pages::purge_page(tx, &user, &key, PageId(id), &client, now()))
+        .await
+    {
+        Ok(p) => Json(json!({
+            "ok": true,
+            "id": p.id.0,
+            "title": p.title,
+            "child_count": p.child_count,
+        }))
+        .into_response(),
         Err(e) => error_response(e),
     }
 }
@@ -898,5 +999,274 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[tokio::test]
+    async fn trash_endpoints_delete_list_restore_purge_and_audit() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let adm = crate::domain::auth::create_user(tx, "adm", "Adm Admin", PW, false, 1)?;
+            let ed = crate::domain::auth::create_user(tx, "ed", "Ed Editor", PW, false, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Vw Viewer", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, adm, Role::Admin)?;
+            tx.set_user_role(eng, ed, Role::Editor)?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let app = router(
+            db.clone(),
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let adm_cookie = login(&app, "adm").await;
+        let ed_cookie = login(&app, "ed").await;
+        let vw_cookie = login(&app, "vw").await;
+        let nobody_cookie = login(&app, "nobody").await;
+
+        let req_with = |method: &str, uri: &str, cookie: &str, body: Option<Value>| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                .unwrap()
+        };
+
+        let p = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ed_cookie,
+                    Some(json!({ "title": "Runbook", "markdown": "deploy steps" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let p_id = p["page"]["id"].as_i64().unwrap();
+        let c = json_body(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ed_cookie,
+                    Some(json!({ "title": "Checklist", "markdown": "subitem", "parent_id": p_id })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let c_id = c["page"]["id"].as_i64().unwrap();
+
+        // Viewer gets 403 and no-role gets 404 on delete.
+        let res = app
+            .clone()
+            .oneshot(req_with(
+                "DELETE",
+                &format!("/api/spaces/eng/pages/{p_id}"),
+                &vw_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let res = app
+            .clone()
+            .oneshot(req_with(
+                "DELETE",
+                &format!("/api/spaces/eng/pages/{p_id}"),
+                &nobody_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        // Editor deletes parent -> moves subtree (Runbook + Checklist) to trash.
+        let del_res = app
+            .clone()
+            .oneshot(req_with(
+                "DELETE",
+                &format!("/api/spaces/eng/pages/{p_id}"),
+                &ed_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::OK);
+        let del_json = json_body(del_res).await;
+        assert_eq!(del_json["ok"], true);
+        assert_eq!(del_json["child_count"], 1);
+
+        // Deleted page disappears from tree and search.
+        let tree = json_body(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/tree", &vw_cookie, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(tree["pages"], json!([]));
+        let search = json_body(
+            app.clone()
+                .oneshot(req_with("GET", "/api/search?q=subitem", &vw_cookie, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(search["results"], json!([]));
+
+        // Editor cannot read trash, restore, or purge (403); nobody gets 404.
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/trash", &ed_cookie, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/trash", &nobody_cookie, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with(
+                    "POST",
+                    &format!("/api/spaces/eng/trash/{p_id}/restore"),
+                    &ed_cookie,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with(
+                    "DELETE",
+                    &format!("/api/spaces/eng/trash/{p_id}"),
+                    &ed_cookie,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        // Space admin lists trash -> one deleted root with title, deleted_by, deleted_at, child_count.
+        let trash_res = app
+            .clone()
+            .oneshot(req_with("GET", "/api/spaces/eng/trash", &adm_cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(trash_res.status(), StatusCode::OK);
+        let trash_json = json_body(trash_res).await;
+        assert_eq!(trash_json["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(trash_json["pages"][0]["id"], p_id);
+        assert_eq!(trash_json["pages"][0]["title"], "Runbook");
+        assert_eq!(trash_json["pages"][0]["deleted_by"], "Ed Editor");
+        assert!(trash_json["pages"][0]["deleted_at"].is_i64());
+        assert_eq!(trash_json["pages"][0]["child_count"], 1);
+
+        // Restore as space admin -> 200 with page, reappears in tree and search.
+        let restore_res = app
+            .clone()
+            .oneshot(req_with(
+                "POST",
+                &format!("/api/spaces/eng/trash/{p_id}/restore"),
+                &adm_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(restore_res.status(), StatusCode::OK);
+        let restored = json_body(restore_res).await;
+        assert_eq!(restored["page"]["id"], p_id);
+        assert_eq!(restored["restored_to_top_level"], false);
+
+        let tree_after = json_body(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/tree", &vw_cookie, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(tree_after["pages"].as_array().unwrap().len(), 2);
+
+        // Delete again, then purge as space admin -> 200, trash empty, audit preserves title on target.label.
+        assert_eq!(
+            app.clone()
+                .oneshot(req_with(
+                    "DELETE",
+                    &format!("/api/spaces/eng/pages/{p_id}"),
+                    &ed_cookie,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let purge_res = app
+            .clone()
+            .oneshot(req_with(
+                "DELETE",
+                &format!("/api/spaces/eng/trash/{p_id}"),
+                &adm_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(purge_res.status(), StatusCode::OK);
+        let purge_json = json_body(purge_res).await;
+        assert_eq!(purge_json["ok"], true);
+        assert_eq!(purge_json["title"], "Runbook");
+        assert_eq!(purge_json["child_count"], 1);
+
+        let trash_empty = json_body(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/trash", &adm_cookie, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(trash_empty["pages"], json!([]));
+
+        let audit = json_body(
+            app.clone()
+                .oneshot(req_with("GET", "/api/spaces/eng/audit", &adm_cookie, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let events = audit["events"].as_array().unwrap();
+        let purged_ev = events.iter().find(|e| e["action"] == "page.purged").unwrap();
+        assert_eq!(purged_ev["target"]["label"], "Runbook");
+        assert!(events.iter().any(|e| e["action"] == "page.restored"));
+        assert!(events.iter().any(|e| e["action"] == "page.deleted"));
+        let _ = c_id;
     }
 }

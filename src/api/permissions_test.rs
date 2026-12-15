@@ -281,9 +281,40 @@ fn table() -> Vec<Row> {
         ),
         pending("restore an old version", "editor"),
         pending("upload attachments", "editor"),
-        pending("delete pages and attachments (to trash)", "editor"),
+        live(
+            "delete a page (to trash)",
+            "editor",
+            "DELETE",
+            "/api/spaces/eng/pages/1",
+            None,
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        pending("delete attachments (to trash)", "editor"),
         pending("delete any comment", "admin"),
-        pending("restore from trash", "admin"),
+        live(
+            "list space trash",
+            "admin",
+            "GET",
+            "/api/spaces/eng/trash",
+            None,
+            admin_only,
+        ),
+        live(
+            "restore from trash",
+            "admin",
+            "POST",
+            "/api/spaces/eng/trash/2/restore",
+            None,
+            admin_only,
+        ),
+        live(
+            "purge from trash",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/trash/2",
+            None,
+            admin_only,
+        ),
         pending("delete space", "admin"),
     ]
 }
@@ -410,6 +441,21 @@ async fn world() -> (Router, Db) {
             summary: String::new(),
             now: 1,
         })?;
+        let trashed = tx.save_page(&crate::store::PageWrite {
+            id: None,
+            space_id: eng,
+            parent_id: None,
+            position: 1,
+            slug: "trashed".into(),
+            title: "Trashed".into(),
+            body: "trashed".into(),
+            base_version: None,
+            actor_id: owner,
+            via: None,
+            summary: String::new(),
+            now: 1,
+        })?;
+        tx.delete_subtree(eng, trashed.id, owner, 2)?;
         Ok(())
     })
     .await
@@ -449,7 +495,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 26 * ACTORS.len());
+    assert_eq!(ran, 30 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -481,6 +527,10 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 "/pages/1/move",
                 Some(json!({ "parent_id": null, "position": 0 })),
             ),
+            ("DELETE", "/pages/1", None),
+            ("GET", "/trash", None),
+            ("POST", "/trash/2/restore", None),
+            ("DELETE", "/trash/2", None),
         ] {
             let req = Request::builder()
                 .method(m)
