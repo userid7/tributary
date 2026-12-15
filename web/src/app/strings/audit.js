@@ -67,6 +67,8 @@ export const filters = {
     { value: 'space.', label: 'All space events' },
     { value: 'space.created', label: 'Space created (space.created)' },
     { value: 'space.updated', label: 'Space updated (space.updated)' },
+    { value: 'space.deleted', label: 'Space deleted (space.deleted)' },
+    { value: 'space.restored', label: 'Space restored (space.restored)' },
     { value: 'space.role_granted', label: 'Role granted (space.role_granted)' },
     { value: 'space.role_changed', label: 'Role changed (space.role_changed)' },
     { value: 'space.role_revoked', label: 'Role removed (space.role_revoked)' },

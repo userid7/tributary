@@ -370,3 +370,66 @@ describe('Space trash', () => {
     ).toBeTruthy()
   })
 })
+
+describe('Space delete', () => {
+  beforeEach(() => {
+    clearToasts()
+    visit('/s/eng/settings')
+  })
+
+  it('hides the Delete space section from viewers and editors', async () => {
+    for (const role of ['viewer', 'editor']) {
+      server({ role })
+      const r = render(App)
+      await screen.findByRole('heading', { name: 'Space settings' })
+      expect(screen.queryByRole('heading', { name: 'Delete space' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Delete space' })).toBeNull()
+      r.unmount()
+    }
+  })
+
+  it('requires typing the space key, keeps dialog open on error, and navigates Home on success', async () => {
+    let shouldFail = true
+    const calls = []
+    as((url, init) => {
+      calls.push([init.method ?? 'GET', url])
+      if (url === '/api/spaces/eng' && (!init.method || init.method === 'GET')) {
+        return json(200, { space: view('admin') })
+      }
+      if (url === '/api/spaces/eng' && init.method === 'DELETE') {
+        return shouldFail
+          ? json(500, { code: 'storage', message: 'boom' })
+          : json(200, { ok: true })
+      }
+      if (url === '/api/spaces') return json(200, { spaces: [] })
+      if (url.startsWith('/api/recent')) return json(200, { changes: [], next_cursor: null })
+    })
+
+    render(App)
+    const trigger = await screen.findByRole('button', { name: 'Delete space' })
+    await fireEvent.click(trigger)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Delete space' })
+    const confirm = within(dialog).getByRole('button', { name: 'Delete space' })
+    const input = within(dialog).getByLabelText('Type eng to confirm')
+
+    expect(confirm.disabled).toBe(true)
+    await fireEvent.input(input, { target: { value: 'ENG' } })
+    expect(confirm.disabled).toBe(true)
+    await fireEvent.input(input, { target: { value: 'eng' } })
+    expect(confirm.disabled).toBe(false)
+
+    // Failed delete keeps the dialog open with FormAlert.
+    await fireEvent.click(confirm)
+    expect(await within(dialog).findByText('Space not deleted.')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Delete space' })).toBeTruthy()
+
+    // Successful delete closes dialog, pushes toast, and goes Home.
+    shouldFail = false
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete space' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/spaces/eng')).toBe(true)
+    expect(await screen.findByText('Deleted "Engineering".')).toBeTruthy()
+    expect(location.pathname).toBe('/')
+  })
+})

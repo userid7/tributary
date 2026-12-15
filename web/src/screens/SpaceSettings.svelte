@@ -1,6 +1,7 @@
 <script>
   import Header from '../parts/Header.svelte'
   import SpaceDetails from '../parts/SpaceDetails.svelte'
+  import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -11,7 +12,7 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { space as sp } from '../app/strings/spaces.js'
-  import { settings as t, details as dt } from '../app/strings/settings.js'
+  import { settings as t, details as dt, danger as dg } from '../app/strings/settings.js'
 
   let { params } = $props()
 
@@ -20,6 +21,8 @@
   let Members = $state(null)
   let Trash = $state(null)
   let Audit = $state(null)
+  let needDeleteDialog = $state(false)
+  let deleteOpen = $state(false)
 
   const base = $derived(`/s/${encodeURIComponent(params.key)}/settings`)
   let isAdmin = $derived(space?.role === 'admin')
@@ -81,6 +84,15 @@
     if (!stillAdmin) go(base, { replace: true })
     return stillAdmin
   }
+
+  function openDelete() {
+    needDeleteDialog = true
+    deleteOpen = true
+  }
+
+  async function deleteSpace() {
+    return api.delete(`/api/spaces/${encodeURIComponent(space.key)}`)
+  }
 </script>
 
 <Header
@@ -125,9 +137,29 @@
       {#key space.name + space.description}
         <SpaceDetails {space} canEdit={isAdmin} onsave={saveDetails} />
       {/key}
+      {#if isAdmin}
+        <section class="danger" aria-labelledby="delete-space-heading">
+          <h2 id="delete-space-heading" class="danger-heading">{dg.heading}</h2>
+          <p class="danger-note">{dg.note}</p>
+          <div class="danger-actions">
+            <Button variant="destructive" onclick={openDelete}>{dg.action}</Button>
+          </div>
+        </section>
+      {/if}
     {/if}
   {/if}
 </main>
+
+{#if needDeleteDialog && space}
+  {#await import('../parts/DeleteSpaceDialog.svelte') then { default: DeleteSpaceDialog }}
+    <DeleteSpaceDialog
+      bind:open={deleteOpen}
+      {space}
+      ondelete={deleteSpace}
+      ondeleted={() => go('/', { replace: true })}
+    />
+  {/await}
+{/if}
 
 <style>
   .main {
@@ -149,6 +181,34 @@
     line-height: var(--t-h2-lh);
     letter-spacing: var(--t-h2-ls);
     font-weight: 700;
+  }
+
+  .danger {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    max-width: var(--content-max);
+    margin-top: var(--s-4);
+    padding-top: var(--s-5);
+    border-top: 1px solid var(--line);
+  }
+
+  .danger-heading {
+    margin: 0;
+    font-size: var(--t-h4);
+    line-height: var(--t-h4-lh);
+    font-weight: 600;
+  }
+
+  .danger-note {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .danger-actions {
+    display: flex;
   }
 
   @media (max-width: 639px) {

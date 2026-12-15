@@ -37,3 +37,9 @@ export const details = {
   fail: 'Check your connection and try again. Your changes are kept.',
   readonly: 'Only space admins can change these details.',
 }
+
+export const danger = {
+  heading: 'Delete space',
+  note: 'The space disappears from Home, search and links for everyone. Its pages, roles and trash stay recoverable by a site admin, and the key stays reserved.',
+  action: 'Delete space',
+}

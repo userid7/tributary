@@ -30,6 +30,7 @@
   import SearchShowcase from './showcase/SearchShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
+  import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
   import RailShowcase from './showcase/RailShowcase.svelte'
 
   let textValue = $state('')
@@ -214,6 +215,7 @@
   <SearchShowcase />
   <HistoryShowcase />
   <TrashShowcase />
+  <SpaceTrashShowcase />
   <RailShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
