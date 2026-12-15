@@ -245,7 +245,23 @@ fn table() -> Vec<Row> {
             None,
             see,
         ),
-        pending("history, attachments", "viewer"),
+        live(
+            "read page history",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/versions",
+            None,
+            see,
+        ),
+        live(
+            "read page diff",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/diff?from=1&to=1",
+            None,
+            see,
+        ),
+        pending("attachments", "viewer"),
         live(
             "search (visible spaces only)",
             "viewer",
@@ -449,7 +465,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 26 * ACTORS.len());
+    assert_eq!(ran, 28 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -470,6 +486,8 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("DELETE", "/groups/1", None),
             ("GET", "/tree", None),
             ("GET", "/pages/1", None),
+            ("GET", "/pages/1/versions", None),
+            ("GET", "/pages/1/diff?from=1&to=1", None),
             ("POST", "/pages", Some(json!({ "title": "T" }))),
             (
                 "PUT",

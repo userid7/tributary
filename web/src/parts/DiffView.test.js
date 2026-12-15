@@ -18,8 +18,12 @@ const diff = {
 describe('DiffView', () => {
   it('inline: additions in ins, removals in del, markup stays text', () => {
     const { container } = render(DiffView, { diff })
-    expect(container.querySelector('ins').textContent).toBe('<img src=x onerror=alert(1)>')
-    expect(container.querySelector('del').textContent).toBe('old')
+    const ins = container.querySelector('ins')
+    const del = container.querySelector('del')
+    expect(ins.textContent).toBe('<img src=x onerror=alert(1)>')
+    expect(ins.getAttribute('aria-label')).toBe('Added: <img src=x onerror=alert(1)>')
+    expect(del.textContent).toBe('old')
+    expect(del.getAttribute('aria-label')).toBe('Removed: old')
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('p').textContent).toBe('keep old<img src=x onerror=alert(1)>')
   })

@@ -11,11 +11,15 @@ use crate::domain::markdown::{self, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result};
 use crate::store::{
-    NewAuditEvent, Page, PageWrite, RecentChange, RecentQuery, Space, TreeNode, Tx, User,
+    NewAuditEvent, Page, PageVersion, PageWrite, RecentChange, RecentQuery, Space, TreeNode, Tx,
+    User, VersionMeta,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
 pub const TITLE_TAKEN: &str = "A page with this title already exists in this space.";
+pub const HISTORY_DEFAULT_PAGE_SIZE: u32 = 50;
+pub const HISTORY_MAX_PAGE_SIZE: u32 = 100;
+const VERSION_CURSOR_PREFIX: &str = "v1_";
 pub const RECENT_DEFAULT_LIMIT: u32 = 20;
 pub const RECENT_MAX_LIMIT: u32 = 100;
 const RECENT_CURSOR_PREFIX: &str = "r1_";
@@ -251,6 +255,109 @@ pub fn conflict_view(
         current,
         theirs,
         yours,
+    })
+}
+
+/// Paginated version history of a page, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionList {
+    pub versions: Vec<VersionMeta>,
+    pub next_cursor: Option<String>,
+}
+
+/// Diff between two saved versions of a page (SPEC section 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionDiff {
+    pub from: Option<VersionMeta>,
+    pub to: VersionMeta,
+    pub diff: Diff,
+}
+
+fn encode_version_cursor(version: u32) -> String {
+    format!("{VERSION_CURSOR_PREFIX}{version:08x}")
+}
+
+fn decode_version_cursor(cursor: &str) -> Result<u32> {
+    let hex = cursor
+        .strip_prefix(VERSION_CURSOR_PREFIX)
+        .ok_or(Error::Invalid("Invalid cursor."))?;
+    if hex.len() != 8 {
+        return Err(Error::Invalid("Invalid cursor."));
+    }
+    let version = u32::from_str_radix(hex, 16).map_err(|_| Error::Invalid("Invalid cursor."))?;
+    if version == 0 {
+        return Err(Error::Invalid("Invalid cursor."));
+    }
+    Ok(version)
+}
+
+/// Viewers and above. Lists versions of a live page newest first with cursor pagination.
+/// A deleted page, a page in another space, or a space you cannot see are all `NotFound`.
+pub fn list_versions(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    cursor: Option<&str>,
+    limit: Option<u32>,
+) -> Result<VersionList> {
+    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let _page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    let before_version = match cursor.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(decode_version_cursor(c)?),
+        None => None,
+    };
+    let page_size = limit
+        .unwrap_or(HISTORY_DEFAULT_PAGE_SIZE)
+        .clamp(1, HISTORY_MAX_PAGE_SIZE);
+    let mut versions = tx.list_versions(id, before_version, page_size + 1)?;
+    let next_cursor = if versions.len() > page_size as usize {
+        versions.truncate(page_size as usize);
+        versions.last().map(|v| encode_version_cursor(v.version))
+    } else {
+        None
+    };
+    Ok(VersionList {
+        versions,
+        next_cursor,
+    })
+}
+
+/// Viewers and above. Compares two versions of a live page using `domain::diff`.
+/// `to` defaults to the page's current version; `from` defaults to `to - 1` (or empty text when `to == 1`).
+pub fn version_diff(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    from: Option<u32>,
+    to: Option<u32>,
+) -> Result<VersionDiff> {
+    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    let to_num = to.unwrap_or(page.version);
+    if to_num == 0 {
+        return Err(Error::Invalid("Invalid version number."));
+    }
+    let to_pv = tx.page_version(id, to_num)?.ok_or(Error::NotFound)?;
+    let from_pv = match from {
+        Some(0) => return Err(Error::Invalid("Invalid version number.")),
+        Some(f) => Some(tx.page_version(id, f)?.ok_or(Error::NotFound)?),
+        None if to_num > 1 => Some(tx.page_version(id, to_num - 1)?.ok_or(Error::NotFound)?),
+        None => None,
+    };
+    let old_body = from_pv.as_ref().map(|v| v.body.as_str()).unwrap_or("");
+    let diff = diff::diff(old_body, &to_pv.body);
+    Ok(VersionDiff {
+        from: from_pv.as_ref().map(PageVersion::meta),
+        to: to_pv.meta(),
+        diff,
     })
 }
 
@@ -1210,6 +1317,242 @@ mod tests {
                 sa_all.changes.iter().map(|c| c.page_id).collect::<Vec<_>>(),
                 vec![p_hr.id, p1_updated.page.id, p2.page.id]
             );
+        });
+    }
+
+    #[test]
+    fn list_versions_paginates_newest_first_with_opaque_cursor() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let p = make(&db, &ed, "eng", None, "Doc", "one").await.unwrap();
+            let id = p.page.id;
+            let ed_id = ed.id;
+            db.write(move |tx| {
+                tx.save_page(&PageWrite {
+                    id: Some(id),
+                    space_id: crate::domain::SpaceId(1),
+                    parent_id: None,
+                    position: 0,
+                    slug: "doc".into(),
+                    title: "Doc".into(),
+                    body: "two\n".into(),
+                    base_version: Some(1),
+                    actor_id: ed_id,
+                    via: Some("Claude Code".into()),
+                    summary: "agent edit".into(),
+                    now: 60,
+                })?;
+                tx.save_page(&PageWrite {
+                    id: Some(id),
+                    space_id: crate::domain::SpaceId(1),
+                    parent_id: None,
+                    position: 0,
+                    slug: "doc".into(),
+                    title: "Doc".into(),
+                    body: "three\n".into(),
+                    base_version: Some(2),
+                    actor_id: ed_id,
+                    via: None,
+                    summary: "human edit".into(),
+                    now: 70,
+                })
+            })
+            .await
+            .unwrap();
+
+            let p1 = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| list_versions(tx, &vw, "eng", id, None, Some(2))
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                p1.versions
+                    .iter()
+                    .map(|v| (
+                        v.version,
+                        v.author_name.as_str(),
+                        v.via.as_deref(),
+                        v.summary.as_str()
+                    ))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (3, "ed", None, "human edit"),
+                    (2, "ed", Some("Claude Code"), "agent edit"),
+                ]
+            );
+            let c1 = p1.next_cursor.clone().expect("cursor to v1");
+
+            let p2 = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| list_versions(tx, &vw, "eng", id, Some(&c1), Some(2))
+                })
+                .await
+                .unwrap();
+            assert_eq!(p2.versions.len(), 1);
+            assert_eq!(p2.versions[0].version, 1);
+            assert_eq!(p2.versions[0].summary, "first");
+            assert!(p2.next_cursor.is_none());
+
+            let bad = db
+                .read(move |tx| list_versions(tx, &vw, "eng", id, Some("bogus"), None))
+                .await
+                .unwrap_err();
+            assert!(matches!(bad, Error::Invalid(_)));
+        });
+    }
+
+    #[test]
+    fn list_versions_and_diff_enforce_visibility_and_hide_deleted_or_other_space() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let p = make(&db, &ed, "eng", None, "Doc", "one").await.unwrap();
+            let id = p.page.id;
+            edit(&db, &ed, id, None, "two", 1).await.unwrap();
+
+            // Viewer can read both history and diff.
+            assert!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| list_versions(tx, &vw, "eng", id, None, None)
+                })
+                .await
+                .is_ok()
+            );
+            assert!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(2))
+                })
+                .await
+                .is_ok()
+            );
+
+            // No role and wrong space key both get NotFound.
+            for (u, key) in [(&nobody, "eng"), (&ed, "hr")] {
+                let u1 = u.clone();
+                let u2 = u.clone();
+                assert!(matches!(
+                    db.read(move |tx| list_versions(tx, &u1, key, id, None, None))
+                        .await,
+                    Err(Error::NotFound)
+                ));
+                assert!(matches!(
+                    db.read(move |tx| version_diff(tx, &u2, key, id, Some(1), Some(2)))
+                        .await,
+                    Err(Error::NotFound)
+                ));
+            }
+
+            // Deleted page returns NotFound for both.
+            let ed_id = ed.id;
+            db.write(move |tx| tx.set_deleted(id, Some(ed_id), 120))
+                .await
+                .unwrap();
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| list_versions(tx, &vw, "eng", id, None, None)
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(2)))
+                    .await,
+                Err(Error::NotFound)
+            ));
+        });
+    }
+
+    #[test]
+    fn version_diff_compares_non_adjacent_versions_and_defaults_from_to_previous() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let p = make(&db, &ed, "eng", None, "Doc", "alpha\nbeta")
+                .await
+                .unwrap();
+            let id = p.page.id;
+            edit(&db, &ed, id, None, "alpha\ngamma", 1).await.unwrap();
+            edit(&db, &ed, id, None, "alpha\ndelta\nepsilon", 2)
+                .await
+                .unwrap();
+
+            // Non-adjacent: v1 -> v3.
+            let d13 = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(3))
+                })
+                .await
+                .unwrap();
+            assert_eq!(d13.from.as_ref().map(|v| v.version), Some(1));
+            assert_eq!(d13.to.version, 3);
+            assert!(
+                d13.diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Delete && s.text == "beta")
+            );
+            assert!(
+                d13.diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Insert && s.text.contains("delta"))
+            );
+            assert!(
+                d13.diff
+                    .lines
+                    .iter()
+                    .any(|l| l.op == diff::Op::Insert && l.text == "epsilon")
+            );
+
+            // Default from: to=3 with from=None diffs v2 -> v3.
+            let d_prev = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| version_diff(tx, &vw, "eng", id, None, Some(3))
+                })
+                .await
+                .unwrap();
+            assert_eq!(d_prev.from.as_ref().map(|v| v.version), Some(2));
+            assert_eq!(d_prev.to.version, 3);
+            assert!(
+                d_prev
+                    .diff
+                    .inline
+                    .iter()
+                    .any(|s| s.op == diff::Op::Delete && s.text == "gamma")
+            );
+
+            // to=1 with from=None diffs empty text -> v1.
+            let d_first = db
+                .read({
+                    let vw = vw.clone();
+                    move |tx| version_diff(tx, &vw, "eng", id, None, Some(1))
+                })
+                .await
+                .unwrap();
+            assert!(d_first.from.is_none());
+            assert_eq!(d_first.to.version, 1);
+            assert!(d_first.diff.inline.iter().all(|s| s.op == diff::Op::Insert));
+
+            // Missing version is NotFound; version 0 is Invalid.
+            assert!(matches!(
+                db.read({
+                    let vw = vw.clone();
+                    move |tx| version_diff(tx, &vw, "eng", id, Some(1), Some(9))
+                })
+                .await,
+                Err(Error::NotFound)
+            ));
+            assert!(matches!(
+                db.read(move |tx| version_diff(tx, &vw, "eng", id, Some(0), Some(2)))
+                    .await,
+                Err(Error::Invalid(_))
+            ));
         });
     }
 }

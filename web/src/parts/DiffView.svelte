@@ -25,7 +25,7 @@
     {/each}
   </div>
 {:else}
-  <p class="inline" aria-label={t.inlineLabel}>{#each diff.inline as span}{#if span.op === 'insert'}<ins>{span.text}</ins>{:else if span.op === 'delete'}<del>{span.text}</del>{:else}{span.text}{/if}{/each}</p>
+  <p class="inline" aria-label={t.inlineLabel}>{#each diff.inline as span}{#if span.op === 'insert'}<ins aria-label={`${t.added}: ${span.text}`}>{span.text}</ins>{:else if span.op === 'delete'}<del aria-label={`${t.removed}: ${span.text}`}>{span.text}</del>{:else}{span.text}{/if}{/each}</p>
 {/if}
 
 <style>
@@ -51,7 +51,7 @@
   ins {
     background: var(--add-bg);
     color: var(--add-ink);
-    text-decoration: none;
+    text-decoration: underline;
   }
 
   del {

@@ -18,6 +18,7 @@ pub fn run(open: impl Fn() -> Db) {
         save_and_read_page(&open).await;
         stale_base_version_returns_conflict_and_changes_nothing(&open).await;
         page_version_returns_each_saved_body(&open).await;
+        list_versions_orders_newest_first_and_paginates(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
         title_lookup_ancestors_and_links(&open).await;
         move_page_updates_parent_and_keeps_positions_dense(&open).await;
@@ -274,9 +275,104 @@ async fn page_version_returns_each_saved_body(open: &impl Fn() -> Db) {
         .await
         .unwrap();
     let one = one.expect("version 1");
-    assert_eq!((one.body.as_str(), one.author_id), ("first body", user));
+    assert_eq!(
+        (
+            one.body.as_str(),
+            one.author_id,
+            one.author_name.as_str(),
+            one.summary.as_str()
+        ),
+        ("first body", user, "Alice", "initial")
+    );
     assert_eq!(two.expect("version 2").body, "second body");
     assert!(three.is_none());
+}
+
+async fn list_versions_orders_newest_first_and_paginates(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, space) = seed_user_and_space(&db).await;
+    let bob = db
+        .write(|tx| {
+            tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })
+        })
+        .await
+        .unwrap();
+
+    let id = db
+        .write(move |tx| {
+            let p1 = tx.save_page(&new_page(space, alice, "Doc", "v1"))?;
+            tx.save_page(&PageWrite {
+                id: Some(p1.id),
+                base_version: Some(1),
+                actor_id: bob,
+                via: Some("Claude Code".into()),
+                summary: "second edit".into(),
+                now: 200,
+                ..new_page(space, bob, "Doc", "v2")
+            })?;
+            tx.save_page(&PageWrite {
+                id: Some(p1.id),
+                base_version: Some(2),
+                actor_id: alice,
+                via: None,
+                summary: "third edit".into(),
+                now: 300,
+                ..new_page(space, alice, "Doc v3", "v3")
+            })?;
+            Ok(p1.id)
+        })
+        .await
+        .unwrap();
+
+    let first_two = db
+        .read(move |tx| tx.list_versions(id, None, 2))
+        .await
+        .unwrap();
+    assert_eq!(first_two.len(), 2);
+    assert_eq!(
+        (
+            first_two[0].version,
+            first_two[0].title.as_str(),
+            first_two[0].author_name.as_str(),
+            first_two[0].via.as_deref(),
+            first_two[0].summary.as_str(),
+            first_two[0].created_at,
+        ),
+        (3, "Doc v3", "Alice", None, "third edit", 300)
+    );
+    assert_eq!(
+        (
+            first_two[1].version,
+            first_two[1].author_name.as_str(),
+            first_two[1].via.as_deref(),
+            first_two[1].summary.as_str(),
+            first_two[1].created_at,
+        ),
+        (2, "Bob", Some("Claude Code"), "second edit", 200)
+    );
+
+    let older = db
+        .read(move |tx| tx.list_versions(id, Some(2), 2))
+        .await
+        .unwrap();
+    assert_eq!(older.len(), 1);
+    assert_eq!(older[0].version, 1);
+    assert_eq!(older[0].author_name, "Alice");
+    assert_eq!(older[0].summary, "initial");
+
+    assert!(
+        db.read(move |tx| tx.list_versions(id, Some(1), 2))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 async fn set_deleted_hides_page_from_page_and_tree(open: &impl Fn() -> Db) {

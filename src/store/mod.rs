@@ -60,6 +60,18 @@ pub struct Saved {
     pub version: u32,
 }
 
+/// Metadata for one saved version of a page (without decompressing the body).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionMeta {
+    pub version: u32,
+    pub title: String,
+    pub author_id: UserId,
+    pub author_name: String,
+    pub via: Option<String>,
+    pub summary: String,
+    pub created_at: i64,
+}
+
 /// One saved version of a page, body decompressed.
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +80,24 @@ pub struct PageVersion {
     pub title: String,
     pub body: String,
     pub author_id: UserId,
+    pub author_name: String,
     pub via: Option<String>,
+    pub summary: String,
     pub created_at: i64,
+}
+
+impl PageVersion {
+    pub fn meta(&self) -> VersionMeta {
+        VersionMeta {
+            version: self.version,
+            title: self.title.clone(),
+            author_id: self.author_id,
+            author_name: self.author_name.clone(),
+            via: self.via.clone(),
+            summary: self.summary.clone(),
+            created_at: self.created_at,
+        }
+    }
 }
 
 #[allow(dead_code)]
@@ -229,6 +257,13 @@ pub trait PageStore {
     fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
     /// One historical version of a page (live or deleted), or None if it does not exist.
     fn page_version(&mut self, id: PageId, version: u32) -> Result<Option<PageVersion>>;
+    /// Saved versions of a page newest first, strictly below `before_version` when `Some`, up to `limit`.
+    fn list_versions(
+        &mut self,
+        id: PageId,
+        before_version: Option<u32>,
+        limit: u32,
+    ) -> Result<Vec<VersionMeta>>;
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>;
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
     /// A live page by exact title in one space.

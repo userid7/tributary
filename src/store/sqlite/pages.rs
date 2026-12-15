@@ -3,7 +3,7 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     Page, PageStore, PageVersion, PageWrite, RecentChange, RecentQuery, Saved, SearchHit,
-    SearchQuery, TreeNode,
+    SearchQuery, TreeNode, VersionMeta,
 };
 
 use super::{SqliteTx, storage_err};
@@ -132,22 +132,26 @@ impl PageStore for SqliteTx<'_> {
         let row = self
             .conn
             .query_row(
-                "SELECT title, body_zstd, author_id, via, created_at
-                 FROM page_versions WHERE page_id = ?1 AND version = ?2",
+                "SELECT pv.title, pv.body_zstd, pv.author_id, u.display_name, pv.via, pv.summary, pv.created_at
+                 FROM page_versions pv
+                 JOIN users u ON u.id = pv.author_id
+                 WHERE pv.page_id = ?1 AND pv.version = ?2",
                 params![id.0, version],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, Vec<u8>>(1)?,
                         r.get::<_, i64>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, i64>(4)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
                     ))
                 },
             )
             .optional()
             .map_err(storage_err)?;
-        let Some((title, zstd_body, author, via, created_at)) = row else {
+        let Some((title, zstd_body, author, author_name, via, summary, created_at)) = row else {
             return Ok(None);
         };
         let body = zstd::decode_all(zstd_body.as_slice())
@@ -159,9 +163,48 @@ impl PageStore for SqliteTx<'_> {
             title,
             body,
             author_id: UserId(author),
+            author_name,
             via,
+            summary,
             created_at,
         }))
+    }
+
+    fn list_versions(
+        &mut self,
+        id: PageId,
+        before_version: Option<u32>,
+        limit: u32,
+    ) -> Result<Vec<VersionMeta>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT pv.version, pv.title, pv.author_id, u.display_name, pv.via, pv.summary, pv.created_at
+                 FROM page_versions pv
+                 JOIN users u ON u.id = pv.author_id
+                 WHERE pv.page_id = ?1 AND (?2 IS NULL OR pv.version < ?2)
+                 ORDER BY pv.version DESC
+                 LIMIT ?3",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(
+                params![id.0, before_version.map(i64::from), limit as i64],
+                |r| {
+                    Ok(VersionMeta {
+                        version: r.get(0)?,
+                        title: r.get(1)?,
+                        author_id: UserId(r.get(2)?),
+                        author_name: r.get(3)?,
+                        via: r.get(4)?,
+                        summary: r.get(5)?,
+                        created_at: r.get(6)?,
+                    })
+                },
+            )
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
     }
 
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()> {
