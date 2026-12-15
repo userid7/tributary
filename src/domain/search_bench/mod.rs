@@ -2,7 +2,7 @@
 //! Builds a fixed corpus through the real `create_page` path, runs every query through the
 //! same domain `search` the API uses, and prints top-1 and top-3 hit rates.
 //! Run: `cargo test search_bench -- --nocapture`. Export for the load test:
-//! `TRIB_BENCH_EXPORT=corpus.jsonl cargo test export_corpus`.
+//! `TRIB_BENCH_EXPORT=corpus.jsonl cargo test export_corpus` (also writes corpus.jsonl.queries.json).
 
 mod corpus;
 mod hand;
@@ -88,12 +88,14 @@ fn export_corpus() {
             serde_json::json!({ "space": p.space, "title": p.title, "markdown": p.markdown });
         out.push_str(&format!("{line}\n"));
     }
-    std::fs::write(path, out).unwrap();
-    // Queries for the load test's search step.
-    if let Ok(qpath) = std::env::var("TRIB_BENCH_QUERIES") {
-        let qs: Vec<&str> = QUERIES.iter().map(|q| q.1).collect();
-        std::fs::write(qpath, serde_json::to_string(&qs).unwrap()).unwrap();
-    }
+    std::fs::write(&path, out).unwrap();
+    // Queries for the load test's search step sit next to the corpus.
+    let qs: Vec<&str> = QUERIES.iter().map(|q| q.1).collect();
+    std::fs::write(
+        format!("{path}.queries.json"),
+        serde_json::to_string(&qs).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]
