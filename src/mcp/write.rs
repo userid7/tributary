@@ -31,6 +31,7 @@ pub struct CreatePage {
 pub struct UpdatePage {
     page_id: i64,
     /// The `version` you got from `read_page` (or from your last save). Required.
+    #[schemars(with = "i64")]
     base_version: u32,
     /// The whole new body, not a patch.
     markdown: String,
@@ -52,6 +53,7 @@ pub struct MovePage {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct Saved {
     page_id: i64,
+    #[schemars(with = "i64")]
     version: u32,
     /// Link to the page for people.
     url: String,

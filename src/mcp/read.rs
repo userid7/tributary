@@ -21,6 +21,7 @@ pub struct SearchParams {
     /// Optional space key to limit results to one space.
     space: Option<String>,
     /// Maximum number of hits to return (1 to 50, default 10).
+    #[schemars(with = "Option<i64>")]
     limit: Option<u32>,
 }
 
@@ -46,6 +47,7 @@ pub struct PageTreeParams {
     /// Optional parent page id to return only the subtree below that page.
     parent_id: Option<i64>,
     /// Maximum depth of levels to return (1 = top level only). Omit for the full tree.
+    #[schemars(with = "Option<i64>")]
     depth: Option<u32>,
 }
 
@@ -88,6 +90,7 @@ pub struct ReadPageOutput {
     parent_id: Option<i64>,
     title: String,
     slug: String,
+    #[schemars(with = "i64")]
     version: u32,
     markdown: String,
     author: String,
@@ -116,6 +119,7 @@ pub struct RecentChangesParams {
     /// Optional unix timestamp in seconds; returns changes at or after this time.
     since: Option<i64>,
     /// Maximum number of changes to return (1 to 100, default 20).
+    #[schemars(with = "Option<i64>")]
     limit: Option<u32>,
 }
 
@@ -130,6 +134,7 @@ pub struct RecentChangePage {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct RecentChangeItem {
     page: RecentChangePage,
+    #[schemars(with = "i64")]
     version: u32,
     actor: String,
     via: Option<String>,
@@ -144,6 +149,7 @@ pub struct RecentChangesOutput {
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct VersionItem {
+    #[schemars(with = "i64")]
     version: u32,
     title: String,
     actor: String,
@@ -163,12 +169,14 @@ pub struct ReadVersionParams {
     /// Page id.
     page_id: i64,
     /// Version number (1 or greater, from `page_history`).
+    #[schemars(with = "i64")]
     version: u32,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ReadVersionOutput {
     page_id: i64,
+    #[schemars(with = "i64")]
     version: u32,
     title: String,
     markdown: String,

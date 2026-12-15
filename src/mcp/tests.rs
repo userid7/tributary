@@ -110,6 +110,13 @@ async fn initialize_lists_and_calls_list_spaces_as_the_key_owner() {
     let (_, tools, _) = mcp(&f.app, key, &[], list).await;
     let tools = tools["result"]["tools"].as_array().unwrap();
     let spaces = tools.iter().find(|t| t["name"] == "list_spaces").unwrap();
+    // Clients such as Claude Code warn on formats they do not know (uint32 and friends).
+    assert!(
+        !serde_json::to_string(tools)
+            .unwrap()
+            .contains("\"format\":\"uint"),
+        "a tool schema uses an unsigned integer format"
+    );
     assert!(
         spaces["description"]
             .as_str()
