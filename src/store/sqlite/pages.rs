@@ -1275,7 +1275,11 @@ mod tests {
         });
         let common_ms = start2.elapsed().as_secs_f64() * 1000.0;
         assert_eq!(common.len(), 20);
-        assert!(common_ms < 50.0, "common title took {common_ms:.2} ms");
+        let common_limit = if cfg!(debug_assertions) { 250.0 } else { 50.0 };
+        assert!(
+            common_ms < common_limit,
+            "common title took {common_ms:.2} ms (limit {common_limit:.0} ms)"
+        );
         eprintln!(
             "10000-page mentioned_in timings: specific={specific_ms:.2} ms, common={common_ms:.2} ms"
         );
