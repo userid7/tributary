@@ -84,6 +84,14 @@ fn table() -> Vec<Row> {
             [200, 200, 200, 200, 200, 401, 200, 200, 200],
         ),
         live(
+            "list recent changes",
+            "any user",
+            "GET",
+            "/api/recent",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
             "rename space",
             "admin",
             "PATCH",
@@ -426,7 +434,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 23 * ACTORS.len());
+    assert_eq!(ran, 24 * ACTORS.len());
 }
 
 #[tokio::test]

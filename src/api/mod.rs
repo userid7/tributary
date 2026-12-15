@@ -124,6 +124,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/me", get(auth::me).patch(auth::update_profile))
         .route("/me/password", post(auth::change_password))
         .route("/spaces", get(spaces::list).post(spaces::create))
+        .route("/recent", get(pages::recent))
         .route("/spaces/{key}", get(spaces::get).patch(spaces::update))
         .route("/spaces/{key}/members", get(spaces::members))
         .route("/spaces/{key}/audit", get(audit::space_list))
