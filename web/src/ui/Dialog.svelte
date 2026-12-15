@@ -6,6 +6,7 @@
     open = $bindable(false),
     title,
     closeLabel = 'Close',
+    initialFocus = undefined,
     onclose = undefined,
     children,
     footer = undefined,
@@ -78,8 +79,9 @@
       tick().then(() => {
         if (!open || !dialogEl) return
         const focusables = getFocusables()
-        if (focusables.length > 0) {
-          focusables[0].focus()
+        const target = (initialFocus && dialogEl.querySelector(initialFocus)) || focusables[0]
+        if (target) {
+          target.focus()
         } else {
           dialogEl.focus()
         }

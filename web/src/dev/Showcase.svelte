@@ -34,6 +34,7 @@
   import RailShowcase from './showcase/RailShowcase.svelte'
   import ApiKeysShowcase from './showcase/ApiKeysShowcase.svelte'
   import MentionedInShowcase from './showcase/MentionedInShowcase.svelte'
+  import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -221,6 +222,7 @@
   <RailShowcase />
   <ApiKeysShowcase />
   <MentionedInShowcase />
+  <QuickSwitcherShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

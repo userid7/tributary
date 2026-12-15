@@ -677,6 +677,8 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 
 **Search JSON and route (ticket 28):** `GET /api/search?q=&space=&limit=&offset=` (`401` when unauthenticated, `403 password_change_required` during forced password change; available to any active signed-in user, filtered in SQL to visible spaces) accepts `q` (search text), optional `space` (space key), `limit` (1 to 50, default 20), and `offset` (default 0). It returns `{results: [{id, slug, title, title_ranges: [{start, end}], space: {key, name}, snippet: {text, ranges: [{start, end}]}, version, updated_by, updated_via, updated_at}], has_more}`. Empty or punctuation-only queries and spaces the caller cannot see return `200 {results: [], has_more: false}`. UI route: `/search?q=&space=`.
 
+**Quick switcher JSON (ticket 06):** `GET /api/switch?q=` (`401` when unauthenticated, `403 password_change_required` during forced password change; available to any active signed-in user, filtered in SQL to live pages in live spaces visible to the caller) returns `200 {pages: [{id, space_key, space_name, title, slug, parent_path}]}` (up to 8 hits, where `parent_path` lists ancestor titles top-first). When `q` is empty or whitespace, it returns up to 8 recent live pages across visible spaces ordered newest `updated_at` first. When `q` is non-empty, it queries `pages_fts` restricted to `title` (`{title} : (...)` with quoted alphanumeric words and trailing `*` on the last word) and orders hits by exact title match (ignoring case), then titles starting with the query (ignoring case), then `bm25` on `title`, then shorter titles, then `updated_at` descending. Punctuation-only queries return `200 {pages: []}`.
+
 ## 16. Open items
 
 | Item | Decide by |
