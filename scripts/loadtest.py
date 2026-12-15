@@ -3,9 +3,14 @@
 Usage: python scripts/loadtest.py <trib binary> <empty data dir> [pages_per_space=2500] [levels=10,30,60] [seconds=30]
 The data dir is deleted and recreated. Each simulated user sends requests back to back with no pause:
 65% page views, 10% tree, 12% search, 5% recent changes, 8% edit and save. Windows only for RSS (PowerShell).
+
+Realistic corpus (optional): set LOADTEST_CORPUS to a JSON lines file of {space, title, markdown} made by the
+search benchmark (`TRIB_BENCH_EXPORT=corpus.jsonl cargo test export_corpus`). Its spaces and pages replace the
+generated ones (pages_per_space is ignored) and the search step uses the benchmark's queries from corpus.jsonl.queries.json.
 """
 import http.client, json, os, random, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
 
 BIN, DATA = sys.argv[1], sys.argv[2]
 PER_SPACE = int(sys.argv[3]) if len(sys.argv) > 3 else 2500
@@ -15,6 +20,16 @@ PORT = 8092
 HOST = "127.0.0.1"
 ORIGIN = f"http://{HOST}:{PORT}"
 SPACES = ["eng", "ops", "sales", "hr"]
+CORPUS = {}  # space -> [(title, markdown)] when LOADTEST_CORPUS is set
+QUERIES = []
+if os.environ.get("LOADTEST_CORPUS"):
+    with open(os.environ["LOADTEST_CORPUS"], encoding="utf-8") as f:
+        for line in f:
+            row = json.loads(line)
+            CORPUS.setdefault(row["space"], []).append((row["title"], row["markdown"]))
+    SPACES = list(CORPUS)
+    with open(os.environ["LOADTEST_CORPUS"] + ".queries.json", encoding="utf-8") as f:
+        QUERIES = json.load(f)
 N_USERS = 30
 PW = "measure-password-123"
 WORDS = "deploy cluster backup incident runbook onboarding invoice policy release schema migration latency budget roadmap review".split()
@@ -128,9 +143,10 @@ def run(pid):
     def seed(k):
         c = Client()
         c.login("admin", PW)
-        for i in range(PER_SPACE):
+        pages = CORPUS.get(k) or [(f"Page {i}", page_md(i)) for i in range(PER_SPACE)]
+        for i, (title, md) in enumerate(pages):
             parent = ids[k][i % 50] if i >= 50 else None
-            s, js = c.req("POST", f"/api/spaces/{k}/pages", {"title": f"Page {i}", "markdown": page_md(i), "parent_id": parent})
+            s, js = c.req("POST", f"/api/spaces/{k}/pages", {"title": title, "markdown": md, "parent_id": parent})
             assert s in (200, 201), (s, js)
             ids[k].append(js["id"] if "id" in js else js["page"]["id"])
 
@@ -162,7 +178,8 @@ def run(pid):
                 elif r < 0.75:
                     op, calls = "tree", [("GET", f"/api/spaces/{k}/tree", None)]
                 elif r < 0.87:
-                    op, calls = "search", [("GET", f"/api/search?q={rnd.choice(WORDS)}+{rnd.choice(WORDS)}", None)]
+                    q = quote(rnd.choice(QUERIES)) if QUERIES else f"{rnd.choice(WORDS)}+{rnd.choice(WORDS)}"
+                    op, calls = "search", [("GET", f"/api/search?q={q}", None)]
                 elif r < 0.92:
                     op, calls = "recent", [("GET", "/api/recent", None)]
                 else:
