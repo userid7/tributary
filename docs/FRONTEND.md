@@ -404,3 +404,11 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Page view (`screens/Page.svelte`):** includes `page.mentioned_in` in `showRail` / lazy `RightRail` loading; on **Link it**, fetches the mentioning page's current version and calls `POST /api/spaces/:key/pages/:id/link-mention`, showing a toast and refreshing the page/rail on `200`, showing a reload toast on `409`, or showing an inline alert on other errors. `Page.svelte` first load is 37.7 KB of 40 KB gzipped.
 - **Strings:** `app/strings/rail.js` adds `mentionedIn`, `mentionedCount`, `linkIt`, `linking`, `linkedToast`, `linkConflict`, `reload`, and link error messages (lazy-loaded with `RightRail`).
 - **Showcase:** `dev/showcase/MentionedInShowcase.svelte` (none, some, Link it busy, error) rendered in `dev/Showcase.svelte`.
+
+### Built (`web/`, ticket 06: Quick switcher)
+
+- **Global shortcut (`App.svelte`):** when `session.status === 'in'`, a small `keydown` listener intercepts `Ctrl+K` / `Cmd+K` (including inside inputs and the Tiptap editor, as Tiptap does not bind `Mod-k`), skips opening if another modal dialog is already open, toggles `switcherOpen`, and lazy-loads `parts/QuickSwitcher.svelte` via `import()` on first use so every screen's first load stays within its JS budget.
+- **Primitives (`ui/Dialog.svelte`):** gains an optional `initialFocus` CSS selector prop so dialogs can focus their primary input on open instead of the Close button.
+- **Parts (`parts/QuickSwitcher.svelte`):** built on `Dialog` (`role="combobox"` input + `role="listbox"` results, up to 8 rows showing title and `space / parent path` in `--ink-muted`), fetches `GET /api/switch` for recent pages before typing, debounces queries by 80 ms while ignoring stale responses, supports `ArrowUp` / `ArrowDown` wrapping, `Enter` to open the active page or `/search?q=...` when empty, `Escape` to close and return focus, and §6 loading (300 ms delay), empty, no-match, and error states.
+- **Strings:** `app/strings/quickSwitcher.js` (lazy-loaded with `QuickSwitcher.svelte`).
+- **Showcase:** `dev/showcase/QuickSwitcherShowcase.svelte` (recent/empty, loading, results, no match, and error states) rendered in `dev/Showcase.svelte`.
