@@ -2,7 +2,7 @@ use crate::domain::{Error, PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
     AuditQuery, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, RecentQuery, Saved,
-    SearchQuery, Session, Tx, UserQuery, UserStatusFilter,
+    SearchQuery, Session, TitleQuery, Tx, UserQuery, UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -37,6 +37,7 @@ pub fn run(open: impl Fn() -> Db) {
         mentioned_in_enforces_visibility_exclusions_and_plain_text(&open).await;
         page_trash_subtree_list_restore_and_purge(&open).await;
         space_delete_list_and_restore(&open).await;
+        find_titles_respects_visibility_ordering_and_parent_path(&open).await;
     });
 }
 
@@ -2775,4 +2776,169 @@ async fn space_delete_list_and_restore(open: &impl Fn() -> Db) {
         .len(),
         1
     );
+}
+
+async fn find_titles_respects_visibility_ordering_and_parent_path(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, exact, prefix, shorter, contains, child, hr_page, body_only) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "Human Resources".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let g = tx.create_group(&NewGroup {
+                name: "People".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g, carol)?;
+            tx.set_group_role(hr, g, Role::Viewer)?;
+
+            let parent = tx
+                .save_page(&new_page(eng, alice, "Guides", "guides"))?
+                .id;
+            let contains = tx
+                .save_page(&PageWrite {
+                    now: 500,
+                    ..new_page(eng, alice, "How to deploy", "notes")
+                })?
+                .id;
+            let prefix = tx
+                .save_page(&PageWrite {
+                    now: 100,
+                    ..new_page(eng, alice, "Deployment checklist", "notes")
+                })?
+                .id;
+            let shorter = tx
+                .save_page(&PageWrite {
+                    now: 100,
+                    ..new_page(eng, alice, "Deploy run", "notes")
+                })?
+                .id;
+            let exact = tx
+                .save_page(&PageWrite {
+                    now: 50,
+                    ..new_page(eng, alice, "Deploy", "notes")
+                })?
+                .id;
+            let child = tx
+                .save_page(&PageWrite {
+                    parent_id: Some(parent),
+                    now: 400,
+                    ..new_page(eng, alice, "Staging deploy plan", "notes")
+                })?
+                .id;
+            let body_only = tx
+                .save_page(&new_page(eng, alice, "Runbook", "deploy staging every day"))?
+                .id;
+            let hr_page = tx
+                .save_page(&new_page(hr, alice, "Deploy Payroll", "secret"))?
+                .id;
+            let deleted = tx
+                .save_page(&new_page(eng, alice, "Deploy Old", "old"))?
+                .id;
+            tx.set_deleted(deleted, Some(alice), 200)?;
+
+            Ok((
+                bob, carol, exact, prefix, shorter, contains, child, hr_page, body_only,
+            ))
+        })
+        .await
+        .unwrap();
+
+    // Bob only sees eng, never hr or deleted, and body-only matches are excluded.
+    let bob_hits = db
+        .read(move |tx| {
+            tx.find_titles(&TitleQuery {
+                user_id: bob,
+                site_admin: false,
+                query: "deploy".into(),
+                fts_expr: "\"deploy\"*".into(),
+                limit: 8,
+            })
+        })
+        .await
+        .unwrap();
+    let bob_ids: Vec<_> = bob_hits.iter().map(|h| h.page_id).collect();
+    assert_eq!(bob_ids, vec![exact, shorter, prefix, contains, child]);
+    assert!(!bob_ids.contains(&hr_page));
+    assert!(!bob_ids.contains(&body_only));
+
+    // Parent path is populated top-first for nested hits and empty for top-level hits.
+    assert!(bob_hits[0].parent_path.is_empty());
+    assert_eq!(bob_hits[4].parent_path, vec!["Guides".to_string()]);
+    assert_eq!(bob_hits[4].space_key, "eng");
+    assert_eq!(bob_hits[4].space_name, "Engineering");
+
+    // Carol sees hr via group membership only.
+    let carol_hits = db
+        .read(move |tx| {
+            tx.find_titles(&TitleQuery {
+                user_id: carol,
+                site_admin: false,
+                query: "deploy".into(),
+                fts_expr: "\"deploy\"*".into(),
+                limit: 8,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        carol_hits.iter().map(|h| h.page_id).collect::<Vec<_>>(),
+        vec![hr_page]
+    );
+
+    // Multi-word with prefix on last word matches nested child and populates full parent_path.
+    let multi = db
+        .read(move |tx| {
+            tx.find_titles(&TitleQuery {
+                user_id: bob,
+                site_admin: false,
+                query: "staging dep".into(),
+                fts_expr: "\"staging\" \"dep\"*".into(),
+                limit: 8,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(multi.len(), 1);
+    assert_eq!(multi[0].page_id, child);
+
+    // Deactivated users see nothing.
+    db.write(move |tx| tx.set_deactivated(bob, Some(999)))
+        .await
+        .unwrap();
+    let deact = db
+        .read(move |tx| {
+            tx.find_titles(&TitleQuery {
+                user_id: bob,
+                site_admin: false,
+                query: "deploy".into(),
+                fts_expr: "\"deploy\"*".into(),
+                limit: 8,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(deact.is_empty());
 }
