@@ -50,6 +50,27 @@ pub struct SearchPage {
 /// Each alphanumeric token is double-quoted, and the last token gets a trailing `*` prefix
 /// wildcard for search-as-you-type. Empty or punctuation-only input returns `None`.
 pub fn fts_query(raw: &str) -> Option<String> {
+    build_expr(raw, false)
+}
+
+/// Like `fts_query`, but a word ending in a common English suffix is cut to its stem and matched as
+/// a prefix, so "deploying" finds "deploy" and "deployment". Done in the query, not the index, so
+/// typing half a word still works (an index stemmer turns `deploy*` into `deploi*`).
+pub fn fts_search_query(raw: &str) -> Option<String> {
+    build_expr(raw, true)
+}
+
+/// Cuts one common suffix when at least 4 letters stay. Not a real stemmer: it only widens the match.
+fn stem(term: &str) -> Option<&str> {
+    const SUFFIXES: [&str; 6] = ["ing", "ied", "ies", "ed", "es", "s"];
+    let lower = term.to_ascii_lowercase();
+    SUFFIXES.iter().find_map(|suf| {
+        let cut = term.len().checked_sub(suf.len())?;
+        (lower.ends_with(suf) && term[..cut].chars().count() >= 4).then(|| &term[..cut])
+    })
+}
+
+fn build_expr(raw: &str, stemming: bool) -> Option<String> {
     let mut terms: Vec<&str> = Vec::new();
     let mut start: Option<usize> = None;
 
@@ -81,10 +102,11 @@ pub fn fts_query(raw: &str) -> Option<String> {
         if i > 0 {
             out.push(' ');
         }
+        let stem = if stemming { stem(term) } else { None };
         out.push('"');
-        out.push_str(term);
+        out.push_str(stem.unwrap_or(term));
         out.push('"');
-        if i == last {
+        if i == last || stem.is_some() {
             out.push('*');
         }
     }
@@ -149,7 +171,7 @@ pub fn search(
             has_more: false,
         });
     }
-    let Some(fts_expr) = fts_query(query) else {
+    let Some(fts_expr) = fts_search_query(query) else {
         return Ok(SearchPage {
             results: Vec::new(),
             has_more: false,
@@ -260,6 +282,25 @@ mod tests {
     use crate::store::sqlite::Db;
 
     const PW: &str = "correct horse battery";
+
+    #[test]
+    fn fts_search_query_cuts_common_suffixes_into_prefixes() {
+        assert_eq!(
+            fts_search_query("deploying to staging"),
+            Some("\"deploy\"* \"to\" \"stag\"*".into())
+        );
+        assert_eq!(
+            fts_search_query("Rotating secrets"),
+            Some("\"Rotat\"* \"secret\"*".into())
+        );
+        // Short words, plain words and non-ASCII words are left alone.
+        assert_eq!(
+            fts_search_query("bus tests café"),
+            Some("\"bus\" \"test\"* \"café\"*".into())
+        );
+        assert_eq!(fts_search_query("rollb"), Some("\"rollb\"*".into()));
+        assert_eq!(fts_search_query("---"), None);
+    }
 
     #[test]
     fn fts_query_quotes_terms_strips_syntax_and_ignores_punctuation() {

@@ -444,11 +444,17 @@ impl PageStore for SqliteTx<'_> {
                 // Rank with index-only work (pages_live covers the columns that sit after the body),
                 // then build snippets for the shown rows only: highlight() and snippet() load page text.
                 // CROSS JOIN keeps SQLite starting from those rows instead of every match.
+                // Order: title starts with the query words (the expression turned into a phrase), then every
+                // word in the title, then bm25, then newest.
                 "WITH ranked AS (
                    SELECT p.id, p.updated_at,
                           pages_fts.rowid IN (
                             SELECT rowid FROM pages_fts WHERE pages_fts MATCH '{title} : (' || ?1 || ')'
                           ) AS title_hit,
+                          pages_fts.rowid IN (
+                            SELECT rowid FROM pages_fts
+                            WHERE pages_fts MATCH '{title} : ^ ' || replace(replace(?1, '\" \"', '\" + \"'), '\"* \"', '\"* + \"')
+                          ) AS title_start,
                           bm25(pages_fts, 10.0, 1.0) AS rank
                    FROM pages_fts
                    JOIN pages p INDEXED BY pages_live ON p.id = pages_fts.rowid
@@ -471,7 +477,7 @@ impl PageStore for SqliteTx<'_> {
                          )
                        )
                      ))
-                   ORDER BY title_hit DESC, rank, p.updated_at DESC, p.id ASC
+                   ORDER BY title_start DESC, title_hit DESC, rank, p.updated_at DESC, p.id ASC
                    LIMIT ?5 OFFSET ?6
                  )
                  SELECT p.id, p.slug, p.title, s.key, s.name,
@@ -484,7 +490,7 @@ impl PageStore for SqliteTx<'_> {
                  JOIN spaces s ON s.id = p.space_id
                  JOIN users u ON u.id = p.updated_by
                  WHERE pages_fts MATCH ?1
-                 ORDER BY ranked.title_hit DESC, ranked.rank, ranked.updated_at DESC, ranked.id ASC",
+                 ORDER BY ranked.title_start DESC, ranked.title_hit DESC, ranked.rank, ranked.updated_at DESC, ranked.id ASC",
             )
             .map_err(storage_err)?;
         let rows = stmt

@@ -17,9 +17,9 @@ use crate::store::{NewSpace, block_on};
 use corpus::{PageSpec, SPACES};
 use queries::QUERIES;
 
-/// Floors are counts out of `QUERIES.len()`, set to today's results. Ticket 04 raises them.
-const FLOOR_TOP1: usize = 60;
-const FLOOR_TOP3: usize = 66;
+/// Floors are counts out of `QUERIES.len()`, set to the results after ticket 04. Ticket 05 raises them.
+const FLOOR_TOP1: usize = 64;
+const FLOOR_TOP3: usize = 68;
 
 async fn seeded_db(pages: Vec<PageSpec>) -> (Db, crate::store::User) {
     let db = Db::open_in_memory().unwrap();
