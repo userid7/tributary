@@ -121,7 +121,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `SaveBar` | editor | §5.6 |
 | `VersionTimeline` (with two-version selection), `DiffView`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
 | `SaveConflict` | editor | §5.22 |
-| `MoveDialog`, `TreePicker` | page actions | §5.22 |
+| `MoveDialog`, `TreePicker` | page view (`MoveDialog` lazy-loaded on click; `TreePicker` renders the radio tree with disabled self/descendants and reasons) | §5.22 |
 | `SearchResults`, `SearchResult` | search | §5.22 |
 | `SpaceHome` | space home | §5.22 |
 | `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles; person rows and group rows with Mono "group" `Tag` and Add a group form) | §5.16, §5.18, §5.19 |

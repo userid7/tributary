@@ -313,7 +313,7 @@ Edited by Hanan Abiyyi · via Claude Code · v14 · 2 hours ago
 
 Top to bottom:
 1. Breadcrumbs (links, `--ink-muted`, `/` separators)
-2. Title row: the title on the left, actions on the right in this order: Watch (ghost, pressed state in `--action`), History (ghost), ⋯ (icon: Copy link, Move to…, Move to trash), **Edit page** (primary)
+2. Title row: the title on the left, actions on the right in this order: Watch (ghost, pressed state in `--action`), History (ghost), ⋯ (icon: Copy link, Move to…, Move to trash), **Edit page** (primary). Until the overflow menu arrives with trash/copy, **Move to** sits as a ghost button beside **New page** for editors and admins only, keeping the page view's first load under budget.
 3. Actor line with the author's initials avatar
 4. Content
 6. Divider
@@ -485,7 +485,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 - **History:** versions on the stream line. Tick two versions and press one primary "Compare vA and vB"; a third tick drops the oldest. The version number opens that version's own change. "Show older versions" at the end.
 - **Diff header:** From and To selects, each with its actor line. Restore (editors only) restores the From version and says "Restore saves the text of vN as a new version".
 - **Save conflict:** when a save is refused because someone saved first, the editor body is replaced (not a dialog) by a warning "Changed by <name> while you were editing", the diff with a switch between "Their changes" and "Your changes", and a bar with Copy my text, Take their version (asks "Drop your edits?" first) and **Keep my text** (primary). Nothing is saved or dropped until the user chooses.
-- **Move to:** a dialog with a radio list of the space's tree and a Position select, with a "New place:" preview. The page itself and its children are listed but disabled, with the reason beside them.
+- **Move to:** a dialog with a radio list of the space's tree (top level first, then the tree with stream lines) and a Position select ("First", "After <sibling>"), with a "New place:" preview (`<space> / ... / <page>`). The page itself and its children are listed but disabled, with the reason beside them ("This page", "Child of this page").
 - **Space home:** a generated overview, not an editable page: description, top-level pages with child count and last editor, then "Recent changes in <space>". Empty space: "This space has no pages yet." with **Create the first page** for editors and a plain line for viewers. Until pages exist (ticket 18) the editor's button is disabled with a visible "Coming soon" beside it.
 
 ### 5.23 API keys and Connect an agent (M2)
