@@ -492,6 +492,8 @@ Setting up an agent must take one copy and one paste. A guided page under Profil
    - a ready-made prompt to paste into the agent, asking it to add the server, confirm by calling `list_spaces`, and read `/SKILL.md`.
 4. **Check it:** the page checks `last_used_at` every 5 seconds and says "Connected: Claude Code made its first call." (the client name it announced, without its version). After 2 minutes with no call it lists the likely causes and fixes, without stopping the check.
 
+The page lives at `/profile/agents/connect`. It uses the address the browser is on as this server's URL, which is `TRIB_BASE_URL` (the server rejects writes from any other origin), so no config endpoint is needed. The "first call" check reads `GET /api/me/tokens` every 5 seconds. `docs/MCP.md` is the same setup by hand for Claude Code, Claude Desktop and Cursor.
+
 The key is a secret: the page says so next to every copy button, and it is never shown again after the page is left. Key names are unique per person, ignoring case.
 
 `GET /SKILL.md` needs no key: it holds no secrets, and opening it in a browser is the quickest "can this machine reach the server?" check.
