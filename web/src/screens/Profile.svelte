@@ -1,4 +1,5 @@
 <script>
+  import { onMount } from 'svelte'
   import Header from '../parts/Header.svelte'
   import NewPasswordFields from '../parts/NewPasswordFields.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
@@ -24,6 +25,12 @@
   let errors = $state({})
   let passwordAlert = $state(undefined)
   let changing = $state(false)
+
+  // The API keys section loads on demand, so Profile's first load stays small (FRONTEND rule 11).
+  let ApiKeys = $state(null)
+  onMount(() => {
+    import('../parts/ApiKeys.svelte').then((m) => (ApiKeys = m.default))
+  })
 
   const timeOf = (until) =>
     new Date(until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -122,12 +129,14 @@
     <p class="note">{t.sessionsNote}</p>
     <div><Button type="submit" variant="primary" loading={changing}>{changing ? t.changing : t.change}</Button></div>
   </form>
+
+  {#if ApiKeys}<ApiKeys person={session.user?.display_name} />{/if}
 </main>
 
 <style>
   .main {
     padding: var(--main-pad-top) var(--main-pad-x);
-    max-width: var(--auth-w);
+    max-width: var(--content-max);
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
@@ -146,6 +155,7 @@
   }
 
   .form {
+    max-width: var(--auth-w);
     display: flex;
     flex-direction: column;
     gap: var(--s-4);

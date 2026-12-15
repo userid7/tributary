@@ -129,7 +129,7 @@ pub fn create_page(
         body: body.clone(),
         base_version: None,
         actor_id: actor.id,
-        via: None,
+        via: client.via.clone(),
         summary: summary.trim().into(),
         now,
     })?;
@@ -140,7 +140,7 @@ pub fn create_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "page.created".into(),
         target_type: Some("page".into()),
         target_id: Some(saved.id.0),
@@ -206,7 +206,7 @@ pub fn update_page(
         body: body.clone(),
         base_version: Some(base_version),
         actor_id: actor.id,
-        via: None,
+        via: client.via.clone(),
         summary: summary.trim().into(),
         now,
     })?;
@@ -217,7 +217,7 @@ pub fn update_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         action: "page.updated".into(),
         target_type: Some("page".into()),
         target_id: Some(id.0),
@@ -659,7 +659,7 @@ pub fn move_page(
         tx.audit(&NewAuditEvent {
             at: now,
             actor_id: Some(actor.id),
-            actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+            actor_via: Some(client.label()),
             space_id: Some(space.id),
             action: "page.moved".into(),
             target_type: Some("page".into()),
@@ -721,7 +721,7 @@ pub fn delete_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.deleted".into(),
         target_type: Some("page".into()),
@@ -765,7 +765,7 @@ pub fn restore_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.restored".into(),
         target_type: Some("page".into()),
@@ -801,7 +801,7 @@ pub fn purge_page(
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
-        actor_via: Some(if client.web { "web" } else { "cli" }.into()),
+        actor_via: Some(client.label()),
         space_id: Some(view.space.id),
         action: "page.purged".into(),
         target_type: Some("page".into()),

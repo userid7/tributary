@@ -32,6 +32,7 @@
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
   import RailShowcase from './showcase/RailShowcase.svelte'
+  import ApiKeysShowcase from './showcase/ApiKeysShowcase.svelte'
   import MentionedInShowcase from './showcase/MentionedInShowcase.svelte'
   import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
 
@@ -219,6 +220,7 @@
   <TrashShowcase />
   <SpaceTrashShowcase />
   <RailShowcase />
+  <ApiKeysShowcase />
   <MentionedInShowcase />
   <QuickSwitcherShowcase />
   <section class="panel">
