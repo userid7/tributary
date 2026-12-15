@@ -3169,6 +3169,26 @@ async fn find_titles_respects_visibility_ordering_and_parent_path(open: &impl Fn
     assert_eq!(multi.len(), 1);
     assert_eq!(multi[0].page_id, child);
 
+    // A smaller limit keeps the same order whether or not enough titles start with the query.
+    for (limit, want) in [
+        (3, vec![exact, shorter, prefix]),
+        (4, vec![exact, shorter, prefix, contains]),
+    ] {
+        let hits = db
+            .read(move |tx| {
+                tx.find_titles(&TitleQuery {
+                    user_id: bob,
+                    site_admin: false,
+                    query: "deploy".into(),
+                    fts_expr: "\"deploy\"*".into(),
+                    limit,
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(hits.iter().map(|h| h.page_id).collect::<Vec<_>>(), want);
+    }
+
     // Deactivated users see nothing.
     db.write(move |tx| tx.set_deactivated(bob, Some(999)))
         .await
