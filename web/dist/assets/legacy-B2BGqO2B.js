@@ -1,0 +1,1 @@
+import{pt as e}from"./index-fnpBEHDf.js";e();
