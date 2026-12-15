@@ -52,7 +52,10 @@ src/
     groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
     permissions_test.rs [exists, tests only] the SPEC section 8 table: actions by actors, with `pending` rows for actions not built yet
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
-  mcp/                 [planned] rmcp tools. Same domain calls as api/.
+  mcp/                 [exists] POST /mcp (rmcp 3.13, Streamable HTTP, stateless, `NeverSessionManager`) and GET /SKILL.md. Mounted by `api::router` outside the CSRF layer. Thin like api/: same domain calls, permissions inside them.
+    mod.rs             `Wiki` (the rmcp handler), Bearer middleware (401 + `WWW-Authenticate: Bearer`, via `api::authenticate_key`), `acting()` (owner + `Client` with via = key name and agent = announced client), `tool_error()` (domain error to MCP error), allowed hosts and origins from `TRIB_BASE_URL`, SKILL.md embedded with include_str!
+    spaces.rs          `list_spaces`. A tool file is one `#[tool_router(router = x_router, vis = "pub(super)")] impl Wiki` block; tickets 10 and 11 add their files and one `+ Self::x_router()` in `Wiki::new`.
+    tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
   cli/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate
   domain/
@@ -309,6 +312,8 @@ The adapter maps its own errors into these. For example, a SQLite UNIQUE violati
 4. One use case is one closure, which is one transaction. Effects outside the database go through the outbox or happen before the transaction.
 5. A new adapter is done when `contract::run` passes. If a contract test is wrong, fix the test, not the adapter alone.
 6. Upgrade path for rule 1, if grep stops being enough: move `domain` and `store` into their own workspace crate without the I/O dependencies, and the compiler enforces it.
+
+**Crate added for MCP:** `rmcp` 3.13 with `server`, `macros` and `transport-streamable-http-server` only (no `auth`, no `reqwest`, no `local`). The reason and the rejected options are in [the stack deep dive](research/2026-12-14-stack-deep-dive.md), section 12: it is the official SDK and follows the spec. It brings about 45 transitive crates (schemars, futures, tokio-util, tracing, uuid, jiff and others); the release binary size change is recorded in the ticket.
 
 ## 9. Change recipes
 

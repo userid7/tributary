@@ -1,0 +1,264 @@
+//! The MCP server (SPEC section 12). Streamable HTTP at `POST /mcp`, stateless, Bearer key.
+//! Thin like the JSON API: parse, call the same `domain` functions, serialise. Permissions
+//! are checked there. Each tool runs as the key's owner, read fresh on every request.
+//!
+//! Adding tools (tickets 10 and 11): make a file with its own
+//! `#[tool_router(router = xyz_router, vis = "pub(super)")] impl Wiki { ... }` block and add
+//! `+ Self::xyz_router()` to `Wiki::new`. No other shared file changes.
+
+mod spaces;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::model::{InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ErrorData, ServerHandler, tool_handler};
+
+use crate::api::{authenticate_key, bearer_from, client_ip, error_response, now};
+use crate::domain::Error;
+use crate::domain::auth::Client;
+use crate::domain::tokens;
+use crate::store::sqlite::Db;
+use crate::store::{ApiToken, User};
+
+/// Agent guide: the server `instructions` and the body of `GET /SKILL.md`.
+pub const SKILL: &str = include_str!("../../SKILL.md");
+
+/// Longest client name or version kept. Both are self-reported and go into the audit log.
+const CLIENT_FIELD_MAX: usize = 100;
+
+#[derive(Clone)]
+pub struct Wiki {
+    db: Db,
+    tool_router: ToolRouter<Wiki>,
+}
+
+impl Wiki {
+    fn new(db: Db) -> Self {
+        Self {
+            db,
+            tool_router: Self::spaces_router(),
+        }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for Wiki {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_instructions(SKILL)
+    }
+
+    /// The name and version a client announces here are the only ones a stateless server
+    /// sees for a legacy client, so a new name is recorded now.
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        let info = &request.client_info;
+        self.note_client(&context, Some(client_label(&info.name, &info.version)))
+            .await?;
+        self.negotiate_initialize(&request)
+    }
+}
+
+/// Who is calling: the key's owner, the key, and the request's address.
+#[derive(Clone)]
+struct Caller {
+    user: User,
+    token: ApiToken,
+    ip: Option<String>,
+}
+
+impl Wiki {
+    fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
+        context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|p| p.extensions.get::<Caller>())
+            .cloned()
+            .ok_or_else(|| ErrorData::invalid_request("Missing or invalid API key.", None))
+    }
+
+    /// The owner and the `Client` (via = key name, agent = announced name and version) for
+    /// everything a tool does. A client that announces itself on every request (`_meta`,
+    /// newer protocol) is used and recorded; otherwise the name this key last announced at
+    /// `initialize` is used, without its version.
+    async fn acting(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<(User, Client), ErrorData> {
+        let announced = context
+            .meta
+            .client_info()
+            .map(|i| client_label(&i.name, &i.version));
+        let caller = self.note_client(context, announced.clone()).await?;
+        let agent = announced.or(caller.token.client_last_seen.clone());
+        let client = Client {
+            agent,
+            ..Client::key(caller.ip, caller.token.name)
+        };
+        Ok((caller.user, client))
+    }
+
+    /// Writes `token.client_seen` when the key meets a client name it has not used before.
+    // shortcut: two first calls at the same moment can both write the event, once per key and name.
+    async fn note_client(
+        &self,
+        context: &RequestContext<RoleServer>,
+        announced: Option<String>,
+    ) -> Result<Caller, ErrorData> {
+        let caller = Self::caller(context)?;
+        let Some(announced) = announced else {
+            return Ok(caller);
+        };
+        let name = announced.split(' ').next().unwrap_or_default().to_string();
+        if caller.token.client_last_seen.as_deref() != Some(name.as_str()) {
+            let (c, user, token) = (
+                Client {
+                    agent: Some(announced),
+                    ..Client::key(caller.ip.clone(), caller.token.name.clone())
+                },
+                caller.user.clone(),
+                caller.token.clone(),
+            );
+            self.db
+                .write(move |tx| tokens::note_client(tx, &user, &token, &c, &name, now()))
+                .await
+                .map_err(tool_error)?;
+        }
+        Ok(caller)
+    }
+}
+
+/// `name version` with both parts bounded and the name free of spaces (it is the key for
+/// "has this key seen this client before", and a space separates it from the version).
+fn client_label(name: &str, version: &str) -> String {
+    let clip = |s: &str| s.trim().chars().take(CLIENT_FIELD_MAX).collect::<String>();
+    let name = clip(name).replace(' ', "-");
+    match clip(version).as_str() {
+        "" => name,
+        v => format!("{name} {v}"),
+    }
+}
+
+/// Domain errors as MCP errors. The text is for the agent: it says what to do next.
+fn tool_error(e: Error) -> ErrorData {
+    match e {
+        Error::Unauthenticated | Error::PasswordChangeRequired => {
+            ErrorData::invalid_request("Missing or invalid API key.", None)
+        }
+        Error::NotFound | Error::Forbidden => ErrorData::invalid_params(
+            "Not found. Check the key or id, and that you can see it.",
+            None,
+        ),
+        Error::RoleTooLow => ErrorData::invalid_params(
+            "Your role in this space does not allow that. Ask a space admin for the editor role.",
+            None,
+        ),
+        Error::Invalid(m) => ErrorData::invalid_params(m, None),
+        Error::Conflict { current } => ErrorData::invalid_params(
+            format!(
+                "Conflict: the page is at version {current}. Read it again, merge your change and save with base_version {current}."
+            ),
+            Some(serde_json::json!({ "current": current })),
+        ),
+        Error::Storage(_) => ErrorData::internal_error("Internal error. Try again.", None),
+    }
+}
+
+#[derive(Clone)]
+struct McpState {
+    db: Db,
+    trust_proxy: bool,
+}
+
+/// 401 with `WWW-Authenticate: Bearer` for a missing, unknown or revoked key, a deactivated
+/// owner, or an owner who must still change a temporary password.
+async fn bearer(State(st): State<McpState>, req: Request, next: Next) -> Response {
+    let (mut parts, body) = req.into_parts();
+    let Some(secret) = bearer_from(&parts.headers) else {
+        return unauthorized();
+    };
+    match authenticate_key(&st.db, secret).await {
+        Ok((user, token)) => {
+            let ip = client_ip(&parts, st.trust_proxy);
+            parts.extensions.insert(Caller { user, token, ip });
+            next.run(Request::from_parts(parts, body)).await
+        }
+        Err(Error::Storage(_)) => error_response(Error::Storage("mcp auth".into())),
+        Err(_) => unauthorized(),
+    }
+}
+
+fn unauthorized() -> Response {
+    let mut res = error_response(Error::Unauthenticated);
+    res.headers_mut()
+        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    res
+}
+
+async fn skill() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        SKILL,
+    )
+        .into_response()
+}
+
+/// `scheme://host[:port]` and the bare `host[:port]` forms of the base URL, plus loopback.
+fn allowed(base_url: &str) -> (Vec<String>, Vec<String>) {
+    let base = base_url.trim_end_matches('/');
+    let authority = base.split_once("://").map_or(base, |(_, rest)| rest);
+    let authority = authority.split('/').next().unwrap_or_default();
+    let mut hosts = vec![authority.to_string()];
+    // `[::1]:8080` and `host:8080` lose the port; a Host header without one is still ours.
+    if let Some(bare) = authority.rsplit_once(':').filter(|(h, p)| {
+        !h.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && !h.ends_with(':')
+    }) {
+        hosts.push(bare.0.to_string());
+    }
+    hosts.extend(["localhost", "127.0.0.1", "::1"].map(String::from));
+    let origin = base.split('/').take(3).collect::<Vec<_>>().join("/");
+    (hosts, vec![origin])
+}
+
+/// `/mcp` (Bearer key, outside the CSRF layer: it takes no cookie) and `GET /SKILL.md`.
+pub fn router(db: Db, base_url: &str, trust_proxy: bool) -> Router {
+    let (hosts, origins) = allowed(base_url);
+    let cfg = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_allowed_hosts(hosts)
+        .with_allowed_origins(origins);
+    let wiki = Wiki::new(db.clone());
+    let svc = StreamableHttpService::new(
+        move || Ok(wiki.clone()),
+        Arc::new(NeverSessionManager::default()),
+        cfg,
+    );
+    Router::new()
+        .route_service("/mcp", svc)
+        .layer(middleware::from_fn_with_state(
+            McpState { db, trust_proxy },
+            bearer,
+        ))
+        .route("/SKILL.md", get(skill))
+}
+
+#[cfg(test)]
+mod tests;

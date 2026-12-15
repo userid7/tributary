@@ -443,7 +443,11 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - **Endpoint:** `POST {TRIB_BASE_URL}/mcp`, Streamable HTTP, stateless.
 - **Auth:** `Authorization: Bearer trib_...` (the JSON API takes it too, see API keys JSON below). The key's name becomes the `via` label on everything the agent does, visible to everyone who can see that content.
 - **Client name:** the name and version the MCP client announces at `initialize` (for example `claude-code 2.1`) is recorded as `actor_client` on every audit event the agent causes, and a new name on a key writes `token.client_seen`. It is self-reported, so it is a signal, not proof; the key name stays the label shown in the UI. The UI shows client names without versions (owner decision 2026-12-15): a known client shows its name from the Connect an agent list (`claude-code` shows as "Claude Code"), an unknown one shows the name it announced; the audit log keeps name and version.
-- **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`. Without that, rmcp rejects every non-localhost request.
+- **Config gotcha:** `allowed_hosts` and `allowed_origins` are set from `TRIB_BASE_URL`: the host (with and without its port) and the origin, plus `localhost`, `127.0.0.1` and `::1`. Without that, rmcp rejects every non-localhost request. A wrong `Host` or `Origin` is `403`.
+- **Stateless, and the session manager (decided in ticket 09):** `legacy_session_mode(false)` and `json_response(true)`, with `NeverSessionManager`. In this mode rmcp never asks the session manager for a session, so `LocalSessionManager` would be a store that is never used. `NeverSessionManager` states the intent, holds no state, and makes a stray session impossible. Each POST is one request and one JSON reply; there is no `Mcp-Session-Id`, no GET stream and no DELETE.
+- **Bearer middleware:** runs before rmcp and uses the same functions as the JSON API (`tokens::lookup_token`, the 60 second `last_used_at` throttle). A missing, unknown or revoked key, a deactivated owner, and an owner who still holds a temporary password are all `401` with `WWW-Authenticate: Bearer`. The owner and the key are read on every request, so a role change or a deactivation takes effect on the next call.
+- **How the client name is captured:** the server keeps no session, so the name and version a legacy client sends at `initialize` are seen only on that request. At `initialize` the server writes `token.client_seen` (and sets `client_last_seen`, name only) when the key has not used that name before. Later calls from a legacy client carry no client info, so the audit events they cause take the key's `client_last_seen` as `actor_client` (name, no version). A client that sends `clientInfo` in each request's `_meta` (the 2026-07-28 draft) gives name and version on every call, and those are used and recorded the same way. Limit: if two different clients share one key, calls from the one that did not initialize last are labelled with the other's name. One key per agent avoids that, and the Connect an agent page creates one.
+- **Errors:** domain errors become MCP errors with text for the agent (`tool_error` in `src/mcp/mod.rs`): not found or no access is "Not found", a low role says to ask a space admin, a conflict names the current version.
 
 **Tools** (all go through the same domain functions as the UI, so permissions are identical):
 
@@ -686,7 +690,6 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 | SMTP crate (lettre with rustls is the likely pick, but it adds about 30 crates) | Start of M3, with a dependency review |
 | Do viewers comment by default? (spec says yes, like Confluence) | Owner, before M3 |
 | Tokenizer for Indonesian stemming | After real use. Phase 1 uses prefix search only. |
-| `NeverSessionManager` vs `LocalSessionManager` in rmcp stateless mode | M2 |
 | Employment contract check on code ownership | Owner, before the first public commit |
 | Deployment target (one VM, Kubernetes, small VPS) | Owner, before M4 |
 

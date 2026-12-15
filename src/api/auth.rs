@@ -14,6 +14,7 @@ use super::{AppState, error_response};
 use crate::domain::Error;
 use crate::domain::auth::{self, Client, LoginOutcome, PasswordOutcome, SESSION_SECS};
 use crate::domain::tokens;
+use crate::store::sqlite::Db;
 use crate::store::{ApiToken, User};
 
 const COOKIE: &str = "trib_session";
@@ -43,7 +44,7 @@ fn token_from(headers: &HeaderMap) -> Option<String> {
 }
 
 /// `Authorization: Bearer trib_...`: an API key instead of the cookie (SPEC section 12).
-fn bearer_from(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn bearer_from(headers: &HeaderMap) -> Option<String> {
     let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, secret) = v.split_once(' ')?;
     (scheme.eq_ignore_ascii_case("bearer") && !secret.trim().is_empty())
@@ -54,23 +55,41 @@ fn bearer_from(headers: &HeaderMap) -> Option<String> {
 #[derive(Clone)]
 struct KeyAuth(User, ApiToken);
 
-async fn key_auth(parts: &mut Parts, st: &AppState, secret: String) -> Result<KeyAuth, Error> {
-    if let Some(k) = parts.extensions.get::<KeyAuth>() {
-        return Ok(k.clone());
-    }
-    let (user, token) = st
-        .db
-        .read(move |tx| tokens::lookup_token(tx, &secret))
-        .await?;
+/// The owner and key behind a secret. The MCP endpoint (SPEC section 12) uses it too.
+pub(crate) async fn authenticate_key(db: &Db, secret: String) -> Result<(User, ApiToken), Error> {
+    let (user, token) = db.read(move |tx| tokens::lookup_token(tx, &secret)).await?;
     // Reads stay on the reader pool; the write happens at most once a minute per key.
     if tokens::needs_touch(&token, now()) {
         let id = token.id;
         // Best effort: a failed bookkeeping write must not fail the request.
-        let _ = st.db.write(move |tx| tx.touch_token(id, now())).await;
+        let _ = db.write(move |tx| tx.touch_token(id, now())).await;
     }
+    Ok((user, token))
+}
+
+async fn key_auth(parts: &mut Parts, st: &AppState, secret: String) -> Result<KeyAuth, Error> {
+    if let Some(k) = parts.extensions.get::<KeyAuth>() {
+        return Ok(k.clone());
+    }
+    let (user, token) = authenticate_key(&st.db, secret).await?;
     let k = KeyAuth(user, token);
     parts.extensions.insert(k.clone());
     Ok(k)
+}
+
+/// The peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
+pub(crate) fn client_ip(parts: &Parts, trust_proxy: bool) -> Option<String> {
+    let forwarded = trust_proxy
+        .then(|| parts.headers.get("x-forwarded-for")?.to_str().ok())
+        .flatten()
+        .and_then(|v| v.split(',').next())
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty());
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string());
+    forwarded.or(peer)
 }
 
 /// The peer address, or the first `X-Forwarded-For` hop when `TRIB_TRUST_PROXY=1`.
@@ -80,18 +99,7 @@ impl FromRequestParts<AppState> for ClientIp {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
-        let forwarded = st
-            .trust_proxy
-            .then(|| parts.headers.get("x-forwarded-for")?.to_str().ok())
-            .flatten()
-            .and_then(|v| v.split(',').next())
-            .map(|h| h.trim().to_string())
-            .filter(|h| !h.is_empty());
-        let peer = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string());
-        let ip = forwarded.or(peer);
+        let ip = client_ip(parts, st.trust_proxy);
         // A key's name is the via label on everything its request does. A bad key is
         // ignored here: `AuthUser` rejects it.
         if let Some(secret) = bearer_from(&parts.headers)

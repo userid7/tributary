@@ -2,6 +2,7 @@ mod api;
 mod assets;
 mod cli;
 mod domain;
+mod mcp;
 mod store;
 
 fn main() {

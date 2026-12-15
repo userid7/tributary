@@ -8,6 +8,7 @@ mod tokens;
 mod users;
 
 pub use auth::now;
+pub(crate) use auth::{authenticate_key, bearer_from, client_ip};
 
 use std::sync::Arc;
 
@@ -118,6 +119,7 @@ const SECURITY_HEADERS: [(header::HeaderName, &str); 3] = [
 
 pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
     let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
+    let mcp = crate::mcp::router(db.clone(), &cfg.base_url, cfg.trust_proxy);
     let state = AppState {
         db,
         trust_proxy: cfg.trust_proxy,
@@ -213,7 +215,10 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .layer(csrf)
         .with_state(state);
 
-    let app = Router::new().nest("/api", api).fallback(assets::serve);
+    let app = Router::new()
+        .nest("/api", api)
+        .merge(mcp)
+        .fallback(assets::serve);
     Ok(SECURITY_HEADERS.into_iter().fold(app, |r, (name, value)| {
         r.layer(SetResponseHeaderLayer::overriding(
             name,

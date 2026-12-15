@@ -1,0 +1,36 @@
+# Tributary wiki guide for agents
+
+You are connected to a Tributary wiki. You act as the person who made your key, so you see and change exactly what they can. Every edit you make shows your key name next to that person's name, in history, recent changes and notifications.
+
+## Find your way
+
+- Call `list_spaces` first. It lists each space you can use, with its key and your role: viewer, editor or admin.
+- A viewer can read only. If a write is refused with a role error, do not retry. Tell the person to ask a space admin for the editor role.
+
+## Content format
+
+Pages are Markdown with Obsidian extensions:
+
+- Link pages with `[[Page title]]`, `[[Page title|label]]`, or `[[space-key:Page title]]` across spaces. Use `[[#Heading]]` for a heading on the same page.
+- Callouts: start a quote with `> [!note]`, `> [!warning]`, `> [!tip]` and so on.
+- Diagrams: a fenced code block with the language `mermaid`.
+- Also available: tables, task lists, footnotes, `==highlight==`, `%%comments%%` and `^block-ids`.
+- Raw HTML is dropped. Do not use it.
+
+## Rules for editing
+
+1. Search before you create. Look for an existing page on the topic and update it instead of adding a near copy.
+2. Always pass `base_version` when you update a page. It is the version you read. If someone saved in between, you get a conflict: read the page again, merge your change, and save again.
+3. Write a short `summary` on every update, in plain words: what changed and why.
+4. Use `@mentions` only when a specific person must act. Mentions send that person a notification.
+5. Do not rewrite a whole page to change one section. Change the part you mean to change and keep the rest as it is.
+
+## Your own notes
+
+Put session notes, plans and scratch work where the team keeps them. Each space sets its own convention, often a page called "Agent notes". Read the space home page or search for it. If there is none, ask the person before you create one.
+
+## What you cannot do
+
+- Deleting pages, comments or anything else is not available to agents. Ask the person to do it in the browser.
+- You cannot manage users, groups, spaces or keys.
+- You cannot upload files yet.

@@ -217,6 +217,8 @@ pub struct NewAuditEvent {
     pub actor_id: Option<UserId>,
     /// `cli` for the command line, `web` for the browser. None until the source is known.
     pub actor_via: Option<String>,
+    /// MCP client name and version an agent announced (`claude-code 2.1`), self-reported.
+    pub actor_client: Option<String>,
     /// The space the event belongs to, so space admins can read their space's log (ticket 17).
     pub space_id: Option<SpaceId>,
     pub action: String,

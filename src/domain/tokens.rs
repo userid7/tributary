@@ -29,6 +29,7 @@ fn audit(
     token: &ApiToken,
     action: &str,
     client: &Client,
+    detail: serde_json::Value,
     now: i64,
 ) -> Result<()> {
     tx.audit(&NewAuditEvent {
@@ -36,11 +37,12 @@ fn audit(
         at: now,
         actor_id: Some(actor.id),
         actor_via: Some(client.label()),
+        actor_client: client.agent.clone(),
         action: action.into(),
         target_type: Some("token".into()),
         target_id: Some(token.id),
         // The name only. The secret is shown once and never written anywhere.
-        detail: json!({ "name": token.name }).to_string(),
+        detail: detail.to_string(),
         ip: client.ip.clone(),
     })
 }
@@ -64,7 +66,15 @@ pub fn create_token(
     }
     let secret = format!("trib_{}", new_token()?);
     let token = tx.create_token(actor.id, name, &token_hash(&secret), now)?;
-    audit(tx, actor, &token, "token.created", client, now)?;
+    audit(
+        tx,
+        actor,
+        &token,
+        "token.created",
+        client,
+        json!({ "name": token.name }),
+        now,
+    )?;
     Ok((token, secret))
 }
 
@@ -86,7 +96,15 @@ pub fn revoke_token(
         .filter(|t| t.user_id == actor.id && t.revoked_at.is_none())
         .ok_or(Error::NotFound)?;
     tx.revoke_token(id, now)?;
-    audit(tx, actor, &token, "token.revoked", client, now)
+    audit(
+        tx,
+        actor,
+        &token,
+        "token.revoked",
+        client,
+        json!({ "name": token.name }),
+        now,
+    )
 }
 
 /// The owner and key behind a secret, read-only. A revoked key, a deactivated owner and an
@@ -114,7 +132,7 @@ pub fn needs_touch(token: &ApiToken, now: i64) -> bool {
 
 /// `lookup_token`, then records the use (throttled). Needs a write transaction; the API
 /// looks up on a reader and only writes when `needs_touch`.
-#[allow(dead_code)] // the MCP endpoint (ticket 09) authenticates through it
+#[allow(dead_code)] // the servers split it into a read plus a throttled write (api::auth)
 pub fn authenticate_token(tx: &mut dyn Tx, secret: &str, now: i64) -> Result<(User, ApiToken)> {
     let (user, mut token) = lookup_token(tx, secret)?;
     if needs_touch(&token, now) {
@@ -122,6 +140,27 @@ pub fn authenticate_token(tx: &mut dyn Tx, secret: &str, now: i64) -> Result<(Us
         token.last_used_at = Some(now);
     }
     Ok((user, token))
+}
+
+/// An MCP client announced `name` on this key. The first time a key sees a name it has not
+/// used before (version ignored), `token.client_seen` is written and `client_last_seen`
+/// updated, so a key named "Claude Code" used from Cursor shows up. Returns whether it was new.
+/// Self-reported: a signal, not proof (SPEC section 12).
+pub fn note_client(
+    tx: &mut dyn Tx,
+    actor: &User,
+    token: &ApiToken,
+    client: &Client,
+    name: &str,
+    now: i64,
+) -> Result<bool> {
+    if name.is_empty() || token.client_last_seen.as_deref() == Some(name) {
+        return Ok(false);
+    }
+    tx.set_token_client(token.id, name)?;
+    let detail = json!({ "name": token.name, "client": name });
+    audit(tx, actor, token, "token.client_seen", client, detail, now)?;
+    Ok(true)
 }
 
 #[cfg(test)]

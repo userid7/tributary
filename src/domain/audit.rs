@@ -446,6 +446,7 @@ mod tests {
                         at: 21,
                         actor_id: Some(a2.id),
                         actor_via: Some("web".into()),
+                        actor_client: None,
                         space_id: None,
                         action: "user.updated".into(),
                         target_type: Some("user".into()),
