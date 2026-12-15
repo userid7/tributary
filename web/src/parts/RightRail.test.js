@@ -3,6 +3,8 @@ import { render, screen, fireEvent, within } from '@testing-library/svelte'
 import RightRail from './RightRail.svelte'
 import OnThisPage from './OnThisPage.svelte'
 import LinkedFrom from './LinkedFrom.svelte'
+import MentionedIn from './MentionedIn.svelte'
+import MentionedInShowcase from '../dev/showcase/MentionedInShowcase.svelte'
 
 const sampleHeadings = [
   { level: 1, text: 'Page title', id: 'page-title' },
@@ -100,8 +102,115 @@ describe('RightRail', () => {
     rerender({
       headings: [],
       linkedFrom: [],
+      mentionedIn: [],
       currentSpaceKey: 'eng',
     })
     expect(container.querySelector('aside')).toBeNull()
+  })
+
+  it('renders Mentioned in under Linked from when present', () => {
+    render(RightRail, {
+      headings: sampleHeadings,
+      linkedFrom: sampleBacklinks,
+      mentionedIn: [{ id: 31, space_key: 'ops', title: 'Incident checklist', slug: 'incident-checklist' }],
+      currentSpaceKey: 'eng',
+      canEdit: true,
+    })
+
+    const navs = screen.getAllByRole('navigation')
+    expect(navs.map((n) => n.getAttribute('aria-label'))).toEqual([
+      'On this page',
+      'Linked from',
+      'Mentioned in',
+    ])
+    const mentioned = screen.getByRole('navigation', { name: 'Mentioned in' })
+    expect(within(mentioned).getByText('ops')).toBeTruthy()
+    expect(within(mentioned).getByRole('button', { name: 'Link it' })).toBeTruthy()
+  })
+})
+
+describe('MentionedIn', () => {
+  const sampleMentions = [
+    { id: 14, space_key: 'eng', title: 'Checklist', slug: 'checklist' },
+    { id: 22, space_key: 'ops', title: 'On-call rota', slug: 'on-call-rota' },
+  ]
+
+  it('hides when empty and without error', () => {
+    const { container } = render(MentionedIn, {
+      pages: [],
+      currentSpaceKey: 'eng',
+      label: 'Mentioned in',
+      countLabel: () => '',
+    })
+    expect(container.querySelector('nav')).toBeNull()
+  })
+
+  it('shows Link it buttons only when canLink is true and fires onlink', async () => {
+    const onlink = vi.fn()
+    const { rerender } = render(MentionedIn, {
+      pages: sampleMentions,
+      currentSpaceKey: 'eng',
+      label: 'Mentioned in',
+      countLabel: (n) => (n === 1 ? '1 page mentions this' : `${n} pages mention this`),
+      canLink: false,
+      linkLabel: 'Link it',
+      linkingLabel: 'Linking…',
+      onlink,
+    })
+
+    const nav = screen.getByRole('navigation', { name: 'Mentioned in' })
+    expect(within(nav).getByText('2 pages mention this')).toBeTruthy()
+    expect(within(nav).queryByRole('button', { name: 'Link it' })).toBeNull()
+    expect(within(nav).getByText('ops')).toBeTruthy()
+
+    await rerender({
+      pages: sampleMentions,
+      currentSpaceKey: 'eng',
+      label: 'Mentioned in',
+      countLabel: (n) => (n === 1 ? '1 page mentions this' : `${n} pages mention this`),
+      canLink: true,
+      linkLabel: 'Link it',
+      linkingLabel: 'Linking…',
+      onlink,
+    })
+    const buttons = within(nav).getAllByRole('button', { name: 'Link it' })
+    expect(buttons).toHaveLength(2)
+    await fireEvent.click(buttons[0])
+    expect(onlink).toHaveBeenCalledWith(sampleMentions[0])
+  })
+
+  it('shows busy state on the active row and error alert when linking fails', () => {
+    render(MentionedIn, {
+      pages: sampleMentions,
+      currentSpaceKey: 'eng',
+      label: 'Mentioned in',
+      countLabel: (n) => `${n} pages mention this`,
+      canLink: true,
+      linkLabel: 'Link it',
+      linkingLabel: 'Linking…',
+      busyId: 14,
+      errorTitle: "Couldn't link mention.",
+      error: 'Check your connection and try again.',
+    })
+
+    const nav = screen.getByRole('navigation', { name: 'Mentioned in' })
+    const linkingBtn = within(nav).getByRole('button', { name: 'Linking…' })
+    expect(linkingBtn.disabled).toBe(true)
+    expect(linkingBtn.getAttribute('aria-busy')).toBe('true')
+    const otherBtn = within(nav).getByRole('button', { name: 'Link it' })
+    expect(otherBtn.disabled).toBe(true)
+    expect(within(nav).getByRole('alert').textContent).toContain("Couldn't link mention.")
+  })
+})
+
+describe('MentionedInShowcase', () => {
+  it('renders none, some, Link it busy, and error states', () => {
+    render(MentionedInShowcase)
+    expect(screen.getByRole('heading', { name: 'None (hidden when empty)' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Some (editor, interactive Link it)' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Link it busy' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Error' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Linking…' })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't link mention.")
   })
 })
