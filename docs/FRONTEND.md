@@ -57,7 +57,8 @@ web/
       shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
       strings/               UI text, one file per screen, ready for translation
     editor/
-      extensions.js          Tiptap config for standard Markdown (later: wiki links, callouts, footnotes, kept syntax)
+      extensions.js          Tiptap config: standard Markdown plus obsidian.js
+      obsidian.js            Obsidian nodes and marks: callout, highlight, footnote definition, and raw atoms (front matter, wiki links, comments, math, block ids, footnotes)
       Editor.svelte          the editor part, lazy-loaded
       EditorToolbar.svelte   presentational toolbar (items in, clicks out), no Tiptap import
       icons.js               toolbar icons, registered with Icon when the editor chunk loads
@@ -315,7 +316,17 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Save:** sends `{title, markdown, summary, base_version}` where `base_version` is the version loaded. On success it goes to the page. On `409` it shows "Not saved: someone saved this page first" with what to do; on any other failure "Not saved. Your changes are still here. Check your connection and save again.". In every failure the editor, title and summary keep their text and Save works again. A `422` shows under the title.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
-- **Not done here:** callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+- **Not done here:** Mermaid node (ticket 22), callout insert button, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+
+### Built (`web/`, ticket 23: Obsidian Markdown in the editor)
+
+- **`editor/obsidian.js`** adds the Obsidian syntax to the shipped Tiptap config (`extensions.js` spreads `obsidianExtensions()`), using `markdownTokenizer`, `parseMarkdown` and `renderMarkdown` on each node. Editable: `callout` (attributes `type`, `fold`, `title`; body is real blocks; rendered with the same `callout callout-LOOK` classes as the page, always open, title not editable), `highlight` mark (`==text==`), `footnoteDef` (`[^id]: one line`). Raw atoms with a `raw` attribute written back byte for byte (the `rawInline` and `rawBlock` helpers): `frontMatter` (first block only), `wikiLink` (all forms and `![[embed]]`), `inlineComment`, `commentBlock`, `inlineMath`, `mathBlock`, `blockId`, `inlineFootnote`, `footnoteRef`. Atoms are styled in `Editor.svelte` as code-like text from tokens.
+- **The look table** in `obsidian.js` mirrors `look()` in `render.rs`; change both together (DESIGN 5.7).
+- **Seam:** `fixtures/obsidian.md` covers every construct above; `roundtrip.test.js` requires the output to equal it, a second pass to change nothing, each construct to load as its own node, ordinary text with `$`, `^` and `==` not to be hijacked, and an edit inside a callout to keep its marker and title. The Rust `fixtures_survive_the_normaliser` test runs over the same file.
+- **Gotcha:** `@tiptap/markdown` registers custom tokenizers on a marked instance shared by every editor in the page, so a test cannot build a second editor without the Obsidian nodes in the same file.
+- **Editor chunk:** 156.8 KB gzipped (was about 155 KB). Still loaded only with `import()`.
+- **Showcase:** `dev/showcase/ObsidianShowcase.svelte` (every callout type, custom title, folded and open, highlight, hidden comment, math, footnotes; then the same syntax in the live editor).
+- **Not done here:** callout icons (the page shows the tint and the title word, DESIGN 5.7 mentions a 16 px icon that content.css does not draw yet), editing a callout title or fold in the editor, multi-line footnote definitions.
 
 ### Built (`web/`, ticket 21: save conflicts)
 
