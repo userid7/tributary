@@ -4,9 +4,7 @@
   import Input from '../ui/Input.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import Button from '../ui/Button.svelte'
-  import FormAlert from '../ui/FormAlert.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
@@ -26,6 +24,7 @@
   let markdown = $state('')
   let titleError = $state(undefined)
   let alert = $state(undefined)
+  let FormAlert = $state(null)
   let busy = $state(false)
 
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
@@ -73,6 +72,7 @@
     } else if (res.status === 422) {
       titleError = res.message
     } else {
+      FormAlert ??= (await import('../ui/FormAlert.svelte')).default
       alert = { title: t.failTitle, message: t.fail }
     }
   }
@@ -98,14 +98,16 @@
   {:else if status === 'missing'}
     <EmptyState title={pv.notFoundTitle} cause={pv.notFound} action={{ label: sp.home, href: '/' }} />
   {:else if status === 'error'}
-    <ErrorState title={sp.errorTitle} cause={sp.error} action={{ label: pv.retry, onclick: () => load(params.key) }} />
+    {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}
+      <ErrorState title={sp.errorTitle} cause={sp.error} action={{ label: pv.retry, onclick: () => load(params.key) }} />
+    {/await}
   {:else if space.role === 'viewer'}
     <EmptyState title={t.deniedTitle} cause={t.denied} action={{ label: pv.backToSpace, href: base }} />
   {:else}
     <form class="form" onsubmit={submit} novalidate>
       <h1 class="heading">{t.heading}</h1>
       {#if parent}<p class="under">{t.underParent(parent.title)}</p>{/if}
-      {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
+      {#if alert && FormAlert}<FormAlert title={alert.title} message={alert.message} />{/if}
       <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
       <Textarea label={t.markdown} name="markdown" rows={14} bind:value={markdown} />
       <div class="actions">

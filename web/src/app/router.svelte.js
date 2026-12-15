@@ -42,7 +42,7 @@ export function go(to, { replace = false } = {}) {
   const url = new URL(to, location.origin)
   const next = url.pathname + url.search + url.hash
   const current = location.pathname + location.search + location.hash
-  if (next === current && url.pathname === route.path && url.search === route.search) return
+  if (next === current && url.pathname === route.path) return
 
   history[replace ? 'replaceState' : 'pushState'](null, '', next)
   route.path = url.pathname

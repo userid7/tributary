@@ -14,15 +14,13 @@
     adminLabel = 'Administration',
     ontheme = undefined,
     themeLabel = 'Switch theme',
-    search = undefined,
   } = $props()
 </script>
 
 <header class="bar">
   <a class="wordmark" href={profileHref ? '/' : undefined}>Tributary</a>
-  {#if (search ?? profileHref) && session.search}
-    {@const HeaderSearch = session.search}
-    <div class="center"><HeaderSearch /></div>
+  {#if profileHref && session.search}
+    <session.search />
   {/if}
   <div class="who">
     {#if adminHref}<Button variant="ghost" href={adminHref}>{adminLabel}</Button>{/if}
@@ -57,13 +55,6 @@
     flex-shrink: 0;
   }
 
-  .center {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    justify-content: center;
-  }
-
   .who {
     display: flex;
     align-items: center;
@@ -80,10 +71,6 @@
     .bar {
       gap: var(--s-2);
       padding: 0 var(--main-pad-x-mobile);
-    }
-
-    .center {
-      justify-content: flex-end;
     }
   }
 </style>
