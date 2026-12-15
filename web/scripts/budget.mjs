@@ -17,9 +17,20 @@ function walk(key, seen) {
 
 const entry = walk(Object.keys(manifest).find((k) => manifest[k].isEntry), new Set())
 let over = false
+// The editor (Tiptap) is its own chunk, reached only by import(): no screen may pull it in statically.
+const editorKey = Object.keys(manifest).find((k) => k.endsWith('editor/Editor.svelte'))
+const editorChunks = walk(editorKey, new Set())
+for (const k of entry) editorChunks.delete(k)
+const editorBytes = [...editorChunks].reduce((n, k) => n + gzipSync(readFileSync(new URL(manifest[k].file, dist))).length, 0)
+console.log(`editor chunk (loaded on demand, not in any first load): ${(editorBytes / KB).toFixed(1)} KB gzipped`)
 for (const key of Object.keys(manifest).filter((k) => k.includes('screens/')).sort()) {
   let bytes = 0
-  for (const k of walk(key, new Set(entry))) bytes += gzipSync(readFileSync(new URL(manifest[k].file, dist))).length
+  const keys = walk(key, new Set(entry))
+  if (key !== editorKey && keys.has(editorKey)) {
+    console.log(`OVER ${key} imports the editor statically`)
+    over = true
+  }
+  for (const k of keys) bytes += gzipSync(readFileSync(new URL(manifest[k].file, dist))).length
   const bad = bytes > limit(key)
   over ||= bad
   console.log(`${bad ? 'OVER' : 'ok  '} ${(bytes / KB).toFixed(1)} KB / ${limit(key) / KB} KB  ${key}`)

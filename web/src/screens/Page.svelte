@@ -79,7 +79,10 @@
       <div class="title-row">
         <h1 class="title">{page.title}</h1>
         {#if canEdit}
-          <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
+          <div class="title-actions">
+            <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
+            <Button variant="primary" href={`${base}/p/${page.id}-${page.slug}/edit`}>{t.edit}</Button>
+          </div>
         {/if}
       </div>
       <ActorLine
@@ -124,6 +127,11 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--s-3);
+  }
+
+  .title-actions {
+    display: flex;
+    gap: var(--s-2);
   }
 
   .title {
