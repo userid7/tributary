@@ -40,6 +40,8 @@ impl Default for ApiConfig {
     }
 }
 
+pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>;
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
@@ -47,7 +49,7 @@ pub struct AppState {
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
     /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
-    pub tree_cache: Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>,
+    pub tree_cache: TreeCache,
 }
 
 pub fn error_response(err: Error) -> Response {

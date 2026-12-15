@@ -142,8 +142,7 @@ pub fn build_sized(total: usize) -> Vec<PageSpec> {
     for t in &titles {
         by_space.entry(t.0).or_default().push(t.1.clone());
     }
-    for n in 0..filler {
-        let (space, title, indo) = titles[n].clone();
+    for (n, (space, title, indo)) in titles.clone().into_iter().enumerate() {
         let vocab = if indo { &id } else { &en };
         let mut md = format!("# {title}\n\n{}\n", paragraph(&mut rng, vocab, 40));
         for h in 0..rng.below(4) + 1 {
