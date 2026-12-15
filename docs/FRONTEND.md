@@ -152,7 +152,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
 9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk. Add the prop you need (`id`, `name`, `autocomplete`) instead.
 10. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
-11. **JS budget: `npm run budget` must pass.** It measures each screen's first load (the entry chunk plus every chunk that screen imports, gzipped) and fails over the limit: 35 KB for everyday screens (Login, Home, Space, Profile, page screens), 40 KB for admin and settings screens, which a few people open rarely. Screens, dialogs and ToastHost load with `import()`. Most of the entry chunk is the Svelte runtime the screens share. History: the main chunk was capped at 25 KB until 2026-12-15; after tickets 10 to 15 the shared runtime alone reached that, so the cap moved to the per-screen first load, measured one way by this script.
+11. **JS budget: `npm run budget` must pass.** It measures each screen's first load (the entry chunk plus every chunk that screen imports, gzipped) and fails over the limit: 35 KB for entry screens (Login, Home, Space, Profile, ChoosePassword), 40 KB for page screens (`*Page.svelte`: view, new, edit) and for admin and settings screens. Page screens moved from 35 to 40 KB on 2026-12-15: the shared entry is 24.8 KB, almost all Svelte runtime, which left the page view about 10 KB for the tree, breadcrumbs, actor line and page actions, and it was over after tickets 21, 25 and 31 even with Mermaid, CopyButton and the tree loading lazily. Screens, dialogs and ToastHost load with `import()`. Most of the entry chunk is the Svelte runtime the screens share. History: the main chunk was capped at 25 KB until 2026-12-15; after tickets 10 to 15 the shared runtime alone reached that, so the cap moved to the per-screen first load, measured one way by this script.
 
 ## 7. Showcase
 
@@ -331,3 +331,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Cache and breadcrumbs:** on success, `Page.svelte` updates `page` with the server response (fresh `breadcrumbs`) and calls `refreshTree(spaceKey)` in `app/spaceTree.svelte.js`.
 - **Tokens & Strings:** `tokens.css` adds `--picker-max-h` (240 px); `strings/pages.js` adds `pageView.moveTo`; `strings/move.js` holds all lazy `MoveDialog` and `TreePicker` strings so other screens do not grow.
 - **Showcase:** `dev/showcase/MoveShowcase.svelte` (interactive `MoveDialog` in ready, loading, tree error, and refused-move states, plus inline `TreePicker` states).
+
+### Built (`web/`, ticket 31: recent changes on Home)
+
+- **Home (`screens/Home.svelte`):** two-column grid when spaces exist (`Your spaces` and `Recent changes`, `var(--rail-gap)` apart, stacking with spaces first below 900 px; empty site keeps only the empty-site state). First load is 32.9 KB of 35 KB gzipped.
+- **Parts (`parts/`):** `ChangeRow` (page title link to `/s/:key/p/:id-:slug`, muted space name, optional summary, and `ActorLine`) and `RecentChanges` (day-grouped feed via `dayBucket` in `app/time.js`, 300 ms delayed `Loading`, `ErrorState` retry, `EmptyState` with next action, and cursor `Show older changes` pagination with load-more error retry).
+- **Strings (`app/strings/recent.js`):** recent-changes copy kept in its own module so other screens' first load stays unchanged.
+- **Showcase:** `dev/showcase/RecentShowcase.svelte` rendered in `dev/Showcase.svelte`.

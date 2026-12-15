@@ -1,6 +1,7 @@
 <script>
   import Header from '../parts/Header.svelte'
   import SpaceList from '../parts/SpaceList.svelte'
+  import RecentChanges from '../parts/RecentChanges.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -9,13 +10,47 @@
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { home as t } from '../app/strings/spaces.js'
+  import { recent as rt } from '../app/strings/recent.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/account.js'
 
   let status = $state('loading')
   let spaces = $state([])
   let creating = $state(false)
+  let recentStatus = $state('loading')
+  let changes = $state([])
+  let nextCursor = $state(null)
+  let loadingMore = $state(false)
+  let loadMoreError = $state(false)
   let isAdmin = $derived(session.user?.is_site_admin)
+
+  async function loadRecent() {
+    recentStatus = 'loading'
+    loadMoreError = false
+    const res = await api.get('/api/recent')
+    if (res.ok) {
+      changes = Array.isArray(res.data?.changes) ? res.data.changes : []
+      nextCursor = res.data?.next_cursor ?? null
+      recentStatus = 'ready'
+    } else {
+      recentStatus = 'error'
+    }
+  }
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return
+    loadingMore = true
+    loadMoreError = false
+    const res = await api.get(`/api/recent?cursor=${encodeURIComponent(nextCursor)}`)
+    loadingMore = false
+    if (res.ok) {
+      const incoming = Array.isArray(res.data?.changes) ? res.data.changes : []
+      changes = [...changes, ...incoming]
+      nextCursor = res.data?.next_cursor ?? null
+    } else {
+      loadMoreError = true
+    }
+  }
 
   async function load() {
     status = 'loading'
@@ -23,6 +58,7 @@
     if (res.ok) {
       spaces = res.data.spaces
       status = 'ready'
+      if (spaces.length > 0) loadRecent()
     } else {
       status = 'error'
     }
@@ -55,25 +91,58 @@
   themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
 />
 <main class="main">
-  <div class="top">
-    <h1 class="heading">{t.heading}</h1>
-    {#if isAdmin && status === 'ready' && spaces.length > 0}
-      <Button variant="secondary" onclick={() => (creating = true)}>{t.createSpace}</Button>
-    {/if}
-  </div>
-
   {#if status === 'loading'}
-    <Loading variant="rows" label={t.loading} />
+    <div class="spaces-col">
+      <div class="top">
+        <h1 class="heading">{t.heading}</h1>
+      </div>
+      <Loading variant="rows" label={t.loading} />
+    </div>
   {:else if status === 'error'}
-    <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: load }} />
+    <div class="spaces-col">
+      <div class="top">
+        <h1 class="heading">{t.heading}</h1>
+      </div>
+      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: load }} />
+    </div>
   {:else if spaces.length === 0}
-    <EmptyState
-      title={t.emptyTitle}
-      cause={isAdmin ? t.emptyAdmin : t.emptyMember}
-      action={emptyAction}
-    />
+    <div class="spaces-col">
+      <div class="top">
+        <h1 class="heading">{t.heading}</h1>
+      </div>
+      <EmptyState
+        title={t.emptyTitle}
+        cause={isAdmin ? t.emptyAdmin : t.emptyMember}
+        action={emptyAction}
+      />
+    </div>
   {:else}
-    <SpaceList {spaces} label={t.heading} />
+    <div class="columns">
+      <section class="spaces-col" aria-labelledby="spaces-heading">
+        <div class="top">
+          <h1 id="spaces-heading" class="heading">{t.heading}</h1>
+          {#if isAdmin}
+            <Button variant="secondary" onclick={() => (creating = true)}>{t.createSpace}</Button>
+          {/if}
+        </div>
+        <SpaceList {spaces} label={t.heading} />
+      </section>
+
+      <section class="recent-col" aria-labelledby="recent-heading">
+        <div class="top">
+          <h2 id="recent-heading" class="heading">{rt.heading}</h2>
+        </div>
+        <RecentChanges
+          {changes}
+          status={recentStatus}
+          hasMore={Boolean(nextCursor)}
+          {loadingMore}
+          {loadMoreError}
+          onretry={loadRecent}
+          onshowmore={loadMore}
+        />
+      </section>
+    </div>
   {/if}
 </main>
 
@@ -88,12 +157,27 @@
     padding: var(--main-pad-top) var(--main-pad-x);
   }
 
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, calc(var(--content-max) / 2)) minmax(0, var(--content-max));
+    gap: var(--rail-gap);
+    align-items: start;
+  }
+
+  .spaces-col {
+    max-width: calc(var(--content-max) / 2);
+  }
+
+  .recent-col {
+    max-width: var(--content-max);
+  }
+
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
-    max-width: calc(var(--content-max) / 2);
+    min-height: var(--btn-h);
     margin-bottom: var(--s-3);
   }
 
@@ -102,6 +186,13 @@
     font-size: var(--t-h3);
     line-height: var(--t-h3-lh);
     font-weight: 600;
+  }
+
+  @media (max-width: 899px) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s-6);
+    }
   }
 
   @media (max-width: 639px) {

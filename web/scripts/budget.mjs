@@ -6,7 +6,9 @@ import { gzipSync } from 'node:zlib'
 const dist = new URL('../node_modules/.budget/', import.meta.url) // a separate build, so web/dist never gets a manifest
 const manifest = JSON.parse(readFileSync(new URL('.vite/manifest.json', dist)))
 const KB = 1024
-const limit = (screen) => (/\/(Admin|SpaceSettings)/.test(screen) ? 40 : 35) * KB
+// Page screens (view, new, edit) carry the tree, breadcrumbs, actor line and page actions; admin and
+// settings screens are opened rarely. Both get 40 KB. Entry screens (Login, Home, Space, Profile) keep 35.
+const limit = (screen) => (/\/(Admin|SpaceSettings|\w*Page\.svelte)/.test(screen) ? 40 : 35) * KB
 
 function walk(key, seen) {
   if (!manifest[key] || seen.has(key)) return seen

@@ -1,8 +1,8 @@
-use crate::domain::{Error, SpaceId, UserId};
+use crate::domain::{Error, PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    AuditQuery, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, Saved, Session, Tx,
-    UserQuery, UserStatusFilter,
+    AuditQuery, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, RecentQuery, Saved, Session,
+    Tx, UserQuery, UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -30,6 +30,7 @@ pub fn run(open: impl Fn() -> Db) {
         site_admin_flag_and_delete_all_sessions(&open).await;
         groups_membership_and_effective_roles(&open).await;
         audit_query_filters_and_cursor(&open).await;
+        recent_changes_respects_visibility_soft_deletes_and_cursor(&open).await;
     });
 }
 
@@ -1518,4 +1519,218 @@ async fn move_page_updates_parent_and_keeps_positions_dense(open: &impl Fn() -> 
         Err(Error::Storage(_))
     ));
     let _ = ops;
+}
+
+async fn recent_changes_respects_visibility_soft_deletes_and_cursor(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, ops, hr, g_eng) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let ops = tx.create_space(&NewSpace {
+                key: "ops".into(),
+                name: "Operations".into(),
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            let g_eng = tx.create_group(&NewGroup {
+                name: "Eng Readers".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g_eng, bob)?;
+            tx.set_group_role(eng, g_eng, Role::Viewer)?;
+            tx.set_user_role(ops, bob, Role::Editor)?;
+            Ok((bob, carol, ops, hr, g_eng))
+        })
+        .await
+        .unwrap();
+
+    // Create pages across eng, ops, and hr (including updates, same-timestamp tie-break, and soft delete).
+    let (p_eng1, p_ops1, p_ops2, p_hr1) = db
+        .write(move |tx| {
+            let mut w1 = new_page(eng, alice, "Runbook", "v1");
+            w1.now = 100;
+            w1.via = Some("Claude Code".into());
+            w1.summary = "init runbook".into();
+            let p_eng1 = tx.save_page(&w1)?.id;
+
+            let mut w2 = new_page(ops, bob, "Alerts", "v1");
+            w2.now = 200;
+            w2.via = None;
+            w2.summary = "initial alerts".into();
+            let p_ops1 = tx.save_page(&w2)?.id;
+
+            // Update Alerts to v2 at t=300: only the newest version (v2) should appear.
+            tx.save_page(&PageWrite {
+                id: Some(p_ops1),
+                space_id: ops,
+                parent_id: None,
+                position: 0,
+                slug: "alerts-v2".into(),
+                title: "Alerts v2".into(),
+                body: "v2".into(),
+                base_version: Some(1),
+                actor_id: alice,
+                via: Some("Codex".into()),
+                summary: "add paging".into(),
+                now: 300,
+            })?;
+
+            // Same timestamp t=300 on another visible page, and a hidden page in hr at t=400.
+            let mut w3 = new_page(ops, bob, "OnCall", "v1");
+            w3.now = 300;
+            w3.via = None;
+            w3.summary = "rotation".into();
+            let p_ops2 = tx.save_page(&w3)?.id;
+
+            let mut w4 = new_page(hr, alice, "Salaries", "secret");
+            w4.now = 400;
+            w4.via = None;
+            w4.summary = "private".into();
+            let p_hr1 = tx.save_page(&w4)?.id;
+
+            // Soft-deleted page in eng must never appear.
+            let mut w5 = new_page(eng, alice, "Trashed", "bye");
+            w5.now = 500;
+            let p_trashed = tx.save_page(&w5)?.id;
+            tx.set_deleted(p_trashed, Some(alice), 501)?;
+
+            Ok((p_eng1, p_ops1, p_ops2, p_hr1))
+        })
+        .await
+        .unwrap();
+
+    // Carol has no roles anywhere: sees nothing.
+    let carol_rows = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: carol,
+                site_admin: false,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(carol_rows.is_empty());
+
+    // Bob sees eng (via group) and ops (direct), never hr or trashed.
+    // Ordered by updated_at DESC, page_id DESC: (300, p_ops2), (300, p_ops1), (100, p_eng1).
+    let bob_rows = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: bob,
+                site_admin: false,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    let bob_ids: Vec<PageId> = bob_rows.iter().map(|c| c.page_id).collect();
+    assert_eq!(bob_ids, vec![p_ops2, p_ops1, p_eng1]);
+    assert_eq!(bob_rows[1].title, "Alerts v2");
+    assert_eq!(bob_rows[1].slug, "alerts-v2");
+    assert_eq!(bob_rows[1].space_key, "ops");
+    assert_eq!(bob_rows[1].space_name, "Operations");
+    assert_eq!(bob_rows[1].version, 2);
+    assert_eq!(bob_rows[1].actor_display_name, "Alice");
+    assert_eq!(bob_rows[1].via.as_deref(), Some("Codex"));
+    assert_eq!(bob_rows[1].at, 300);
+    assert_eq!(bob_rows[1].summary, "add paging");
+
+    // Keyset cursor at (300, p_ops2) continues seamlessly with (300, p_ops1), (100, p_eng1).
+    let bob_page2 = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: bob,
+                site_admin: false,
+                before: Some((300, p_ops2)),
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_page2.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+        vec![p_ops1, p_eng1]
+    );
+
+    // Site admin sees hr too.
+    let alice_rows = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: alice,
+                site_admin: true,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        alice_rows.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+        vec![p_hr1, p_ops2, p_ops1, p_eng1]
+    );
+
+    // Soft-deleting the group stops eng from appearing for bob immediately.
+    db.write(move |tx| tx.soft_delete_group(g_eng, 600))
+        .await
+        .unwrap();
+    let bob_after_group_delete = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: bob,
+                site_admin: false,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_after_group_delete
+            .iter()
+            .map(|c| c.page_id)
+            .collect::<Vec<_>>(),
+        vec![p_ops2, p_ops1]
+    );
+
+    // Deactivated site admin sees nothing.
+    db.write(move |tx| tx.set_deactivated(alice, Some(700)))
+        .await
+        .unwrap();
+    let deactivated_rows = db
+        .read(move |tx| {
+            tx.recent_changes(&RecentQuery {
+                user_id: alice,
+                site_admin: true,
+                before: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(deactivated_rows.is_empty());
 }

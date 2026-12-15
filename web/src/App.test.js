@@ -6,6 +6,7 @@ import App from './App.svelte'
 // finishing (and loading CSS) after the test environment is torn down.
 import './parts/MermaidBlock.svelte'
 import './ui/CopyButton.svelte'
+import './editor/Editor.svelte'
 import { route, go } from './app/router.svelte.js'
 import { pushToast, clearToasts } from './ui/toast.svelte.js'
 import { session } from './app/session.svelte.js'

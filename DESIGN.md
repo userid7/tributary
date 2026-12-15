@@ -437,8 +437,8 @@ Fixed already:
 
 Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 px apart; on phone they stack, spaces first. No sidebar.
 - Space row: the 28 px space tile, name (600), key in Mono `--ink-muted`, and on the right your role and the page count. The whole row is a link.
-- Change row: 24 px initials avatar, page title as an `--action` link with "in <space>" muted, then the actor line (§5.3). Grouped under day labels, "Show older changes" at the end.
-- Until the recent-changes ticket (31) lands, Home is the spaces column alone. The page count in the space row arrives with pages (ticket 18).
+- Change row: 24 px initials avatar, page title as an `--action` link with "in <space>" muted, optional summary, then the actor line (§5.3). Grouped under day labels (Today, Yesterday, or date), "Show older changes" at the end.
+- Built in ticket 31: when the user has spaces, Home shows the two-column layout (`Your spaces` and `Recent changes`, stacking on narrow screens with spaces first), 300 ms delayed loading rows, error retry, and an empty state ("No changes yet. Edits by you and your team will show up here. Open a space to create the first page."). An empty site keeps only the empty-site state. The page count in the space row arrives separately.
 - A site admin's **Create space** is secondary. The only primary on Home is **Create the first space** on an empty site.
 
 ### 5.16 Settings tabs and admin shell
