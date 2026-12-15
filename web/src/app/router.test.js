@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { route, go, matchRoute } from './router.svelte.js'
@@ -73,5 +73,28 @@ describe('router', () => {
       params: { slug: 'wiki' },
     })
     expect(matchRoute(routes, '/unknown')).toBeNull()
+  })
+
+  it('tracks route.hash and scrolls to decoded heading and block anchors on go', async () => {
+    const heading = document.createElement('h2')
+    heading.id = 'rollback-plan'
+    heading.scrollIntoView = vi.fn()
+    const block = document.createElement('p')
+    block.id = '^step-3'
+    block.scrollIntoView = vi.fn()
+    document.body.append(heading, block)
+
+    go('/spaces/eng')
+    go('/spaces/eng#rollback-plan')
+    expect(route.hash).toBe('#rollback-plan')
+    expect(heading.scrollIntoView).toHaveBeenCalledTimes(1)
+
+    go('/spaces/other#%5Estep-3')
+    await tick()
+    expect(route.hash).toBe('#%5Estep-3')
+    expect(block.scrollIntoView).toHaveBeenCalledTimes(1)
+
+    heading.remove()
+    block.remove()
   })
 })

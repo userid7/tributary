@@ -49,6 +49,12 @@ fn page_json(v: &PageView) -> Value {
         "breadcrumbs": v.breadcrumbs.iter()
             .map(|n| json!({ "id": n.id.0, "title": n.title, "slug": n.slug }))
             .collect::<Vec<_>>(),
+        "headings": v.headings.iter()
+            .map(|h| json!({ "level": h.level, "text": h.text, "id": h.anchor }))
+            .collect::<Vec<_>>(),
+        "linked_from": v.linked_from.iter()
+            .map(|p| json!({ "id": p.id.0, "space_key": p.space_key, "title": p.title, "slug": p.slug }))
+            .collect::<Vec<_>>(),
         "updated_by": v.updated_by_name,
         "updated_via": p.updated_via,
         "updated_at": p.updated_at,
@@ -1439,6 +1445,178 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[tokio::test]
+    async fn get_page_returns_headings_visible_backlinks_and_hides_secret_space_links() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let sa = crate::domain::auth::create_user(tx, "sa", "Site Admin", PW, true, 1)?;
+            let vw = crate::domain::auth::create_user(tx, "vw", "Viewer", PW, false, 1)?;
+            let hrv = crate::domain::auth::create_user(tx, "hrv", "HR Viewer", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, vw, Role::Viewer)?;
+            tx.set_user_role(hr, hrv, Role::Viewer)?;
+            let _ = sa;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let app = router(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let sa = login(&app, "sa").await;
+        let vw = login(&app, "vw").await;
+        let hrv = login(&app, "hrv").await;
+
+        let post = |path: &str, cookie: &str, body: Value| {
+            Request::post(path)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+
+        let target = json_body(
+            app.clone()
+                .oneshot(post(
+                    "/api/spaces/eng/pages",
+                    &sa,
+                    json!({ "title": "Deploy", "markdown": "## Rollback\n\n### Steps\n\nPara ^p1" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let target_id = target["page"]["id"].as_i64().unwrap();
+
+        let secret = json_body(
+            app.clone()
+                .oneshot(post(
+                    "/api/spaces/hr/pages",
+                    &sa,
+                    json!({ "title": "Payroll", "markdown": "See [[eng:Deploy]]" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let secret_id = secret["page"]["id"].as_i64().unwrap();
+
+        let linker = json_body(
+            app.clone()
+                .oneshot(post(
+                    "/api/spaces/eng/pages",
+                    &sa,
+                    json!({
+                        "title": "Runbook",
+                        "markdown": "[[Deploy#Rollback|go]] [[Deploy#^p1]] [[hr:Payroll]] [[nosuch:Payroll]] [[Missing]]",
+                    }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let linker_id = linker["page"]["id"].as_i64().unwrap();
+
+        // Viewer in eng reads Deploy: sees headings and Runbook backlink only (never Payroll from hr).
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/spaces/eng/pages/{target_id}"))
+                    .header(header::COOKIE, &vw)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = json_body(res).await;
+        assert_eq!(
+            body["page"]["headings"],
+            json!([
+                { "level": 2, "text": "Rollback", "id": "rollback" },
+                { "level": 3, "text": "Steps", "id": "steps" },
+            ])
+        );
+        assert_eq!(
+            body["page"]["linked_from"],
+            json!([
+                { "id": linker_id, "space_key": "eng", "title": "Runbook", "slug": "runbook" }
+            ])
+        );
+
+        // Site admin sees both Payroll (hr) and Runbook (eng) in linked_from.
+        let sa_body = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get(format!("/api/spaces/eng/pages/{target_id}"))
+                        .header(header::COOKIE, &sa)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            sa_body["page"]["linked_from"],
+            json!([
+                { "id": secret_id, "space_key": "hr", "title": "Payroll", "slug": "payroll" },
+                { "id": linker_id, "space_key": "eng", "title": "Runbook", "slug": "runbook" }
+            ])
+        );
+
+        // Viewer in eng reads Runbook: resolved links work, hr:Payroll reveals nothing.
+        let link_body = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get(format!("/api/spaces/eng/pages/{linker_id}"))
+                        .header(header::COOKIE, &vw)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let html = link_body["page"]["html"].as_str().unwrap();
+        assert!(html.contains(&format!("/s/eng/p/{target_id}-deploy#rollback")));
+        assert!(html.contains(&format!("/s/eng/p/{target_id}-deploy#%5Ep1")));
+        assert!(!html.contains(&format!("/s/hr/p/{secret_id}")));
+        assert!(html.contains("data-title=\"Payroll\" data-space=\"hr\""));
+        assert!(html.contains("data-title=\"Payroll\" data-space=\"nosuch\""));
+
+        // HR viewer reading Payroll sees no backlink from eng.
+        let hr_body = json_body(
+            app.oneshot(
+                Request::get(format!("/api/spaces/hr/pages/{secret_id}"))
+                    .header(header::COOKIE, &hrv)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(hr_body["page"]["linked_from"], json!([]));
     }
 
     #[tokio::test]

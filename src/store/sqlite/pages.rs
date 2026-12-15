@@ -2,7 +2,7 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    DeletedSubtree, Page, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
+    DeletedSubtree, Page, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
     RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TrashEntry, TreeNode, VersionMeta,
 };
 
@@ -307,6 +307,47 @@ impl PageStore for SqliteTx<'_> {
             .map_err(storage_err)?;
         let rows = stmt
             .query_map([to.0], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn backlinks(&mut self, to: PageId, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.id, s.key, p.title, p.slug
+                 FROM page_links l
+                 JOIN pages p ON p.id = l.from_page
+                 JOIN spaces s ON s.id = p.space_id
+                 WHERE l.to_page = ?1
+                   AND p.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND EXISTS (
+                     SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                   )
+                   AND (?3 OR EXISTS (
+                     SELECT 1 FROM space_roles r
+                     WHERE r.space_id = s.id AND (
+                       r.user_id = ?2
+                       OR r.group_id IN (
+                         SELECT gm.group_id FROM group_members gm
+                         JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                         WHERE gm.user_id = ?2
+                       )
+                     )
+                   ))
+                 ORDER BY p.title COLLATE NOCASE, p.id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![to.0, user_id.0, site_admin], |r| {
+                Ok(PageRef {
+                    id: PageId(r.get(0)?),
+                    space_key: r.get(1)?,
+                    title: r.get(2)?,
+                    slug: r.get(3)?,
+                })
+            })
             .map_err(storage_err)?;
         rows.map(|r| r.map_err(storage_err)).collect()
     }

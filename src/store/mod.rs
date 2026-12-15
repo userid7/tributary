@@ -110,6 +110,15 @@ pub struct TreeNode {
     pub title: String,
 }
 
+/// Minimal live-page reference used for backlinks and link lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageRef {
+    pub id: PageId,
+    pub space_key: String,
+    pub title: String,
+    pub slug: String,
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashEntry {
@@ -311,6 +320,8 @@ pub trait PageStore {
     fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()>;
     /// Pages that link to `to`, live only, as written by the last save.
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
+    /// Live pages in live spaces visible to `user_id` that link to `to`, ordered by title then id.
+    fn backlinks(&mut self, to: PageId, user_id: UserId, site_admin: bool) -> Result<Vec<PageRef>>;
     /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
     /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.

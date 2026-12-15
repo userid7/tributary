@@ -35,6 +35,8 @@ const page = (over = {}) => ({
   updated_by: 'Alice',
   updated_via: 'Claude Code',
   updated_at: Math.floor(Date.now() / 1000) - 7200,
+  headings: [],
+  linked_from: [],
   ...over,
 })
 
@@ -242,6 +244,61 @@ describe('Page view', () => {
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(treeCalls).toBe(1)
+  })
+
+  it('shows the right rail with On this page and Linked from and jumps to anchors', async () => {
+    as((url) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, {
+          page: page({
+            html: '<h2 id="rollback">Rollback</h2><p id="^s1">Undo step</p><p><a class="wikilink" href="/s/eng/p/8-notes#%5Eb2">Jump to Notes</a></p>',
+            headings: [
+              { level: 1, text: 'Deploys', id: 'deploys' },
+              { level: 2, text: 'Rollback', id: 'rollback' },
+            ],
+            linked_from: [{ id: 8, space_key: 'eng', title: 'Notes', slug: 'notes' }],
+          }),
+        })
+      }
+      if (url === '/api/spaces/eng/pages/8') {
+        return json(200, {
+          page: page({
+            id: 8,
+            title: 'Notes',
+            slug: 'notes',
+            html: '<p id="^b2">Target block</p>',
+            headings: [],
+            linked_from: [],
+          }),
+        })
+      }
+    })
+
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    try {
+      render(App)
+      const rail = await screen.findByRole('complementary', { name: 'Page navigation and backlinks' })
+      const toc = within(rail).getByRole('navigation', { name: 'On this page' })
+      expect(within(toc).getByRole('link', { name: 'Rollback' }).getAttribute('href')).toBe('#rollback')
+      const backlinks = within(rail).getByRole('navigation', { name: 'Linked from' })
+      expect(within(backlinks).getByRole('link', { name: 'Notes' }).getAttribute('href')).toBe('/s/eng/p/8-notes')
+
+      // Clicking a resolved wiki link with a block fragment navigates and scrolls to the ^b2 element.
+      await fireEvent.click(screen.getByRole('link', { name: 'Jump to Notes' }))
+      await screen.findByRole('heading', { name: 'Notes' })
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalled())
+      const scrolledEl = scrollSpy.mock.instances.at(-1)
+      expect(scrolledEl?.id).toBe('^b2')
+    } finally {
+      scrollSpy.mockRestore()
+    }
+  })
+
+  it('hides the right rail when headings and backlinks are empty', async () => {
+    as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page() }))
+    render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    expect(screen.queryByRole('complementary', { name: 'Page navigation and backlinks' })).toBeNull()
   })
 })
 

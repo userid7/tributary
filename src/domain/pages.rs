@@ -7,12 +7,12 @@ use serde_json::json;
 
 use crate::domain::auth::Client;
 use crate::domain::diff::{self, Diff};
-use crate::domain::markdown::{self, wiki_links};
+use crate::domain::markdown::{self, Heading, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result};
 use crate::store::{
-    NewAuditEvent, Page, PageVersion, PageWrite, RecentChange, RecentQuery, Space, TrashEntry,
-    TreeNode, Tx, User, VersionMeta,
+    NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery, Space,
+    TrashEntry, TreeNode, Tx, User, VersionMeta,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -41,6 +41,10 @@ pub struct PageView {
     pub html: String,
     /// Ancestors, top-most first.
     pub breadcrumbs: Vec<TreeNode>,
+    /// Headings in document order for "On this page".
+    pub headings: Vec<Heading>,
+    /// Live pages in spaces visible to the reader that link here.
+    pub linked_from: Vec<PageRef>,
     /// Display name of whoever saved this version.
     pub updated_by_name: String,
 }
@@ -409,6 +413,8 @@ pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<
             .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
     });
     let breadcrumbs = tx.ancestors(id)?;
+    let headings = markdown::headings(&page.body);
+    let linked_from = tx.backlinks(id, actor.id, actor.is_site_admin)?;
     let updated_by_name = tx
         .user(page.updated_by)?
         .map(|u| u.display_name)
@@ -419,6 +425,8 @@ pub fn get_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<
         role: view.role,
         html,
         breadcrumbs,
+        headings,
+        linked_from,
         updated_by_name,
     })
 }
@@ -430,6 +438,9 @@ type Resolved = HashMap<(Option<String>, String), Option<(PageId, String)>>;
 fn resolve_links(tx: &mut dyn Tx, actor: &User, here: &Space, md: &str) -> Result<Resolved> {
     let mut out = Resolved::new();
     for l in wiki_links(md) {
+        if l.title.is_empty() {
+            continue;
+        }
         let k = (l.space_key.clone(), l.title.clone());
         if out.contains_key(&k) {
             continue;
@@ -2062,6 +2073,157 @@ mod tests {
                     .await,
                 Err(Error::Invalid(_))
             ));
+        });
+    }
+
+    #[test]
+    fn get_page_returns_headings_visible_backlinks_and_hides_inaccessible_spaces() {
+        block_on(async {
+            let (db, ed, vw, _) = world().await;
+            let sa = user(&db, "sa", true).await;
+            let hr_viewer = user(&db, "hrv", false).await;
+            let hv_id = hr_viewer.id;
+            db.write(move |tx| {
+                let hr = tx.space_id_by_key("hr")?.unwrap();
+                tx.set_user_role(hr, hv_id, Role::Viewer)
+            })
+            .await
+            .unwrap();
+
+            // Target in eng with headings (h2, h3, duplicate) and a block id.
+            let target = make(
+                &db,
+                &ed,
+                "eng",
+                None,
+                "Deploy guide",
+                "# Top\n\n## Rollback plan\n\n### Step one\n\n## Rollback plan\n\nNote ^b1\n",
+            )
+            .await
+            .unwrap();
+
+            // Secret page in hr.
+            let secret = make(&db, &sa, "hr", None, "Secret", "## Secret heading\n")
+                .await
+                .unwrap();
+
+            // Page in eng created by sa (who can see both eng and hr) linking in every form,
+            // plus a link into hr:Secret and a missing space/page.
+            let linker = make(
+                &db,
+                &sa,
+                "eng",
+                None,
+                "Runbook",
+                "[[Deploy guide]] [[Deploy guide#Rollback plan]] [[Deploy guide#^b1]] [[Deploy guide|label]] [[hr:Secret]] [[nosuch:Secret]] [[Missing]]",
+            )
+            .await
+            .unwrap();
+
+            // Page in hr linking to eng:Deploy guide (hidden from vw who has no role in hr).
+            let hr_linker = make(
+                &db,
+                &sa,
+                "hr",
+                None,
+                "HR Audit",
+                "See [[eng:Deploy guide]].",
+            )
+            .await
+            .unwrap();
+
+            // Deleted page in eng linking to Deploy guide (must not appear in linked_from).
+            let gone = make(&db, &ed, "eng", None, "Old Linker", "[[Deploy guide]]")
+                .await
+                .unwrap();
+            let gone_id = gone.page.id;
+            let ed_id = ed.id;
+            db.write(move |tx| tx.set_deleted(gone_id, Some(ed_id), 120))
+                .await
+                .unwrap();
+
+            // Viewer in eng reads target: sees headings and ONLY visible live backlink (Runbook), never HR Audit or Old Linker.
+            let t_vw = get(&db, &vw, "eng", target.page.id).await.unwrap();
+            let heading_tuples: Vec<_> = t_vw
+                .headings
+                .iter()
+                .map(|h| (h.level, h.text.as_str(), h.anchor.as_str()))
+                .collect();
+            assert_eq!(
+                heading_tuples,
+                vec![
+                    (1, "Top", "top"),
+                    (2, "Rollback plan", "rollback-plan"),
+                    (3, "Step one", "step-one"),
+                    (2, "Rollback plan", "rollback-plan-1"),
+                ]
+            );
+            assert_eq!(
+                t_vw.linked_from,
+                vec![crate::store::PageRef {
+                    id: linker.page.id,
+                    space_key: "eng".into(),
+                    title: "Runbook".into(),
+                    slug: "runbook".into(),
+                }]
+            );
+
+            // Site admin sees both Runbook (eng) and HR Audit (hr) in linked_from.
+            let t_sa = get(&db, &sa, "eng", target.page.id).await.unwrap();
+            assert_eq!(
+                t_sa.linked_from.iter().map(|p| p.id).collect::<Vec<_>>(),
+                vec![hr_linker.page.id, linker.page.id]
+            );
+
+            // Viewer in eng reads Runbook: every form resolves with matching anchors,
+            // Missing renders as wikilink-missing, and hr:Secret is byte-identical to nosuch:Secret.
+            let l_vw = get(&db, &vw, "eng", linker.page.id).await.unwrap();
+            let base = page_path("eng", target.page.id, &target.page.slug);
+            assert!(
+                l_vw.html
+                    .contains(&format!("href=\"{base}\">Deploy guide</a>")),
+                "{}",
+                l_vw.html
+            );
+            assert!(
+                l_vw.html.contains(&format!(
+                    "href=\"{base}#rollback-plan\">Deploy guide &gt; Rollback plan</a>"
+                )),
+                "{}",
+                l_vw.html
+            );
+            assert!(
+                l_vw.html
+                    .contains(&format!("href=\"{base}#%5Eb1\">Deploy guide</a>")),
+                "{}",
+                l_vw.html
+            );
+            assert!(
+                l_vw.html.contains(&format!("href=\"{base}\">label</a>")),
+                "{}",
+                l_vw.html
+            );
+            assert!(l_vw.html.contains("data-title=\"Missing\">Missing</span>"));
+            assert!(!l_vw.html.contains(&format!("/s/hr/p/{}", secret.page.id.0)));
+            let hidden_span = "<span class=\"wikilink wikilink-missing\" data-title=\"Secret\" data-space=\"hr\">Secret</span>";
+            let missing_span = "<span class=\"wikilink wikilink-missing\" data-title=\"Secret\" data-space=\"nosuch\">Secret</span>";
+            assert!(l_vw.html.contains(hidden_span), "{}", l_vw.html);
+            assert!(l_vw.html.contains(missing_span), "{}", l_vw.html);
+            assert_eq!(
+                hidden_span.replace("hr", "X"),
+                missing_span.replace("nosuch", "X")
+            );
+
+            // HR viewer reading Secret sees no backlinks from eng (invisible space).
+            let s_hr = get(&db, &hr_viewer, "hr", secret.page.id).await.unwrap();
+            assert!(s_hr.linked_from.is_empty());
+
+            // Updating Runbook removes its backlink from Deploy guide.
+            edit(&db, &ed, linker.page.id, None, "no links anymore", 1)
+                .await
+                .unwrap();
+            let t_after = get(&db, &vw, "eng", target.page.id).await.unwrap();
+            assert!(t_after.linked_from.is_empty());
         });
     }
 }

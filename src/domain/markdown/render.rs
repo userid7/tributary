@@ -117,6 +117,27 @@ fn formatter<'a>(
 }
 
 fn wiki_link(cx: &mut Context<State<'_>>, link: &WikiLink) -> fmt::Result {
+    if link.space_key.is_none()
+        && link.title.is_empty()
+        && (link.heading.is_some() || link.block.is_some())
+    {
+        let fragment = match (&link.heading, &link.block) {
+            (Some(h), _) => format!("#{}", heading_slug(h)),
+            (_, Some(b)) => format!("#^{b}"),
+            _ => String::new(),
+        };
+        let shown = link
+            .label
+            .as_deref()
+            .or(link.heading.as_deref())
+            .map(String::from)
+            .unwrap_or_else(|| format!("^{}", link.block.as_deref().unwrap_or_default()));
+        cx.write_str("<a class=\"wikilink\" href=\"")?;
+        cx.escape_href(&fragment)?;
+        cx.write_str("\">")?;
+        cx.escape(&shown)?;
+        return cx.write_str("</a>");
+    }
     let shown = link
         .label
         .clone()
