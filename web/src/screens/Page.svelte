@@ -3,7 +3,6 @@
   import SpaceTree from '../parts/SpaceTree.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import ActorLine from '../parts/ActorLine.svelte'
-  import PageContent from '../parts/PageContent.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
@@ -20,10 +19,12 @@
 
   let status = $state('loading')
   let page = $state(null)
+  let PageContent = $state(null)
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
+  let pagePath = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let crumbs = $derived(
     page
@@ -45,6 +46,9 @@
     if (res.ok) {
       page = res.data.page
       status = 'ready'
+      if (page.html.includes('<pre') && !PageContent) {
+        import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
+      }
       const current = `${pageId}-${page.slug}`
       if (params.page !== current) go(`${base}/p/${current}`, { replace: true })
     } else {
@@ -83,30 +87,36 @@
       <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
       <div class="title-row">
         <h1 class="title">{page.title}</h1>
-        {#if canEdit}
-          <div class="title-actions">
+        <div class="title-actions">
+          <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
+          {#if canEdit}
             <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
-            <Button variant="primary" href={`${base}/p/${page.id}-${page.slug}/edit`}>{t.edit}</Button>
-          </div>
-        {/if}
+            <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
+          {/if}
+        </div>
       </div>
       <ActorLine
         prefix={page.version === 1 ? actor.created : actor.edited}
         name={page.updated_by}
         viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
         version={page.version}
+        versionHref={`${pagePath}/diff?to=${page.version}`}
         at={page.updated_at}
       />
-      <PageContent
-        html={page.html}
-        copyLabel={c.copy}
-        copiedLabel={c.copied}
-        diagramLabel={c.diagram}
-        openDiagramLabel={c.openDiagram}
-        loadingDiagramLabel={c.loadingDiagram}
-        diagramErrorTitle={c.diagramError}
-        closeDialogLabel={c.close}
-      />
+      {#if PageContent}
+        <PageContent
+          html={page.html}
+          copyLabel={c.copy}
+          copiedLabel={c.copied}
+          diagramLabel={c.diagram}
+          openDiagramLabel={c.openDiagram}
+          loadingDiagramLabel={c.loadingDiagram}
+          diagramErrorTitle={c.diagramError}
+          closeDialogLabel={c.close}
+        />
+      {:else}
+        <div class="content">{@html page.html}</div>
+      {/if}
     </article>
   {/if}
   </main>
