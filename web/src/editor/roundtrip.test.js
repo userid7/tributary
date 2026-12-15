@@ -28,7 +28,7 @@ const tidy = (md) => md.replace(/\n{3,}/g, '\n\n').trim() + '\n'
 
 describe('editor Markdown round trip', () => {
   it('has fixtures for every required construct', () => {
-    expect(fixtures.sort()).toEqual(['code.md', 'headings.md', 'inline.md', 'lists.md', 'obsidian.md', 'table.md', 'tasks.md'])
+    expect(fixtures.sort()).toEqual(['code.md', 'headings.md', 'inline.md', 'lists.md', 'mermaid.md', 'obsidian.md', 'table.md', 'tasks.md'])
   })
 
   it.each(fixtures)('%s: output equals input, and a second pass changes nothing', (name) => {
@@ -50,6 +50,22 @@ describe('editor Markdown round trip', () => {
       'blockId', 'inlineFootnote', 'footnoteRef', 'footnoteDef', 'highlight']) {
       expect(kinds, k).toContain(k)
     }
+  })
+
+  it('loads fenced mermaid blocks as codeBlock nodes with language mermaid and preserves them verbatim', () => {
+    const editor = new Editor({ extensions: extensions(), content: files['./fixtures/mermaid.md'], contentType: 'markdown' })
+    open.push(editor)
+    const mermaidBlocks = []
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === 'codeBlock' && n.attrs.language === 'mermaid') {
+        mermaidBlocks.push(n.textContent)
+      }
+    })
+    expect(mermaidBlocks).toHaveLength(3)
+    expect(mermaidBlocks[0]).toContain('flowchart LR')
+    expect(mermaidBlocks[1]).toContain('sequenceDiagram')
+    expect(mermaidBlocks[2]).toContain('stateDiagram-v2')
+    expect(tidy(editor.getMarkdown())).toBe(files['./fixtures/mermaid.md'])
   })
 
   it('does not hijack ordinary text that looks a little like Obsidian syntax', () => {
