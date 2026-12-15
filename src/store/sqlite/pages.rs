@@ -1,7 +1,7 @@
 use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
-use crate::store::{Page, PageStore, PageWrite, Saved, TreeNode};
+use crate::store::{Page, PageStore, PageVersion, PageWrite, Saved, TreeNode};
 
 use super::{SqliteTx, storage_err};
 
@@ -123,6 +123,42 @@ impl PageStore for SqliteTx<'_> {
                 })
             }
         }
+    }
+
+    fn page_version(&mut self, id: PageId, version: u32) -> Result<Option<PageVersion>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT title, body_zstd, author_id, via, created_at
+                 FROM page_versions WHERE page_id = ?1 AND version = ?2",
+                params![id.0, version],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(storage_err)?;
+        let Some((title, zstd_body, author, via, created_at)) = row else {
+            return Ok(None);
+        };
+        let body = zstd::decode_all(zstd_body.as_slice())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .ok_or(Error::Invalid("stored version is unreadable"))?;
+        Ok(Some(PageVersion {
+            version,
+            title,
+            body,
+            author_id: UserId(author),
+            via,
+            created_at,
+        }))
     }
 
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()> {

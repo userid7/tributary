@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use crate::domain::auth::Client;
+use crate::domain::diff::{self, Diff};
 use crate::domain::markdown::{self, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result};
@@ -201,6 +202,42 @@ pub fn update_page(
         ip: client.ip.clone(),
     })?;
     get_page(tx, actor, key, id)
+}
+
+/// What the save-conflict screen needs once `update_page` said `Error::Conflict` (SPEC section 9).
+#[derive(Debug, Clone)]
+pub struct ConflictView {
+    /// The page as it is now, with who saved it and when.
+    pub current: PageView,
+    /// What others changed: the version you started from -> the current version.
+    pub theirs: Diff,
+    /// What saving would change: the current version -> your text.
+    pub yours: Diff,
+}
+
+/// Editors and above, so it shows nothing `get_page` would not. `base_version` is the version
+/// the editor started from; if it no longer exists the "theirs" diff starts from empty text.
+pub fn conflict_view(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: PageId,
+    base_version: u32,
+    markdown: &str,
+) -> Result<ConflictView> {
+    spaces::require_role(tx, actor, key, Role::Editor)?;
+    let current = get_page(tx, actor, key, id)?;
+    let base = tx
+        .page_version(id, base_version)?
+        .map(|v| v.body)
+        .unwrap_or_default();
+    let theirs = diff::diff(&base, &current.page.body);
+    let yours = diff::diff(&current.page.body, &markdown::normalise(markdown));
+    Ok(ConflictView {
+        current,
+        theirs,
+        yours,
+    })
 }
 
 /// Viewers and above. A page id from another space, a deleted page and a space you cannot

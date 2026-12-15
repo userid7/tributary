@@ -62,6 +62,7 @@ src/
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [planned]
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
+    diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O
     markdown/          [exists] pure functions over &str, no I/O
       mod.rs           wiki_links(), headings(), shared comrak options; re-exports the interface below
       normalise.rs     normalise(md): undo editor escaping, collapse blank runs (ported from M0)
