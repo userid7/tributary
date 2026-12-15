@@ -399,3 +399,28 @@ fn obsidian_fixture_renders_and_lists_its_links() {
     assert_eq!(wiki_links(OBSIDIAN).len(), 5);
     assert_eq!(headings(OBSIDIAN).len(), 2);
 }
+
+/// Exactly what Tiptap emits for `See [[Page]] and [[eng:Other|label]]` (web/src/editor/roundtrip.test.js).
+#[test]
+fn editor_escaped_links_are_restored() {
+    let editor_out = "See \\[\\[Page\\]\\] and \\[\\[eng:Other|label\\]\\]\n\n\n\nend";
+    assert_eq!(
+        normalise(editor_out),
+        "See [[Page]] and [[eng:Other|label]]\n\nend\n"
+    );
+}
+
+/// The Rust half of the editor round-trip seam: the standard Markdown fixtures that Tiptap
+/// reproduces unchanged (web/src/editor/roundtrip.test.js) are also left alone by the server.
+#[test]
+fn fixtures_survive_the_normaliser() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/editor/fixtures");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let md = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(normalise(&md), md, "{} changed", path.display());
+        seen += 1;
+    }
+    assert!(seen >= 6);
+}
