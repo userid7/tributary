@@ -170,6 +170,36 @@ pub struct AuditEntry {
     pub target_label: Option<String>,
 }
 
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchQuery {
+    pub user_id: UserId,
+    pub site_admin: bool,
+    /// Sanitised FTS5 MATCH expression.
+    pub fts_expr: String,
+    pub space_key: Option<String>,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    pub page_id: PageId,
+    pub slug: String,
+    pub title: String,
+    pub space_key: String,
+    pub space_name: String,
+    /// Body snippet with `\u{E000}` / `\u{E001}` match markers.
+    pub snippet: String,
+    /// Title with `\u{E000}` / `\u{E001}` match markers.
+    pub title_marked: String,
+    pub version: u32,
+    pub updated_by_name: String,
+    pub updated_via: Option<String>,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentQuery {
     pub user_id: UserId,
@@ -209,6 +239,10 @@ pub trait PageStore {
     fn set_links(&mut self, from: PageId, to: &[PageId]) -> Result<()>;
     /// Pages that link to `to`, live only, as written by the last save.
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
+    /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
+    fn sync_search_index(&mut self, id: PageId) -> Result<()>;
+    /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
+    fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;
     /// Newest version of each live page across spaces the user can see, ordered by
     /// `updated_at` descending then `page_id` descending.
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>;

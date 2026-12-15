@@ -2,7 +2,10 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::domain::{Error, Result};
 
-const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("../../../migrations/0001_initial.sql"))];
+const MIGRATIONS: &[(u32, &str)] = &[
+    (1, include_str!("../../../migrations/0001_initial.sql")),
+    (2, include_str!("../../../migrations/0002_fts.sql")),
+];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {
     let current: u32 = conn

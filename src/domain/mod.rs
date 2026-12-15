@@ -6,6 +6,7 @@ pub mod auth;
 pub mod diff;
 pub mod groups;
 pub mod pages;
+pub mod search;
 pub mod spaces;
 pub mod users;
 

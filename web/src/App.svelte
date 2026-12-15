@@ -18,6 +18,7 @@
     { path: '/s/:key/settings', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
+    { path: '/search', load: () => import('./screens/Search.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
   ]
 
@@ -38,13 +39,15 @@
 
   // Loaded right after mount: toasts only appear after something happens.
   let ToastHost = $state(null)
-  import('./ui/ToastHost.svelte').then((m) => (ToastHost = m.default))
+  import('./ui/ToastHost.svelte').then((m) => (ToastHost = m.default), () => {})
 
   // Temporary password: only Choose a new password (and Log out) until it is changed.
   let ChoosePassword = $state(null)
   $effect(() => {
     if (session.status === 'must_change' && !ChoosePassword)
-      import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default))
+      import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default), () => {})
+    if (session.status === 'in' && !session.search)
+      import('./parts/HeaderSearch.svelte').then((m) => (session.search = m.default), () => {})
   })
 
   loadSession()

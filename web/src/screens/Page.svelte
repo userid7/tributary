@@ -5,7 +5,6 @@
   import ActorLine from '../parts/ActorLine.svelte'
   import PageContent from '../parts/PageContent.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
@@ -103,7 +102,9 @@
   {:else if status === 'missing'}
     <EmptyState title={t.notFoundTitle} cause={t.notFound} action={{ label: t.backToSpace, href: base }} />
   {:else if status === 'error'}
-    <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key, id) }} />
+    {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}
+      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key, id) }} />
+    {/await}
   {:else}
     <article class="page">
       <Breadcrumbs items={crumbs} label={t.breadcrumbs} />

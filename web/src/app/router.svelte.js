@@ -1,5 +1,6 @@
 export const route = $state({
   path: typeof location !== 'undefined' ? location.pathname : '/',
+  search: typeof location !== 'undefined' ? location.search : '',
 })
 
 function normalize(path) {
@@ -45,11 +46,13 @@ export function go(to, { replace = false } = {}) {
 
   history[replace ? 'replaceState' : 'pushState'](null, '', next)
   route.path = url.pathname
+  route.search = url.search
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     route.path = location.pathname
+    route.search = location.search
   })
 
   window.addEventListener('click', (e) => {

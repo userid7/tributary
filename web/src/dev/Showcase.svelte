@@ -24,7 +24,8 @@
   import DiffShowcase from './showcase/DiffShowcase.svelte'
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
-import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
+  import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
+  import SearchShowcase from './showcase/SearchShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -203,6 +204,7 @@ import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
   <MoveShowcase />
   <RecentShowcase />
   <ObsidianShowcase />
+  <SearchShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

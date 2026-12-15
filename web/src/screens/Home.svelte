@@ -1,7 +1,6 @@
 <script>
   import Header from '../parts/Header.svelte'
   import SpaceList from '../parts/SpaceList.svelte'
-  import RecentChanges from '../parts/RecentChanges.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -13,6 +12,9 @@
   import { recent as rt } from '../app/strings/recent.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/account.js'
+
+  // Started at once, alongside the recent-changes fetch; keeps Home's first load under budget (FRONTEND rule 11).
+  const recentList = import('../parts/RecentChanges.svelte')
 
   let status = $state('loading')
   let spaces = $state([])
@@ -132,15 +134,19 @@
         <div class="top">
           <h2 id="recent-heading" class="heading">{rt.heading}</h2>
         </div>
-        <RecentChanges
-          {changes}
-          status={recentStatus}
-          hasMore={Boolean(nextCursor)}
-          {loadingMore}
-          {loadMoreError}
-          onretry={loadRecent}
-          onshowmore={loadMore}
-        />
+        {#await recentList}
+          <Loading variant="rows" label={rt.loading} />
+        {:then { default: RecentChanges }}
+          <RecentChanges
+            {changes}
+            status={recentStatus}
+            hasMore={Boolean(nextCursor)}
+            {loadingMore}
+            {loadMoreError}
+            onretry={loadRecent}
+            onshowmore={loadMore}
+          />
+        {/await}
       </section>
     </div>
   {/if}

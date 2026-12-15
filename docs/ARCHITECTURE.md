@@ -36,6 +36,7 @@ Dependencies point down only. `domain` knows the port. It never knows the adapte
 web/                   Svelte 5 + Vite app. src/ is the code, dist/ is the committed build. Layout: FRONTEND.md.
 migrations/
   0001_initial.sql     SPEC §6 schema (without FTS5, which arrives in a later migration)
+  0002_fts.sql         FTS5 virtual table `pages_fts` (title, body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-page backfill
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
@@ -43,6 +44,7 @@ src/
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH /api/spaces/{key}, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
     pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/recent. Parse, call domain::pages, serialise.
+    search.rs          [exists] GET /api/search?q=&space=&limit=&offset=. Thin handler calling domain::search::search.
     audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise.
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
     groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
@@ -57,6 +59,7 @@ src/
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
     pages.rs           [exists: create_page, get_page (breadcrumbs, rendered html, caller's role), get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), move_page (editor role, validates live parent in same space and blocks self/descendant cycles, renumbers old and new siblings 0..n without creating a page version, audits `page.moved` with before/after `{parent_id, position}`); planned: restore, delete (soft)]  (also recent_changes (newest version of each live page across spaces the actor can see, `r1_` keyset cursor); planned: move, restore, delete (soft)])
+    search.rs          [exists] search(tx, actor, query, space_key, limit, offset), fts_query sanitisation (quoted alphanumeric terms, trailing `*` on last term), extract_highlights (U+E000/U+E001 markers to UTF-16 ranges)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, list_members, set_member_role, remove_member, list_space_groups, set_group_role, remove_group_role (space admins; audited with before and after and space_id set; the last-admin rule counts direct and live-group admins and rolls back on error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
@@ -74,8 +77,8 @@ src/
     contract.rs        [exists] tests every adapter must pass
     sqlite/
       mod.rs           [exists] Db: 1 writer + 3 readers, open(), open_in_memory(), migrate(), read()/write()
-      migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql
-      pages.rs         [exists] PageStore impl (zstd level 3 version bodies)
+      migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql, migrations/0002_fts.sql
+      pages.rs         [exists] PageStore impl (zstd level 3 version bodies, FTS5 search)
       people.rs        [exists] PeopleStore impl
       groups.rs        [exists] GroupStore impl
       spaces.rs        [exists] SpaceStore impl
@@ -114,12 +117,13 @@ pub trait PageStore {
     /// Returns Error::Conflict { current } if base_version is stale.
     fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;                       // [implemented]
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>; // [implemented]
+    fn sync_search_index(&mut self, id: PageId) -> Result<()>;                       // [implemented]
+    fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;                 // [implemented]
 
     fn page_by_slug(&mut self, space: SpaceId, slug: &str) -> Result<Option<Page>>; // [planned]
     fn history(&mut self, id: PageId) -> Result<Vec<VersionMeta>>;                 // [planned]
     fn version(&mut self, id: PageId, v: u32) -> Result<Option<Version>>;          // [planned]
     fn backlinks(&mut self, id: PageId) -> Result<Vec<PageRef>>;                   // [planned]
-    fn search(&mut self, q: &SearchQuery) -> Result<Vec<Hit>>;                     // [planned]
     fn recent_changes(&mut self, q: &RecentQuery) -> Result<Vec<RecentChange>>; // [implemented] one query using pages_updated + SQL visibility filter
     fn move_page(&mut self, id: PageId, parent: Option<PageId>, position: i64) -> Result<()>; // [implemented] moves page without creating a version, renumbering old and new siblings 0..n
 }

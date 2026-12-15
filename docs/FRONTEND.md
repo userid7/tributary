@@ -107,7 +107,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 
 | Component | Used on | DESIGN.md |
 |---|---|---|
-| `Header` | every screen | §5.2 |
+| `Header` | every screen (plus lazy `HeaderSearch` and `HeaderSearchPopover` via `App.svelte`) | §5.2 |
 | `SpaceSwitcher` | sidebar | §5.2 |
 | `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
@@ -123,7 +123,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `VersionTimeline` (with two-version selection), `DiffView`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
 | `SaveConflict` | editor | §5.22 |
 | `MoveDialog`, `TreePicker` | page view (`MoveDialog` lazy-loaded on click; `TreePicker` renders the radio tree with disabled self/descendants and reasons) | §5.22 |
-| `SearchResults`, `SearchResult` | search | §5.22 |
+| `SearchResults`, `SearchResult`, `SearchSnippet` | search, header search popover | §5.22 |
 | `SpaceHome` | space home | §5.22 |
 | `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles; person rows and group rows with Mono "group" `Tag` and Add a group form) | §5.16, §5.18, §5.19 |
 | `CreateGroupDialog` | site admin groups list | §5.16 |
@@ -153,7 +153,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 8. **Add before you copy.** If the same markup and style appears in two places, make it a component.
 9. **Primitives take explicit props, not `{...rest}` attribute spreads.** The spread machinery cost 2.7 KB gzipped in the main chunk. Add the prop you need (`id`, `name`, `autocomplete`) instead.
 10. **No UI library and no CSS framework** (DESIGN.md §9). Primitives are ours, so their look is fully under the design system.
-11. **JS budget: `npm run budget` must pass.** It measures each screen's first load (the entry chunk plus every chunk that screen imports, gzipped) and fails over the limit: 35 KB for entry screens (Login, Home, Space, Profile, ChoosePassword), 40 KB for page screens (`*Page.svelte`: view, new, edit) and for admin and settings screens. Page screens moved from 35 to 40 KB on 2026-12-15: the shared entry is 24.8 KB, almost all Svelte runtime, which left the page view about 10 KB for the tree, breadcrumbs, actor line and page actions, and it was over after tickets 21, 25 and 31 even with Mermaid, CopyButton and the tree loading lazily. Screens, dialogs and ToastHost load with `import()`. Most of the entry chunk is the Svelte runtime the screens share. History: the main chunk was capped at 25 KB until 2026-12-15; after tickets 10 to 15 the shared runtime alone reached that, so the cap moved to the per-screen first load, measured one way by this script.
+11. **JS budget: `npm run budget` must pass.** It measures each screen's first load (the entry chunk plus every chunk that screen imports, gzipped) and fails over the limit: 35 KB for entry screens (Login, Home, Space, Profile, ChoosePassword), 40 KB for page screens (`*Page.svelte`: view, new, edit; also History, Diff and Search) and for admin and settings screens. Page screens moved from 35 to 40 KB on 2026-12-15: the shared entry is 24.8 KB, almost all Svelte runtime, which left the page view about 10 KB for the tree, breadcrumbs, actor line and page actions, and it was over after tickets 21, 25 and 31 even with Mermaid, CopyButton and the tree loading lazily. Screens, dialogs and ToastHost load with `import()`. Most of the entry chunk is the Svelte runtime the screens share. History: the main chunk was capped at 25 KB until 2026-12-15; after tickets 10 to 15 the shared runtime alone reached that, so the cap moved to the per-screen first load, measured one way by this script.
 
 ## 7. Showcase
 
@@ -349,3 +349,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Parts (`parts/`):** `ChangeRow` (page title link to `/s/:key/p/:id-:slug`, muted space name, optional summary, and `ActorLine`) and `RecentChanges` (day-grouped feed via `dayBucket` in `app/time.js`, 300 ms delayed `Loading`, `ErrorState` retry, `EmptyState` with next action, and cursor `Show older changes` pagination with load-more error retry).
 - **Strings (`app/strings/recent.js`):** recent-changes copy kept in its own module so other screens' first load stays unchanged.
 - **Showcase:** `dev/showcase/RecentShowcase.svelte` rendered in `dev/Showcase.svelte`.
+
+### Built (`web/`, ticket 28: search)
+
+- **Route (lazy-loaded):** `/search?q=&space=` (`Search.svelte`), tracked via `route.search` in `app/router.svelte.js`.
+- **Header search & shortcut:** `App.svelte` lazily imports `parts/HeaderSearch.svelte` into `session.search` after login so `Header.svelte` stays minimal and does not inflate any screen's first load. `HeaderSearch` renders `ui/SearchField` (`/` shortcut via `app/shortcuts.js`, ignoring inputs, textareas, selects, modal dialogs, and `contenteditable` / `.ProseMirror` editors) on viewports `>= 640 px` and a search icon link to `/search` below `640 px`. Debounced typing (150 ms) lazy-loads `parts/HeaderSearchPopover.svelte` with up to 5 hits (title matches first) and a link to `/search?q=...`.
+- **Parts & helpers:** `app/searchRanges.js` (`splitHighlightRanges`, `hasSearchTerm`), `parts/SearchSnippet.svelte` (renders plain text and `<mark>` elements from ranges, never `{@html}`), `parts/SearchResult.svelte` (title link, space name and key, snippet, `ActorLine`), and `parts/SearchResults.svelte` (count, Space filter `Select`, idle prompt, 300 ms `Loading`, error with retry, no-match message suggesting fewer words or clearing space filter; lazy-loads `SearchResult` and `strings/pages.js` so `Search.svelte` first load is `34.8 KB / 35 KB`).
+- **Budget adjustments:** `Page.svelte` lazy-loads `ErrorState` (`34.7 KB / 35 KB`) and `NewPage.svelte` lazy-loads `FormAlert` and `ErrorState` (`33.8 KB / 35 KB`).
+- **Strings & tokens:** `app/strings/search.js`; `--search-max-w` (`420px`) and `--search-popover-max-h` (`420px`) in `styles/tokens.css`.
+- **Showcase:** `dev/showcase/SearchShowcase.svelte` (header search, empty, loading, results, no match, error) rendered in `dev/Showcase.svelte`.
