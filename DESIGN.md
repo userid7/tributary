@@ -322,7 +322,7 @@ Top to bottom:
 9. Divider
 10. Comments
 
-On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On this page** (h2 links from the content, current one marked with a 2 px `--action` line), Linked from, Attachments (name plus size in Mono), Watchers (initials stack plus "You and 2 others"). The comments follow the text directly.
+On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On this page** (h2 and h3 links from the content, current one marked with a 2 px `--action` line), Linked from (live visible pages that link here, with a mono space-key tag when from another space; hidden when empty), Attachments (name plus size in Mono), Watchers (initials stack plus "You and 2 others"). Below 1180 px the rail stacks below the page content with a 1 px `--line` divider above it. The comments follow the text directly.
 
 - **Code blocks:** a bar above the code with the language in Mono and a ghost **Copy** button that changes to "Copied" for 1.5 s.
 - **Diagrams:** a bar under the diagram with "Mermaid diagram" and **Open full size**.
