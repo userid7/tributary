@@ -45,6 +45,8 @@
   $effect(() => {
     if (session.status === 'must_change' && !ChoosePassword)
       import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default))
+    if (session.status === 'in' && !session.search)
+      import('./parts/HeaderSearch.svelte').then((m) => (session.search = m.default))
   })
 
   loadSession()
