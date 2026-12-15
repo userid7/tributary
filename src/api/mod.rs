@@ -126,7 +126,14 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route("/me/password", post(auth::change_password))
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/recent", get(pages::recent))
-        .route("/spaces/{key}", get(spaces::get).patch(spaces::update))
+        .route(
+            "/spaces/{key}",
+            get(spaces::get)
+                .patch(spaces::update)
+                .delete(spaces::delete),
+        )
+        .route("/admin/spaces/deleted", get(spaces::deleted))
+        .route("/admin/spaces/{key}/restore", post(spaces::restore))
         .route("/spaces/{key}/members", get(spaces::members))
         .route("/spaces/{key}/audit", get(audit::space_list))
         .route(
@@ -1757,5 +1764,372 @@ mod tests {
                 ev.event.action
             );
         }
+    }
+
+    #[tokio::test]
+    async fn space_delete_hides_everywhere_and_site_admin_restores_with_pages_roles_trash_and_audit()
+     {
+        let (app, db) = app_with_alice(false).await;
+        db.write(|tx| {
+            crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "cy", "Cy", PW, false, 1)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let alice = session_for(&app, "alice").await;
+        let bob = session_for(&app, "bob").await;
+        let cy = session_for(&app, "cy").await;
+
+        // Alice creates eng and ops; bob is admin of eng, cy is viewer of eng.
+        for (key, name) in [("eng", "Engineering"), ("ops", "Operations")] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(authed(
+                        "POST",
+                        "/api/spaces",
+                        &alice,
+                        Some(json!({ "key": key, "name": name })),
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::CREATED
+            );
+        }
+        for (user, role) in [("bob", "admin"), ("cy", "viewer")] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(authed(
+                        "PUT",
+                        &format!("/api/spaces/eng/members/{user}"),
+                        &alice,
+                        Some(json!({ "role": role })),
+                    ))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+
+        // Create ops Runbook first, then a live page (linking to Runbook) and a trashed page in eng,
+        // and update Runbook so it also links back to [[eng:Deploy]].
+        let ops_page = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces/ops/pages",
+                    &alice,
+                    Some(json!({ "title": "Runbook", "markdown": "ops home" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await["page"]["id"]
+            .as_i64()
+            .unwrap();
+        let eng_live = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &alice,
+                    Some(
+                        json!({ "title": "Deploy", "markdown": "canary rollout [[ops:Runbook]]" }),
+                    ),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await["page"]["id"]
+            .as_i64()
+            .unwrap();
+        let eng_trashed = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &bob,
+                    Some(json!({ "title": "Scratch", "markdown": "old" })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await["page"]["id"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "DELETE",
+                    &format!("/api/spaces/eng/pages/{eng_trashed}"),
+                    &bob,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "PUT",
+                    &format!("/api/spaces/ops/pages/{ops_page}"),
+                    &alice,
+                    Some(json!({ "markdown": "See [[eng:Deploy]]", "base_version": 1 })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Viewer gets 403; non-member gets 404.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("DELETE", "/api/spaces/eng", &cy, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("DELETE", "/api/spaces/ops", &bob, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Space admin bob deletes eng.
+        let del = app
+            .clone()
+            .oneshot(authed("DELETE", "/api/spaces/eng", &bob, None))
+            .await
+            .unwrap();
+        assert_eq!(del.status(), StatusCode::OK);
+        assert_eq!(json_body(del).await, json!({ "ok": true }));
+
+        // Space-scoped calls return 404 for everyone (site admin alice included).
+        for (method, path) in [
+            ("GET", "/api/spaces/eng".to_string()),
+            ("GET", "/api/spaces/eng/tree".to_string()),
+            ("GET", format!("/api/spaces/eng/pages/{eng_live}")),
+            ("GET", "/api/spaces/eng/trash".to_string()),
+            ("GET", "/api/spaces/eng/audit".to_string()),
+            ("DELETE", "/api/spaces/eng".to_string()),
+        ] {
+            for cookie in [&alice, &bob, &cy] {
+                assert_eq!(
+                    app.clone()
+                        .oneshot(authed(method, &path, cookie, None))
+                        .await
+                        .unwrap()
+                        .status(),
+                    StatusCode::NOT_FOUND,
+                    "{method} {path}"
+                );
+            }
+        }
+
+        // Home, search, recent changes, backlinks, and wiki links hide eng.
+        let spaces = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/spaces", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(spaces["spaces"].as_array().unwrap().len(), 1);
+        assert_eq!(spaces["spaces"][0]["key"], "ops");
+
+        let search = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/search?q=canary", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(search["results"].as_array().unwrap().is_empty());
+
+        let recent = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/recent", &alice, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(
+            recent["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["space_key"] != "eng")
+        );
+
+        let ops_view = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/spaces/ops/pages/{ops_page}"),
+                    &alice,
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(
+            ops_view["page"]["linked_from"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            ops_view["page"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("wikilink-missing")
+        );
+
+        // Creating a space with the deleted space's key is refused.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "POST",
+                    "/api/spaces",
+                    &alice,
+                    Some(json!({ "key": "eng", "name": "Reused" })),
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        // Non-site-admin gets 404 on admin deleted spaces & restore endpoints; unauth gets 401.
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/admin/spaces/deleted")
+                        .body(Body::empty())
+                        .unwrap()
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("GET", "/api/admin/spaces/deleted", &bob, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(authed("POST", "/api/admin/spaces/eng/restore", &bob, None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Site admin lists deleted spaces and restores eng.
+        let list_res = app
+            .clone()
+            .oneshot(authed("GET", "/api/admin/spaces/deleted", &alice, None))
+            .await
+            .unwrap();
+        assert_eq!(list_res.status(), StatusCode::OK);
+        let list_json = json_body(list_res).await;
+        let listed = list_json["spaces"].as_array().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["key"], "eng");
+        assert_eq!(listed[0]["name"], "Engineering");
+        assert_eq!(listed[0]["deleted_by"], "Bob");
+        assert_eq!(listed[0]["page_count"], 1);
+
+        let restore_res = app
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/api/admin/spaces/eng/restore",
+                &alice,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(restore_res.status(), StatusCode::OK);
+        let restore_json = json_body(restore_res).await;
+        assert_eq!(restore_json["space"]["key"], "eng");
+        assert_eq!(restore_json["space"]["role"], "admin");
+
+        // Restored space brings back pages, roles, page trash, and links.
+        assert_eq!(
+            app.clone()
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/spaces/eng/pages/{eng_live}"),
+                    &cy,
+                    None,
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let trash = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/spaces/eng/trash", &bob, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(trash["pages"].as_array().unwrap().len(), 1);
+        let ops_after = json_body(
+            app.clone()
+                .oneshot(authed(
+                    "GET",
+                    &format!("/api/spaces/ops/pages/{ops_page}"),
+                    &alice,
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            ops_after["page"]["linked_from"].as_array().unwrap().len(),
+            1
+        );
+        assert!(
+            !ops_after["page"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("wikilink-missing")
+        );
+
+        // Both space.deleted and space.restored are in the space & site audit logs.
+        let audit = json_body(
+            app.clone()
+                .oneshot(authed("GET", "/api/spaces/eng/audit", &bob, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let actions: Vec<_> = audit["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["action"].as_str().unwrap())
+            .collect();
+        assert!(actions.contains(&"space.deleted"));
+        assert!(actions.contains(&"space.restored"));
     }
 }

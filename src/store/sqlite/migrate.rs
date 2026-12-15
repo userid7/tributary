@@ -6,6 +6,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("../../../migrations/0001_initial.sql")),
     (2, include_str!("../../../migrations/0002_fts.sql")),
     (3, include_str!("../../../migrations/0003_trash_root.sql")),
+    (
+        4,
+        include_str!("../../../migrations/0004_space_deleted_by.sql"),
+    ),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

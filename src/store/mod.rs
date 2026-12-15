@@ -437,6 +437,25 @@ pub struct Space {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedSpace {
+    pub id: SpaceId,
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub created_at: i64,
+    pub deleted_at: i64,
+    pub deleted_by: Option<UserId>,
+    pub deleted_by_name: Option<String>,
+    pub page_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredSpace {
+    pub space: Space,
+    pub deleted_at: i64,
+}
+
 /// A space and the caller's effective role in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceView {
@@ -488,6 +507,12 @@ pub trait SpaceStore {
     fn remove_group_role(&mut self, space: SpaceId, group: GroupId) -> Result<bool>;
     /// Live groups with a role in the space, ordered by name.
     fn space_groups(&mut self, space: SpaceId) -> Result<Vec<SpaceGroup>>;
+    /// Soft-deletes a live space, setting `deleted_at` and `deleted_by`.
+    fn soft_delete_space(&mut self, space: SpaceId, by: UserId, at: i64) -> Result<bool>;
+    /// Soft-deleted spaces, newest deleted first.
+    fn list_deleted_spaces(&mut self) -> Result<Vec<DeletedSpace>>;
+    /// Restores a soft-deleted space by key, returning its previous `deleted_at`.
+    fn restore_space(&mut self, key: &str) -> Result<Option<RestoredSpace>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

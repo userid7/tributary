@@ -137,7 +137,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `AgentScope`, `SetupSteps`, `SetupStep`, `AgentPicker`, `SetupSnippet`, `ConnectionCheck` | connect an agent; snippets and prompts come from one strings entry per client | §5.23 |
 | `AdminNav` | site admin | §5.16 |
 | `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
-| `TrashList`, `SpaceTrashPanel`, `DeletePageDialog` | space settings (`TrashList`, lazy `SpaceTrashPanel`), page view (lazy `DeletePageDialog` naming child count) | §5.5, §5.17, §5.18 |
+| `TrashList`, `SpaceTrashPanel`, `DeletePageDialog`, `DeleteSpaceDialog`, `DeletedSpacesList` | space settings (`TrashList`, lazy `SpaceTrashPanel`, lazy `DeleteSpaceDialog`), page view (lazy `DeletePageDialog` naming child count), site admin (`DeletedSpacesList` on `AdminSpaces`) | §5.5, §5.16, §5.17, §5.18 |
 | `AuditFilters`, `AuditTable` (`showSpace`, expandable rows), `AuditLogPanel` | space settings, site admin | §5.20 |
 | `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
 | `MentionChip` | content | §5.9 |
@@ -390,3 +390,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Anchor navigation (`app/router.svelte.js`, `Page.svelte`):** `route` tracks `hash` and exports `scrollToHash` (percent-decoding fragments so both `#heading` and `#%5Eblock` scroll to their element `id`); `Page.svelte` preserves `search` and `hash` when correcting a stale slug and scrolls to `route.hash` after the page content mounts.
 - **Strings:** `app/strings/rail.js` holds the rail labels so other screens do not grow.
 - **Showcase:** `dev/showcase/RailShowcase.svelte` rendered in `dev/Showcase.svelte`.
+
+### Built (`web/`, ticket 30: space delete and restore)
+
+- **Space settings (`screens/SpaceSettings.svelte`):** adds a **Delete space** section below the Details form for space admins only (hidden from viewers and editors). Clicking **Delete space** lazily loads `parts/DeleteSpaceDialog.svelte` via `import()`, requiring exact typing of `space.key` to enable the destructive confirm button, keeping the dialog open with `FormAlert` on failure, and navigating Home (`/`) with a toast on success.
+- **Site admin (`screens/AdminSpaces.svelte`, route `/admin/spaces`):** added to `AdminShell` / `AdminNav` (`Deleted spaces`). Loads `GET /api/admin/spaces/deleted` with DESIGN §6 loading (300 ms delay), empty, and error states, rendering `parts/DeletedSpacesList.svelte` (`DataTable` with space name, Mono key, live page count, deleted by, relative time with exact time in `title`, and **Restore** with `FormAlert` on error and toast on success).
+- **Strings & budget:** `app/strings/spaceTrash.js` holds all dialog and deleted-spaces strings; `app/strings/settings.js` adds `danger`; `app/strings/admin.js` adds `nav.spaces`; `app/strings/audit.js` adds `space.deleted` and `space.restored` to `filters.actionOptions`. First load: `SpaceSettings` 36.9 KB / 40 KB, `AdminSpaces` 36.2 KB / 40 KB, `Space` 34.7 KB / 35 KB.
+- **Showcase:** `dev/showcase/SpaceTrashShowcase.svelte` (typed-confirm dialog success and server-error states, populated `DeletedSpacesList`, restore error alert, empty, loading, and error) rendered in `dev/Showcase.svelte`.

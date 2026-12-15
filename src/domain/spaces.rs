@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::domain::auth::Client;
 use crate::domain::{Error, GroupId, Result, SpaceId};
 use crate::store::{
-    GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User,
+    DeletedSpace, GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User,
 };
 
 pub const NAME_MAX_CHARS: usize = 80;
@@ -348,6 +348,73 @@ pub fn remove_group_role(
         "after": serde_json::Value::Null,
     });
     audit_space(tx, actor, client, now, "space.role_revoked", space, detail)
+}
+
+/// Space admins. Soft-deletes the space (pages, roles and page trash stay intact), hiding it
+/// everywhere while keeping its key reserved. Audits `space.deleted` with `space_id`.
+pub fn delete_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    client: &Client,
+    now: i64,
+) -> Result<()> {
+    let view = require_role(tx, actor, key, Role::Admin)?;
+    if !tx.soft_delete_space(view.space.id, actor.id, now)? {
+        return Err(Error::NotFound);
+    }
+    audit_space(
+        tx,
+        actor,
+        client,
+        now,
+        "space.deleted",
+        view.space.id,
+        json!({
+            "key": view.space.key,
+            "name": view.space.name,
+            "before": { "deleted_at": serde_json::Value::Null },
+            "after": { "deleted_at": now },
+        }),
+    )
+}
+
+/// Site admins only. Lists soft-deleted spaces, newest deleted first.
+pub fn list_deleted_spaces(tx: &mut dyn Tx, actor: &User) -> Result<Vec<DeletedSpace>> {
+    if !actor.is_site_admin || actor.deactivated_at.is_some() {
+        return Err(Error::Forbidden);
+    }
+    tx.list_deleted_spaces()
+}
+
+/// Site admins only. Restores a soft-deleted space with its pages, roles and page trash intact,
+/// and audits `space.restored` with `space_id`.
+pub fn restore_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    client: &Client,
+    now: i64,
+) -> Result<SpaceView> {
+    if !actor.is_site_admin || actor.deactivated_at.is_some() {
+        return Err(Error::Forbidden);
+    }
+    let restored = tx.restore_space(key)?.ok_or(Error::NotFound)?;
+    audit_space(
+        tx,
+        actor,
+        client,
+        now,
+        "space.restored",
+        restored.space.id,
+        json!({
+            "key": restored.space.key,
+            "name": restored.space.name,
+            "before": { "deleted_at": restored.deleted_at },
+            "after": { "deleted_at": serde_json::Value::Null },
+        }),
+    )?;
+    get_space(tx, actor, &restored.space.key)
 }
 
 #[cfg(test)]
@@ -972,6 +1039,220 @@ mod tests {
             assert_eq!(e.action, "space.role_revoked");
             assert!(e.space_id.is_some());
             assert_eq!(e.space_id.map(|s| s.0), e.target_id);
+        });
+    }
+
+    #[test]
+    fn delete_space_hides_everywhere_keeps_key_and_site_admin_restores_with_audit() {
+        block_on(async {
+            use crate::domain::{audit, pages, search};
+
+            let db = Db::open_in_memory().unwrap();
+            let (alice, bob, cy) = world(&db).await;
+            let ops = create(&db, &alice, "ops", "Operations").await.unwrap();
+            grant(&db, &alice, "bob", Role::Admin).await.unwrap();
+            grant(&db, &alice, "cy", Role::Viewer).await.unwrap();
+            let a_id = alice.id;
+            let o_id = ops.space.id;
+            db.write(move |tx| tx.set_user_role(o_id, a_id, Role::Admin))
+                .await
+                .unwrap();
+
+            // Create live page + trashed page in eng, and a page in ops linking to [[eng:Deploy]].
+            let (eng_page, ops_page) = db
+                .write({
+                    let a = alice.clone();
+                    let b = bob.clone();
+                    move |tx| {
+                        let p1 = pages::create_page(
+                            tx,
+                            &b,
+                            "eng",
+                            None,
+                            "Deploy",
+                            "canary rollout steps",
+                            "init",
+                            &Client::web(None),
+                            10,
+                        )?;
+                        let p2 = pages::create_page(
+                            tx,
+                            &b,
+                            "eng",
+                            None,
+                            "Archived",
+                            "archived",
+                            "init",
+                            &Client::web(None),
+                            11,
+                        )?;
+                        pages::delete_page(tx, &b, "eng", p2.page.id, &Client::web(None), 12)?;
+                        let op = pages::create_page(
+                            tx,
+                            &a,
+                            "ops",
+                            None,
+                            "Runbook",
+                            "See [[eng:Deploy]].",
+                            "init",
+                            &Client::web(None),
+                            13,
+                        )?;
+                        Ok((p1.page.id, op.page.id))
+                    }
+                })
+                .await
+                .unwrap();
+
+            // Viewer cannot delete space (RoleTooLow); non-member gets NotFound.
+            let c1 = cy.clone();
+            assert!(matches!(
+                db.write(move |tx| delete_space(tx, &c1, "eng", &Client::web(None), 20))
+                    .await,
+                Err(Error::RoleTooLow)
+            ));
+            let b1 = bob.clone();
+            assert!(matches!(
+                db.write(move |tx| delete_space(tx, &b1, "ops", &Client::web(None), 20))
+                    .await,
+                Err(Error::NotFound)
+            ));
+
+            // Space admin (bob, non-site-admin) deletes eng.
+            let b2 = bob.clone();
+            db.write(move |tx| delete_space(tx, &b2, "eng", &Client::web(None), 25))
+                .await
+                .unwrap();
+
+            // Audited as space.deleted with space_id set.
+            let del_ev = last_event(&db).await;
+            assert_eq!(del_ev.action, "space.deleted");
+            assert!(del_ev.space_id.is_some());
+            assert_eq!(del_ev.target_type.as_deref(), Some("space"));
+            let d = serde_json::from_str::<serde_json::Value>(&del_ev.detail).unwrap();
+            assert_eq!(d["key"], "eng");
+            assert_eq!(d["after"]["deleted_at"], 25);
+
+            // Space-scoped calls return NotFound even for site admins.
+            let a1 = alice.clone();
+            assert!(matches!(
+                db.read(move |tx| get_space(tx, &a1, "eng")).await,
+                Err(Error::NotFound)
+            ));
+            let a2 = alice.clone();
+            assert!(matches!(
+                db.read(move |tx| pages::get_page(tx, &a2, "eng", eng_page))
+                    .await,
+                Err(Error::NotFound)
+            ));
+            let a3 = alice.clone();
+            assert!(matches!(
+                db.read(move |tx| audit::list_audit(
+                    tx,
+                    &a3,
+                    audit::AuditScope::Space("eng"),
+                    &audit::AuditFilters::default(),
+                    None
+                ))
+                .await,
+                Err(Error::NotFound)
+            ));
+
+            // Home, search, recent changes, backlinks and cross-space wiki links hide eng.
+            let a4 = alice.clone();
+            let home_keys: Vec<_> = db
+                .read(move |tx| list_spaces(tx, &a4))
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|s| s.space.key)
+                .collect();
+            assert_eq!(home_keys, vec!["ops"]);
+
+            let a5 = alice.clone();
+            assert!(
+                db.read(move |tx| search::search(tx, &a5, "canary", None, None, None))
+                    .await
+                    .unwrap()
+                    .results
+                    .is_empty()
+            );
+            let a6 = alice.clone();
+            let recent = db
+                .read(move |tx| pages::recent_changes(tx, &a6, None, None))
+                .await
+                .unwrap();
+            assert!(recent.changes.iter().all(|c| c.space_key != "eng"));
+
+            let a7 = alice.clone();
+            let ops_view = db
+                .read(move |tx| pages::get_page(tx, &a7, "ops", ops_page))
+                .await
+                .unwrap();
+            assert!(ops_view.html.contains("wikilink-missing"));
+
+            // Space key stays reserved while deleted.
+            assert!(matches!(
+                create(&db, &alice, "eng", "New Eng").await,
+                Err(Error::Invalid(m)) if m.contains("already taken")
+            ));
+
+            // Non-site-admin cannot list or restore deleted spaces.
+            let b3 = bob.clone();
+            assert!(matches!(
+                db.read(move |tx| list_deleted_spaces(tx, &b3)).await,
+                Err(Error::Forbidden)
+            ));
+            let b4 = bob.clone();
+            assert!(matches!(
+                db.write(move |tx| restore_space(tx, &b4, "eng", &Client::web(None), 30))
+                    .await,
+                Err(Error::Forbidden)
+            ));
+
+            // Site admin lists and restores eng.
+            let a8 = alice.clone();
+            let listed = db
+                .read(move |tx| list_deleted_spaces(tx, &a8))
+                .await
+                .unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].key, "eng");
+            assert_eq!(listed[0].page_count, 1);
+
+            let a9 = alice.clone();
+            let restored = db
+                .write(move |tx| restore_space(tx, &a9, "eng", &Client::web(None), 30))
+                .await
+                .unwrap();
+            assert_eq!(restored.space.key, "eng");
+            let res_ev = last_event(&db).await;
+            assert_eq!(res_ev.action, "space.restored");
+            assert_eq!(res_ev.space_id, Some(restored.space.id));
+
+            // Pages, roles, page trash, and links are all back as before.
+            let c2 = cy.clone();
+            assert_eq!(
+                db.read(move |tx| get_space(tx, &c2, "eng"))
+                    .await
+                    .unwrap()
+                    .role,
+                Role::Viewer
+            );
+            let b5 = bob.clone();
+            assert_eq!(
+                db.read(move |tx| pages::list_trash(tx, &b5, "eng"))
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
+            let a10 = alice.clone();
+            let ops_after = db
+                .read(move |tx| pages::get_page(tx, &a10, "ops", ops_page))
+                .await
+                .unwrap();
+            assert!(!ops_after.html.contains("wikilink-missing"));
         });
     }
 }

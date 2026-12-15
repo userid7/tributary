@@ -338,7 +338,30 @@ fn table() -> Vec<Row> {
             None,
             admin_only,
         ),
-        pending("delete space", "admin"),
+        live(
+            "delete space",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng",
+            None,
+            admin_only,
+        ),
+        live(
+            "list deleted spaces",
+            "site admin",
+            "GET",
+            "/api/admin/spaces/deleted",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
+        live(
+            "restore deleted space",
+            "site admin",
+            "POST",
+            "/api/admin/spaces/old/restore",
+            None,
+            [404, 404, 404, 404, 200, 401, 404, 404, 404],
+        ),
     ]
 }
 
@@ -443,6 +466,13 @@ async fn world() -> (Router, Db) {
         tx.set_group_role(eng, platform, Role::Editor)?;
         tx.set_group_role(eng, readers, Role::Viewer)?;
         tx.set_group_role(eng, leads, Role::Admin)?;
+        let old = tx.create_space(&NewSpace {
+            key: "old".into(),
+            name: "Old Space".into(),
+            created_at: 1,
+        })?;
+        let owner_id = tx.user_by_name("owner")?.unwrap().id;
+        tx.soft_delete_space(old, owner_id, 2)?;
         Ok(())
     })
     .await
@@ -518,7 +548,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 33 * ACTORS.len());
+    assert_eq!(ran, 36 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -530,6 +560,7 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
         for (m, suffix, body) in [
             ("GET", "", None),
             ("PATCH", "", Some(json!({ "name": "x" }))),
+            ("DELETE", "", None),
             ("GET", "/members", None),
             ("GET", "/audit", None),
             ("PUT", "/members/carol", Some(json!({ "role": "admin" }))),

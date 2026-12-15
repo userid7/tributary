@@ -16,6 +16,7 @@
     { path: '/admin/users/:username', load: () => import('./screens/AdminUserDetail.svelte') },
     { path: '/admin/groups', load: () => import('./screens/AdminGroups.svelte') },
     { path: '/admin/groups/:id', load: () => import('./screens/AdminGroupDetail.svelte') },
+    { path: '/admin/spaces', load: () => import('./screens/AdminSpaces.svelte') },
     { path: '/admin/audit', load: () => import('./screens/AdminAudit.svelte') },
     { path: '/s/:key/settings', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },

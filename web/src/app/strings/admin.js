@@ -2,6 +2,7 @@ export const nav = {
   label: 'Site administration',
   users: 'Users',
   groups: 'Groups',
+  spaces: 'Deleted spaces',
   audit: 'Audit log',
   back: 'Back to Home',
   notFoundTitle: 'Not found',
