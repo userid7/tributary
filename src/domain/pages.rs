@@ -86,6 +86,22 @@ fn check_title(title: &str) -> Result<&str> {
     Ok(title)
 }
 
+/// The key of the live space that holds live page `id`, if the actor has at least role `min`
+/// there. No role, a deleted page and a page in a deleted space are all `NotFound`, the same
+/// as a page that never existed; a role below `min` is `RoleTooLow`. For callers that have
+/// only a page id (MCP); the space-scoped functions below then run their own checks.
+pub fn page_space_key(tx: &mut dyn Tx, actor: &User, id: PageId, min: Role) -> Result<String> {
+    let page = tx.page(id)?.ok_or(Error::NotFound)?;
+    let view = spaces::list_spaces(tx, actor)?
+        .into_iter()
+        .find(|v| v.space.id == page.space_id)
+        .ok_or(Error::NotFound)?;
+    if view.role < min {
+        return Err(Error::RoleTooLow);
+    }
+    Ok(view.space.key)
+}
+
 /// Editors and above. `parent` None puts the page at the top of the space. Runs the SPEC
 /// section 7 save steps: normalise, write version 1, rebuild `page_links`, audit.
 #[allow(clippy::too_many_arguments)]
