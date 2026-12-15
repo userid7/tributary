@@ -9,10 +9,22 @@ use crate::domain::auth::Client;
 use crate::domain::markdown::{self, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result};
-use crate::store::{NewAuditEvent, Page, PageWrite, Space, TreeNode, Tx, User};
+use crate::store::{
+    NewAuditEvent, Page, PageWrite, RecentChange, RecentQuery, Space, TreeNode, Tx, User,
+};
 
 pub const TITLE_MAX_CHARS: usize = 200;
 pub const TITLE_TAKEN: &str = "A page with this title already exists in this space.";
+pub const RECENT_DEFAULT_LIMIT: u32 = 20;
+pub const RECENT_MAX_LIMIT: u32 = 100;
+const RECENT_CURSOR_PREFIX: &str = "r1_";
+
+/// A page of newest live-page versions visible to the caller, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentPage {
+    pub changes: Vec<RecentChange>,
+    pub next_cursor: Option<String>,
+}
 
 /// A page as a reader sees it: the stored fields plus everything the page view needs.
 #[derive(Debug, Clone)]
@@ -260,6 +272,84 @@ fn resolve_links(tx: &mut dyn Tx, actor: &User, here: &Space, md: &str) -> Resul
         out.insert(k, hit);
     }
     Ok(out)
+}
+
+fn encode_recent_cursor(at: i64, page_id: PageId) -> String {
+    let mut out = String::with_capacity(RECENT_CURSOR_PREFIX.len() + 32);
+    out.push_str(RECENT_CURSOR_PREFIX);
+    for b in at.to_be_bytes() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    for b in page_id.0.to_be_bytes() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn decode_recent_cursor(cursor: &str) -> Result<(i64, PageId)> {
+    let hex = cursor
+        .strip_prefix(RECENT_CURSOR_PREFIX)
+        .ok_or(Error::Invalid("Invalid cursor."))?;
+    if hex.len() != 32 {
+        return Err(Error::Invalid("Invalid cursor."));
+    }
+    let mut bytes = [0u8; 16];
+    let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+    for (i, pair) in pairs.iter().enumerate() {
+        let s = std::str::from_utf8(pair).map_err(|_| Error::Invalid("Invalid cursor."))?;
+        bytes[i] = u8::from_str_radix(s, 16).map_err(|_| Error::Invalid("Invalid cursor."))?;
+    }
+    let mut at_bytes = [0u8; 8];
+    let mut id_bytes = [0u8; 8];
+    at_bytes.copy_from_slice(&bytes[..8]);
+    id_bytes.copy_from_slice(&bytes[8..]);
+    let at = i64::from_be_bytes(at_bytes);
+    let id = i64::from_be_bytes(id_bytes);
+    if id <= 0 {
+        return Err(Error::Invalid("Invalid cursor."));
+    }
+    Ok((at, PageId(id)))
+}
+
+/// Newest versions of live pages across spaces the actor can see (site admins all;
+/// deactivated users nothing), ordered newest first.
+pub fn recent_changes(
+    tx: &mut dyn Tx,
+    actor: &User,
+    limit: Option<u32>,
+    cursor: Option<&str>,
+) -> Result<RecentPage> {
+    let before = match cursor.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(decode_recent_cursor(c)?),
+        None => None,
+    };
+    if actor.deactivated_at.is_some() {
+        return Ok(RecentPage {
+            changes: Vec::new(),
+            next_cursor: None,
+        });
+    }
+    let page_size = limit
+        .unwrap_or(RECENT_DEFAULT_LIMIT)
+        .clamp(1, RECENT_MAX_LIMIT);
+    let mut changes = tx.recent_changes(&RecentQuery {
+        user_id: actor.id,
+        site_admin: actor.is_site_admin,
+        before,
+        limit: page_size + 1,
+    })?;
+    let next_cursor = if changes.len() > page_size as usize {
+        changes.truncate(page_size as usize);
+        changes
+            .last()
+            .map(|c| encode_recent_cursor(c.at, c.page_id))
+    } else {
+        None
+    };
+    Ok(RecentPage {
+        changes,
+        next_cursor,
+    })
 }
 
 #[cfg(test)]
@@ -726,6 +816,100 @@ mod tests {
                 edit(&db, &ed, PageId(999), None, "x", 1).await,
                 Err(Error::NotFound)
             ));
+        });
+    }
+
+    #[test]
+    fn recent_changes_scopes_by_space_visibility_and_paginates_with_opaque_cursor() {
+        block_on(async {
+            let (db, ed, vw, nobody) = world().await;
+            let ed_id = ed.id;
+            // Create two pages in eng (t=50 via make) and one in hr (t=60 via store).
+            let p1 = make(&db, &ed, "eng", None, "First", "a").await.unwrap();
+            let p2 = make(&db, &ed, "eng", None, "Second", "b").await.unwrap();
+            let p1_updated = edit(&db, &ed, p1.page.id, None, "updated", 1)
+                .await
+                .unwrap();
+
+            let p_hr = db
+                .write(move |tx| {
+                    let hr = tx.space_id_by_key("hr")?.unwrap();
+                    tx.save_page(&PageWrite {
+                        id: None,
+                        space_id: hr,
+                        parent_id: None,
+                        position: 0,
+                        slug: "secret".into(),
+                        title: "Secret".into(),
+                        body: "s".into(),
+                        base_version: None,
+                        actor_id: ed_id,
+                        via: None,
+                        summary: "hr init".into(),
+                        now: 200,
+                    })
+                })
+                .await
+                .unwrap();
+
+            // Viewer in eng sees only eng pages, newest first: p1 (t=99, v2), p2 (t=50, v1).
+            let vw1 = vw.clone();
+            let page1 = db
+                .read(move |tx| recent_changes(tx, &vw1, Some(1), None))
+                .await
+                .unwrap();
+            assert_eq!(page1.changes.len(), 1);
+            assert_eq!(page1.changes[0].page_id, p1_updated.page.id);
+            assert_eq!(page1.changes[0].version, 2);
+            assert_eq!(page1.changes[0].summary, "tweak");
+            assert_eq!(page1.changes[0].space_key, "eng");
+            assert_eq!(page1.changes[0].space_name, "Eng");
+            let cursor = page1.next_cursor.clone().expect("next cursor");
+
+            let vw2 = vw.clone();
+            let c1 = cursor.clone();
+            let page2 = db
+                .read(move |tx| recent_changes(tx, &vw2, Some(1), Some(&c1)))
+                .await
+                .unwrap();
+            assert_eq!(page2.changes.len(), 1);
+            assert_eq!(page2.changes[0].page_id, p2.page.id);
+            assert!(page2.next_cursor.is_none());
+
+            // Nobody sees nothing; deactivated user sees nothing; invalid cursor fails.
+            let n1 = nobody.clone();
+            assert!(
+                db.read(move |tx| recent_changes(tx, &n1, None, None))
+                    .await
+                    .unwrap()
+                    .changes
+                    .is_empty()
+            );
+            let mut deactivated = vw.clone();
+            deactivated.deactivated_at = Some(500);
+            assert!(
+                db.read(move |tx| recent_changes(tx, &deactivated, None, None))
+                    .await
+                    .unwrap()
+                    .changes
+                    .is_empty()
+            );
+            assert!(matches!(
+                db.read(move |tx| recent_changes(tx, &vw, None, Some("bad")))
+                    .await,
+                Err(Error::Invalid(_))
+            ));
+
+            // Site admin sees hr as well.
+            let sa = user(&db, "sa", true).await;
+            let sa_all = db
+                .read(move |tx| recent_changes(tx, &sa, None, None))
+                .await
+                .unwrap();
+            assert_eq!(
+                sa_all.changes.iter().map(|c| c.page_id).collect::<Vec<_>>(),
+                vec![p_hr.id, p1_updated.page.id, p2.page.id]
+            );
         });
     }
 }
