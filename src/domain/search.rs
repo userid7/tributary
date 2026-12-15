@@ -1,6 +1,5 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
-#![allow(dead_code)]
 
 use crate::domain::{PageId, Result};
 use crate::store::{SearchQuery, Tx, User};

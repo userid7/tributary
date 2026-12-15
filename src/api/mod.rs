@@ -2,6 +2,7 @@ mod audit;
 mod auth;
 mod groups;
 mod pages;
+mod search;
 mod spaces;
 mod users;
 
@@ -150,6 +151,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         )
         .route("/admin/audit", get(audit::admin_list))
         .route("/spaces/{key}/tree", get(pages::tree))
+        .route("/search", get(search::query))
         .route("/spaces/{key}/pages", post(pages::create))
         .route(
             "/spaces/{key}/pages/{id}",
