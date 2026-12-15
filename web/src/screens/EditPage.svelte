@@ -28,6 +28,11 @@
   // Tiptap is its own chunk: it loads only here, after the page, never on the first load.
   let EditorPart = $state(null)
   let editor = $state(null)
+  // Save conflict (ticket 21): the server's 409 body plus the text the user was writing.
+  let conflict = $state(null)
+  let ConflictPart = $state(null)
+  let keeping = $state(false)
+  let keepFailed = $state(false)
 
   let id = $derived(Number.parseInt(params.page, 10))
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
@@ -60,6 +65,54 @@
     load(params.key, id)
   })
 
+  // Shows the conflict screen in place of the editor; nothing is saved or dropped yet.
+  async function showConflict(mine, body) {
+    if (!ConflictPart) {
+      try {
+        ConflictPart = (await import('../parts/ConflictPanel.svelte')).default
+      } catch {
+        alert = { title: t.staleTitle, message: t.stale }
+        return
+      }
+    }
+    conflict = { mine, ...body }
+  }
+
+  async function send(markdown, name, baseVersion) {
+    const res = await api.put(`/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`, {
+      title: name,
+      markdown,
+      summary: summary.trim(),
+      base_version: baseVersion,
+    })
+    if (res.ok) {
+      const p = res.data.page
+      go(`${base}/p/${p.id}-${p.slug}`)
+    } else if (res.status === 409) {
+      if (res.conflict) await showConflict(markdown, res.conflict)
+      else alert = { title: t.staleTitle, message: t.stale }
+    }
+    return res
+  }
+
+  // Keep my text: saved on top of theirs, as a new version, because the user chose it.
+  async function keepMine() {
+    if (keeping) return
+    keeping = true
+    keepFailed = false
+    const res = await send(conflict.mine, title.trim(), conflict.page.version)
+    keeping = false
+    keepFailed = !res.ok && res.status !== 409
+  }
+
+  // Take their version: their page goes into the editor and nothing is saved.
+  function takeTheirs() {
+    page = conflict.page
+    title = page.title
+    conflict = null
+    keepFailed = false
+  }
+
   async function save(event) {
     event.preventDefault()
     if (busy || !editor) return
@@ -68,19 +121,10 @@
     titleError = !name ? t.titleMissing : name.length > 200 ? t.titleLong : undefined
     if (titleError) return
     busy = true
-    const res = await api.put(`/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`, {
-      title: name,
-      markdown: editor.getMarkdown(),
-      summary: summary.trim(),
-      base_version: page.version,
-    })
+    const res = await send(editor.getMarkdown(), name, page.version)
     busy = false
-    if (res.ok) {
-      const p = res.data.page
-      go(`${base}/p/${p.id}-${p.slug}`)
-    } else if (res.status === 409) {
-      alert = { title: t.staleTitle, message: t.stale } // ticket 21 builds the diff and the choice
-    } else if (res.status === 422) {
+    if (res.ok || res.status === 409) return
+    if (res.status === 422) {
       titleError = res.message
     } else {
       alert = { title: t.failTitle, message: t.fail }
@@ -112,7 +156,19 @@
       <h1 class="heading">{t.heading}</h1>
       {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
       <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
-      {#if EditorPart}
+      {#if conflict}
+        <ConflictPart
+          name={conflict.page.updated_by}
+          via={conflict.page.updated_via ?? undefined}
+          theirs={conflict.theirs}
+          yours={conflict.yours}
+          mine={conflict.mine}
+          busy={keeping}
+          failed={keepFailed}
+          onkeep={keepMine}
+          ontake={takeTheirs}
+        />
+      {:else if EditorPart}
         <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} />
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
@@ -120,10 +176,12 @@
         <Loading variant="rows" label={t.loadingEditor} />
       {/if}
       <Input label={t.summary} name="summary" autocomplete="off" hint={t.summaryHint} bind:value={summary} />
-      <div class="actions">
-        <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.saving : t.save}</Button>
-        <Button href={viewHref}>{t.cancel}</Button>
-      </div>
+      {#if !conflict}
+        <div class="actions">
+          <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.saving : t.save}</Button>
+          <Button href={viewHref}>{t.cancel}</Button>
+        </div>
+      {/if}
     </form>
   {/if}
 </main>

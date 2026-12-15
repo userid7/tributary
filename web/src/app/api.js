@@ -48,6 +48,9 @@ export async function api(path, options = {}) {
   if (parsed && parsed.current !== undefined) {
     error.current = parsed.current
   }
+  if (res.status === 409 && parsed?.page) {
+    error.conflict = parsed // the conflict screen reads the current page and the diffs from here
+  }
   if (parsed && parsed.until !== undefined) {
     error.until = parsed.until
   }
