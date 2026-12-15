@@ -134,7 +134,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
 | `ApiKeyTable` | API keys | §5.17, §5.23 |
-| `AgentScope`, `SetupSteps`, `SetupStep`, `AgentPicker`, `SetupSnippet`, `ConnectionCheck` | connect an agent; snippets and prompts come from one strings entry per client | §5.23 |
+| `AgentScope`, `SetupSteps`, `SetupStep`, `AgentPicker`, `SetupSnippet`, `ConnectionCheck` | connect an agent; snippets and prompts come from one strings entry per client (an optional alternative snippet, such as Antigravity's `agy mcp add`); `ConnectionCheck` states: waiting, connected, no call after 2 minutes (four causes), check failed, revoked | §5.23 |
 | `AdminNav` | site admin | §5.16 |
 | `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
 | `TrashList`, `SpaceTrashPanel`, `DeletePageDialog`, `DeleteSpaceDialog`, `DeletedSpacesList` | space settings (`TrashList`, lazy `SpaceTrashPanel`, lazy `DeleteSpaceDialog`), page view (lazy `DeletePageDialog` naming child count), site admin (`DeletedSpacesList` on `AdminSpaces`) | §5.5, §5.16, §5.17, §5.18 |
