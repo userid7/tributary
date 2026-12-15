@@ -159,6 +159,36 @@ pub struct AuditEntry {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchQuery {
+    pub user_id: UserId,
+    pub site_admin: bool,
+    /// Sanitised FTS5 MATCH expression.
+    pub fts_expr: String,
+    pub space_key: Option<String>,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    pub page_id: PageId,
+    pub slug: String,
+    pub title: String,
+    pub space_key: String,
+    pub space_name: String,
+    /// Body snippet with `\u{E000}` / `\u{E001}` match markers.
+    pub snippet: String,
+    /// Title with `\u{E000}` / `\u{E001}` match markers.
+    pub title_marked: String,
+    pub version: u32,
+    pub updated_by_name: String,
+    pub updated_via: Option<String>,
+    pub updated_at: i64,
+}
+
+#[allow(dead_code)]
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;
     fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
@@ -174,6 +204,8 @@ pub trait PageStore {
     fn linked_from(&mut self, to: PageId) -> Result<Vec<PageId>>;
     /// Keeps the full-text search index current for a page (live pages only; deleted pages leave it).
     fn sync_search_index(&mut self, id: PageId) -> Result<()>;
+    /// Full-text search across live pages in spaces visible to `q.user_id`, title matches first.
+    fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

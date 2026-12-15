@@ -1,7 +1,7 @@
 use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
-use crate::store::{Page, PageStore, PageWrite, Saved, TreeNode};
+use crate::store::{Page, PageStore, PageWrite, Saved, SearchHit, SearchQuery, TreeNode};
 
 use super::{SqliteTx, storage_err};
 
@@ -232,6 +232,74 @@ impl PageStore for SqliteTx<'_> {
         // SQLite triggers (pages_ai, pages_ad, pages_au in 0002_fts.sql) keep pages_fts
         // synchronized inside the same transaction on every save and soft-delete.
         Ok(())
+    }
+
+    fn search(&mut self, q: &SearchQuery) -> Result<Vec<SearchHit>> {
+        if q.fts_expr.trim().is_empty() || q.limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.id, p.slug, p.title, s.key, s.name,
+                        snippet(pages_fts, 1, char(57344), char(57345), '…', 16) AS snip,
+                        highlight(pages_fts, 0, char(57344), char(57345)) AS title_marked,
+                        p.version, u.display_name, p.updated_via, p.updated_at,
+                        (instr(highlight(pages_fts, 0, char(57344), char(57345)), char(57344)) > 0) AS title_hit
+                 FROM pages_fts
+                 JOIN pages p ON p.id = pages_fts.rowid
+                 JOIN spaces s ON s.id = p.space_id
+                 JOIN users u ON u.id = p.updated_by
+                 WHERE pages_fts MATCH ?1
+                   AND p.deleted_at IS NULL
+                   AND s.deleted_at IS NULL
+                   AND EXISTS (
+                     SELECT 1 FROM users actor WHERE actor.id = ?2 AND actor.deactivated_at IS NULL
+                   )
+                   AND (?4 IS NULL OR s.key = ?4)
+                   AND (?3 OR EXISTS (
+                     SELECT 1 FROM space_roles r
+                     WHERE r.space_id = s.id AND (
+                       r.user_id = ?2
+                       OR r.group_id IN (
+                         SELECT gm.group_id FROM group_members gm
+                         JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                         WHERE gm.user_id = ?2
+                       )
+                     )
+                   ))
+                 ORDER BY title_hit DESC, bm25(pages_fts, 10.0, 1.0), p.updated_at DESC, p.id ASC
+                 LIMIT ?5 OFFSET ?6",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    q.fts_expr,
+                    q.user_id.0,
+                    q.site_admin,
+                    q.space_key.as_deref(),
+                    i64::from(q.limit),
+                    i64::from(q.offset),
+                ],
+                |r| {
+                    Ok(SearchHit {
+                        page_id: PageId(r.get(0)?),
+                        slug: r.get(1)?,
+                        title: r.get(2)?,
+                        space_key: r.get(3)?,
+                        space_name: r.get(4)?,
+                        snippet: r.get(5)?,
+                        title_marked: r.get(6)?,
+                        version: r.get(7)?,
+                        updated_by_name: r.get(8)?,
+                        updated_via: r.get(9)?,
+                        updated_at: r.get(10)?,
+                    })
+                },
+            )
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
     }
 }
 

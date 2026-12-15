@@ -5,6 +5,7 @@ pub mod audit;
 pub mod auth;
 pub mod groups;
 pub mod pages;
+pub mod search;
 pub mod spaces;
 pub mod users;
 

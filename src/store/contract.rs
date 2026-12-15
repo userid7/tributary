@@ -1,8 +1,8 @@
 use crate::domain::{Error, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    AuditQuery, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, Saved, Session, Tx,
-    UserQuery, UserStatusFilter,
+    AuditQuery, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, Saved, SearchQuery, Session,
+    Tx, UserQuery, UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -28,6 +28,7 @@ pub fn run(open: impl Fn() -> Db) {
         site_admin_flag_and_delete_all_sessions(&open).await;
         groups_membership_and_effective_roles(&open).await;
         audit_query_filters_and_cursor(&open).await;
+        search_visibility_ranking_and_live_index(&open).await;
     });
 }
 
@@ -1349,4 +1350,188 @@ async fn title_lookup_ancestors_and_links(open: &impl Fn() -> Db) {
             .unwrap()
             .is_none()
     );
+}
+
+async fn search_visibility_ranking_and_live_index(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, hr, body_match, title_match, hr_page, deleted_page) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "Human Resources".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let g = tx.create_group(&NewGroup {
+                name: "People".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g, carol)?;
+            tx.set_group_role(hr, g, Role::Viewer)?;
+
+            let body_match = tx
+                .save_page(&new_page(
+                    eng,
+                    alice,
+                    "Checklist",
+                    "deploy deploy deploy steps for production",
+                ))?
+                .id;
+            tx.sync_search_index(body_match)?;
+            let title_match = tx
+                .save_page(&new_page(eng, alice, "Deploy Guide", "overview"))?
+                .id;
+            tx.sync_search_index(title_match)?;
+            let hr_page = tx
+                .save_page(&new_page(hr, alice, "Deploy Payroll", "private deploy"))?
+                .id;
+            tx.sync_search_index(hr_page)?;
+            let deleted_page = tx
+                .save_page(&new_page(eng, alice, "Old Deploy", "deprecated deploy"))?
+                .id;
+            tx.sync_search_index(deleted_page)?;
+            tx.set_deleted(deleted_page, Some(alice), 200)?;
+            tx.sync_search_index(deleted_page)?;
+            Ok((
+                bob,
+                carol,
+                hr,
+                body_match,
+                title_match,
+                hr_page,
+                deleted_page,
+            ))
+        })
+        .await
+        .unwrap();
+
+    // Bob only has a role in eng: hr's page and the deleted page must never appear.
+    let bob_hits = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    let bob_ids: Vec<_> = bob_hits.iter().map(|h| h.page_id).collect();
+    assert_eq!(bob_ids, vec![title_match, body_match]);
+    assert_eq!(bob_hits[0].space_key, "eng");
+    assert_eq!(bob_hits[0].space_name, "Engineering");
+    assert!(bob_hits[0].title_marked.contains('\u{E000}'));
+    assert!(bob_hits[1].snippet.contains('\u{E000}'));
+    assert!(!bob_ids.contains(&hr_page));
+    assert!(!bob_ids.contains(&deleted_page));
+
+    // Filtering to hr as bob returns nothing.
+    let bob_hr = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: Some("hr".into()),
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(bob_hr.is_empty());
+
+    // Carol sees hr via group membership, and never eng.
+    let carol_hits = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: carol,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        carol_hits.iter().map(|h| h.page_id).collect::<Vec<_>>(),
+        vec![hr_page]
+    );
+
+    // Site admin sees both spaces and can filter by space key.
+    let admin_all = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: alice,
+                site_admin: true,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(admin_all.len(), 3);
+    let admin_hr = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: alice,
+                site_admin: true,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: Some("hr".into()),
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        admin_hr.iter().map(|h| h.page_id).collect::<Vec<_>>(),
+        vec![hr_page]
+    );
+
+    // Deactivated users see nothing.
+    db.write(move |tx| tx.set_deactivated(bob, Some(300)))
+        .await
+        .unwrap();
+    let bob_deactivated = db
+        .read(move |tx| {
+            tx.search(&SearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 20,
+                offset: 0,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(bob_deactivated.is_empty());
+    let _ = hr;
 }
