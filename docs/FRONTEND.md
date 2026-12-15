@@ -316,3 +316,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
 - **Not done here:** the conflict screen (ticket 21), callout, Mermaid, page link and footnote nodes, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+
+### Built (`web/`, ticket 31: recent changes on Home)
+
+- **Home (`screens/Home.svelte`):** two-column grid when spaces exist (`Your spaces` and `Recent changes`, `var(--rail-gap)` apart, stacking with spaces first below 900 px; empty site keeps only the empty-site state). First load is 32.9 KB of 35 KB gzipped.
+- **Parts (`parts/`):** `ChangeRow` (page title link to `/s/:key/p/:id-:slug`, muted space name, optional summary, and `ActorLine`) and `RecentChanges` (day-grouped feed via `dayBucket` in `app/time.js`, 300 ms delayed `Loading`, `ErrorState` retry, `EmptyState` with next action, and cursor `Show older changes` pagination with load-more error retry).
+- **Strings (`app/strings/recent.js`):** recent-changes copy kept in its own module so other screens' first load stays unchanged.
+- **Showcase:** `dev/showcase/RecentShowcase.svelte` rendered in `dev/Showcase.svelte`.
