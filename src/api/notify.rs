@@ -554,4 +554,70 @@ mod tests {
         let (_, v) = send(&w.app, "GET", "/api/me/watches", &bob, None).await;
         assert_eq!(v, json!({ "pages": [] }));
     }
+
+    #[tokio::test]
+    async fn comment_and_reply_notifications_in_inbox_json() {
+        let w = world().await;
+        let (alice, bob, carol) = (
+            login(&w.app, "alice").await,
+            login(&w.app, "bob").await,
+            login(&w.app, "carol").await,
+        );
+        let comments_url = format!("/api/spaces/eng/pages/{}/comments", w.page_id);
+
+        // bob comments via his API key: alice (page creator, watching) gets kind "comment"
+        // with comment_id, version null, via "Claude Code"; bob gets nothing.
+        let (s, c1) = send(
+            &w.app,
+            "POST",
+            &comments_url,
+            &w.bob_key,
+            Some(json!({ "markdown": "Looks good" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        let c1_id = c1["comment"]["id"].as_i64().unwrap();
+
+        let (_, v) = send(&w.app, "GET", "/api/me/notifications", &alice, None).await;
+        let list = v["notifications"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["kind"], "comment");
+        assert_eq!(list[0]["comment_id"], c1_id);
+        assert_eq!(list[0]["version"], Value::Null);
+        assert_eq!(list[0]["via"], "Claude Code");
+        assert_eq!(list[0]["actor"]["username"], "bob");
+        let (_, v) = send(&w.app, "GET", "/api/me/notifications", &bob, None).await;
+        assert_eq!(v["notifications"], json!([]));
+
+        // carol replies to bob's comment: bob (watching & parent author) gets ONLY one "reply"
+        // row, alice (watcher) gets a "comment" row, carol gets nothing.
+        let (s, r1) = send(
+            &w.app,
+            "POST",
+            &comments_url,
+            &carol,
+            Some(json!({ "markdown": "Thanks!", "parent_id": c1_id })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        let r1_id = r1["comment"]["id"].as_i64().unwrap();
+
+        let (_, v) = send(&w.app, "GET", "/api/me/notifications", &bob, None).await;
+        let bob_list = v["notifications"].as_array().unwrap();
+        assert_eq!(bob_list.len(), 1);
+        assert_eq!(bob_list[0]["kind"], "reply");
+        assert_eq!(bob_list[0]["comment_id"], r1_id);
+        assert_eq!(bob_list[0]["version"], Value::Null);
+        assert_eq!(bob_list[0]["via"], Value::Null);
+        assert_eq!(bob_list[0]["actor"]["username"], "carol");
+
+        let (_, v) = send(&w.app, "GET", "/api/me/notifications", &alice, None).await;
+        let alice_list = v["notifications"].as_array().unwrap();
+        assert_eq!(alice_list.len(), 2);
+        assert_eq!(alice_list[0]["kind"], "comment");
+        assert_eq!(alice_list[0]["comment_id"], r1_id);
+
+        let (_, v) = send(&w.app, "GET", "/api/me/notifications", &carol, None).await;
+        assert_eq!(v["notifications"], json!([]));
+    }
 }

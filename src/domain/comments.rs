@@ -190,7 +190,7 @@ pub fn create_comment(
     let page = live_page(tx, view.space.id, page_id)?;
     let body = check_and_normalise_body(markdown)?;
 
-    if let Some(pid) = parent_id {
+    let parent_author = if let Some(pid) = parent_id {
         let parent = tx
             .comment(pid)?
             .filter(|c| c.page_id == page_id)
@@ -198,7 +198,10 @@ pub fn create_comment(
         if parent.parent_id.is_some() {
             return Err(Error::Invalid("Replies can only be one level deep."));
         }
-    }
+        Some(parent.author_id)
+    } else {
+        None
+    };
 
     let id = tx.add_comment(&NewComment {
         page_id,
@@ -210,6 +213,17 @@ pub fn create_comment(
     })?;
 
     notify::auto_watch(tx, actor.id, page_id)?;
+    notify::notify(
+        tx,
+        actor,
+        client,
+        notify::Event::CommentAdded {
+            page: page_id,
+            comment: id,
+            parent_author,
+        },
+        now,
+    )?;
 
     tx.audit(&NewAuditEvent {
         at: now,

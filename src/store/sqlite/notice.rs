@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rusqlite::params;
 
 use crate::domain::{CommentId, Error, PageId, Result, UserId};
@@ -9,25 +11,33 @@ fn storage_err_any(e: impl std::error::Error + Send + Sync + 'static) -> Error {
     Error::Storage(Box::new(e))
 }
 
-/// Who an event about `:page` reaches: active watchers other than `:actor` who still have a
-/// role in the live space of the live page (a site admin has one everywhere). One statement,
-/// however many watchers: the role check is in the same SQL.
-const WATCHERS: &str = "FROM watches w
+/// Shared role check for user `u` on space `s`: site admin, direct role, or live group role.
+const HAS_SPACE_ROLE: &str = "(u.is_site_admin = 1 OR EXISTS (
+  SELECT 1 FROM space_roles r
+  WHERE r.space_id = s.id AND (
+    r.user_id = u.id
+    OR r.group_id IN (
+      SELECT gm.group_id FROM group_members gm
+      JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+      WHERE gm.user_id = u.id
+    )
+  )
+))";
+
+/// Who a watcher-based event about `:page` reaches: active watchers other than `:actor` who
+/// still have a role in the live space of the live page (a site admin has one everywhere),
+/// excluding any user in `:skip` (who is receiving a greater `NoticeKind` via `direct`).
+fn watchers_clause() -> String {
+    format!(
+        "FROM watches w
   JOIN users u ON u.id = w.user_id AND u.deactivated_at IS NULL
   JOIN pages p ON p.id = w.page_id AND p.deleted_at IS NULL
   JOIN spaces s ON s.id = p.space_id AND s.deleted_at IS NULL
   WHERE w.page_id = :page AND w.user_id != :actor
-    AND (u.is_site_admin = 1 OR EXISTS (
-      SELECT 1 FROM space_roles r
-      WHERE r.space_id = s.id AND (
-        r.user_id = w.user_id
-        OR r.group_id IN (
-          SELECT gm.group_id FROM group_members gm
-          JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
-          WHERE gm.user_id = w.user_id
-        )
-      )
-    ))";
+    AND {HAS_SPACE_ROLE}
+    AND NOT EXISTS (SELECT 1 FROM json_each(:skip) j WHERE j.value = w.user_id)"
+    )
+}
 
 /// The visibility filter of SPEC section 8 for page `p` in space `s` and the user in `:uid`
 /// (`:admin` is their site admin flag): live page, live space, active user, and a role through
@@ -117,9 +127,30 @@ impl NoticeStore for SqliteTx<'_> {
         let mut changed = 0;
         let version = f.version;
         let comment = f.comment.map(|c| c.0);
+
+        // Deduplicate `direct` by user keeping the greatest kind, and never notify the actor.
+        let mut direct_map: BTreeMap<i64, NoticeKind> = BTreeMap::new();
+        for &(uid, kind) in &f.direct {
+            if uid == f.actor {
+                continue;
+            }
+            direct_map
+                .entry(uid.0)
+                .and_modify(|k| *k = (*k).max(kind))
+                .or_insert(kind);
+        }
+        let skip_ids: Vec<i64> = direct_map
+            .iter()
+            .filter(|(_, k)| **k > f.kind)
+            .map(|(uid, _)| *uid)
+            .collect();
+        let skip_json = serde_json::to_string(&skip_ids).map_err(storage_err_any)?;
+        let watchers = watchers_clause();
+
         if f.kind == NoticeKind::Edit {
             // Collapse first: recipients with an unread edit on this page get that row moved
-            // forward. The partial index `notifications_unread_edit` makes it one probe each.
+            // forward (unless overridden by a greater kind in `direct`). The partial index
+            // `notifications_unread_edit` makes it one probe each.
             changed += self
                 .conn
                 .execute(
@@ -128,11 +159,11 @@ impl NoticeStore for SqliteTx<'_> {
                          SET version = :version, comment_id = :comment, actor_id = :actor,
                              actor_via = :via, created_at = :now
                          WHERE kind = 'edit' AND page_id = :page AND read_at IS NULL
-                           AND user_id IN (SELECT w.user_id {WATCHERS})"
+                           AND user_id IN (SELECT w.user_id {watchers})"
                     ),
                     rusqlite::named_params! {
                         ":version": version, ":comment": comment, ":actor": f.actor.0,
-                        ":via": f.via, ":now": f.now, ":page": f.page.0,
+                        ":via": f.via, ":now": f.now, ":page": f.page.0, ":skip": skip_json,
                     },
                 )
                 .map_err(storage_err)?;
@@ -151,14 +182,49 @@ impl NoticeStore for SqliteTx<'_> {
                     "INSERT INTO notifications
                        (user_id, kind, page_id, comment_id, version, actor_id, actor_via, created_at)
                      SELECT w.user_id, :kind, :page, :comment, :version, :actor, :via, :now
-                     {WATCHERS} {skip_collapsed}"
+                     {watchers} {skip_collapsed}"
                 ),
                 rusqlite::named_params! {
                     ":kind": f.kind.as_str(), ":page": f.page.0, ":comment": comment,
                     ":version": version, ":actor": f.actor.0, ":via": f.via, ":now": f.now,
+                    ":skip": skip_json,
                 },
             )
             .map_err(storage_err)?;
+
+        if !direct_map.is_empty() {
+            let mut stmt = self
+                .conn
+                .prepare(&format!(
+                    "INSERT INTO notifications
+                       (user_id, kind, page_id, comment_id, version, actor_id, actor_via, created_at)
+                     SELECT u.id, :kind, :page, :comment, :version, :actor, :via, :now
+                     FROM users u
+                     JOIN pages p ON p.id = :page AND p.deleted_at IS NULL
+                     JOIN spaces s ON s.id = p.space_id AND s.deleted_at IS NULL
+                     WHERE u.id = :uid AND u.id != :actor AND u.deactivated_at IS NULL
+                       AND {HAS_SPACE_ROLE}
+                       AND (:override_watcher OR NOT EXISTS (
+                         SELECT 1 FROM watches w WHERE w.user_id = u.id AND w.page_id = :page
+                       ))"
+                ))
+                .map_err(storage_err)?;
+            for (uid, d_kind) in direct_map {
+                changed += stmt
+                    .execute(rusqlite::named_params! {
+                        ":uid": uid,
+                        ":kind": d_kind.as_str(),
+                        ":page": f.page.0,
+                        ":comment": comment,
+                        ":version": version,
+                        ":actor": f.actor.0,
+                        ":via": f.via,
+                        ":now": f.now,
+                        ":override_watcher": d_kind > f.kind,
+                    })
+                    .map_err(storage_err)?;
+            }
+        }
         Ok(changed as u32)
     }
 
