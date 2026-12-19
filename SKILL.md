@@ -34,7 +34,7 @@ Pages are Markdown with Obsidian extensions:
 2. Always pass `base_version` when you update a page. It is the version you read. If someone saved in between, you get a conflict: read the page again, merge your change, and save again.
 3. Write a short `summary` on every update, in plain words: what changed and why.
 4. Use `@mentions` (`@username`) only when a human must act; `create_page`, `update_page` and `add_comment` return `mentions_without_access` when mentioned users cannot see the space and were not notified.
-5. Do not rewrite a whole page to change one section. Change the part you mean to change and keep the rest as it is.
+5. Prefer `edit_section` for a change inside one section of a long page (`replace` by heading anchor with `base_version`, or `append` to a section or the end of the page). Do not rewrite a whole page to change one section; keep the rest as it is.
 
 ## Your own notes
 
