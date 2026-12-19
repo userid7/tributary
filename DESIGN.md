@@ -392,7 +392,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 ### 5.9 Mention chip and notifications
 
-- A mention of **you** in page text or a comment gets a `--accent-tint` / `--accent-ink` chip in Mono. Mentions of other people are plain Mono text in `--ink` with the person's display name in `title`, not links, because there is no profile page to link to (refined by the M3 board, 2026-12-19). The accent appears only when the mention is about you (principle 4).
+- A mention of **you** in page text or a comment gets a `--accent-tint` / `--accent-ink` chip in Mono. Mentions of other people are plain Mono text in `--ink`, not links (the display name in `title` is dropped: the server's markup carries only the username), because there is no profile page to link to (refined by the M3 board, 2026-12-19). The accent appears only when the mention is about you (principle 4).
 - **Inbox row:**
   - the actor line ("Rina Putri", plus the key mark when the change came through an API key)
   - what happened ("mentioned you in *Deployment Guide*")
@@ -581,6 +581,8 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 - Keyboard: the text field is a combobox (`aria-activedescendant`); ArrowUp and ArrowDown move, Enter or Tab inserts "@username ", Escape closes and leaves what you typed. Clicking a row inserts it too.
 - Picking someone who can't see the space still works, and a box with the IMPORTANT look (§5.7) under the field says why it won't reach them: in a comment, "@ayu can't see Engineering, so Ayu Pratiwi won't get a notification. Ask a space admin to add them, or post without them."; in the editor, "... won't get a notification when you save. Ask a space admin to add them, or save without them." The WARNING look is not used, because its tint is the orange that means "for you".
 - States: "Finding people…" (after 300 ms), "No one called "<text>". Check the spelling, or keep typing.", and "Couldn't load people. Keep typing to try again, or finish the name yourself." in `--del-ink`.
+- **After the comment or the save.** The server answers with the people it could not notify (`mentions_without_access`). A comment shows the same IMPORTANT box under the new comment with the past wording: "@ayu can't see Engineering, so Ayu Pratiwi didn't get a notification. Ask a space admin to add them." A page save does not leave the editor: the screen says "Page saved", shows that box and an **Open the page** link. Without such people the save goes to the page as before.
+- The picker asks the server on every change to the word and shows the newest answer; the text field keeps the textbox role and points at the active row with `aria-activedescendant`.
 
 **Bell and inbox.**
 - The bell is a link to `/inbox`, labelled "Inbox, 3 unread" or "Inbox, nothing unread" (`aria-label` and `title`), with `aria-current="page"` on the Inbox. The count refreshes when the tab regains focus and on every in-app navigation, never on a timer (owner, 2026-12-19). The badge is `--accent` with `--on-accent` text, 18 px tall, `--r-1`, and reads "99+" above 99. No popover: a popover would load notifications on every screen.

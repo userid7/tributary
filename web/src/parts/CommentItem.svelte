@@ -1,0 +1,228 @@
+<script>
+  import Avatar from '../ui/Avatar.svelte'
+  import Button from '../ui/Button.svelte'
+  import Textarea from '../ui/Textarea.svelte'
+  import InlineConfirm from '../ui/InlineConfirm.svelte'
+  import AgentMarker from './AgentMarker.svelte'
+  import { relativeTime, exactTime } from '../app/time.js'
+  import { markMentions } from '../app/mentions.js'
+  import { comments as t } from '../app/strings/comments.js'
+
+  // One comment (DESIGN 5.24). `onsave(markdown)` and `ondelete()` answer { ok, message? }, so the
+  // item keeps its own editing, saving, failed and confirm states.
+  let {
+    comment,
+    me = undefined,
+    isSpaceAdmin = false,
+    hasReplies = false,
+    highlighted = false,
+    onreply = undefined,
+    onsave = undefined,
+    ondelete = undefined,
+  } = $props()
+
+  let isMine = $derived(Boolean(me && comment.author && comment.author.id === me.id))
+  let canEdit = $derived(isMine)
+  let canDelete = $derived(isMine || isSpaceAdmin)
+  let name = $derived(comment.author?.display_name ?? '')
+
+  let editing = $state(false)
+  let draft = $state('')
+  let saving = $state(false)
+  let saveError = $state('')
+  let confirming = $state(false)
+  let deleting = $state(false)
+  let deleteError = $state('')
+  let body = $state(null)
+
+  $effect(() => {
+    comment.html
+    markMentions(body, me?.username)
+  })
+
+  function startEdit() {
+    draft = comment.markdown ?? ''
+    saveError = ''
+    editing = true
+  }
+
+  async function save() {
+    if (saving) return
+    if (!draft.trim()) {
+      saveError = t.emptyError
+      return
+    }
+    saving = true
+    saveError = ''
+    const res = await onsave?.(draft)
+    saving = false
+    if (res?.ok) editing = false
+    else saveError = res?.message || t.saveFailed
+  }
+
+  function onkeydown(event) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      save()
+    }
+  }
+
+  async function remove() {
+    deleting = true
+    deleteError = ''
+    const res = await ondelete?.()
+    deleting = false
+    if (res?.ok) confirming = false
+    else deleteError = res?.message || t.deleteFailed
+  }
+
+  let confirmMessage = $derived(
+    isMine ? (hasReplies ? t.confirmOwnWithReplies : t.confirmOwn) : t.confirmAdmin(name),
+  )
+</script>
+
+{#if comment.deleted}
+  <div class="item" id={`comment-${comment.id}`} data-deleted="true">
+    <span class="ghost-avatar" aria-hidden="true"></span>
+    <p class="gone">{t.deleted}</p>
+  </div>
+{:else}
+  <div class="item" id={`comment-${comment.id}`} data-highlighted={highlighted ? 'true' : undefined}>
+    <Avatar {name} size={30} decorative />
+    <div class="main">
+      <p class="head">
+        <span class="who">{name}</span>
+        {#if comment.via}<AgentMarker keyName={comment.via} owner={name} isMe={isMine} />{/if}
+        <span aria-hidden="true">·</span>
+        <time datetime={new Date(comment.created_at * 1000).toISOString()} title={exactTime(comment.created_at)}>
+          {relativeTime(comment.created_at)}
+        </time>
+        {#if comment.edited_at}
+          <span aria-hidden="true">·</span>
+          <span title={exactTime(comment.edited_at)}>{t.edited}</span>
+        {/if}
+      </p>
+
+      {#if editing}
+        <div class="edit">
+          <Textarea label={t.editOwn} bind:value={draft} {onkeydown} readonly={saving} error={saveError || undefined} />
+          <div class="actions">
+            <Button variant="secondary" size="mini" loading={saving} onclick={save}>{saving ? t.saving : t.save}</Button>
+            <Button variant="ghost" size="mini" disabled={saving} onclick={() => (editing = false)}>{t.cancel}</Button>
+          </div>
+        </div>
+      {:else}
+        <div class="content body" bind:this={body}>{@html comment.html}</div>
+        <div class="actions">
+          <Button variant="ghost" size="mini" onclick={() => onreply?.(comment)}>{t.reply}<span class="sr">{t.replyFor(name)}</span></Button>
+          {#if canEdit}
+            <Button variant="ghost" size="mini" onclick={startEdit}>{t.edit}<span class="sr">{t.editFor}</span></Button>
+          {/if}
+          {#if canDelete}
+            <Button variant="ghost" size="mini" onclick={() => (confirming = true)}>{t.delete}<span class="sr">{t.deleteFor(isMine, name)}</span></Button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if confirming}
+        <InlineConfirm
+          message={confirmMessage}
+          confirmLabel={deleting ? t.saving : t.confirmDelete}
+          cancelLabel={t.cancel}
+          onConfirm={remove}
+          onCancel={() => (confirming = false)}
+        />
+        {#if deleteError}<p class="error" role="alert">{deleteError}</p>{/if}
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .item {
+    display: flex;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-2);
+    border-radius: var(--r-2);
+  }
+
+  .item[data-highlighted='true'] {
+    background: var(--sel-bg);
+  }
+
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .who {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .body {
+    font-size: var(--t-body);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1);
+    margin-left: calc(var(--s-2) * -1);
+  }
+
+  .edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+
+  .edit .actions {
+    margin-left: 0;
+  }
+
+  .ghost-avatar {
+    flex-shrink: 0;
+    width: var(--avatar-md);
+    height: var(--avatar-md);
+    border: 1px solid var(--line);
+    border-radius: var(--r-1);
+  }
+
+  .gone {
+    margin: 0;
+    align-self: center;
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    color: var(--ink-muted);
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .error {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--del-ink);
+  }
+</style>

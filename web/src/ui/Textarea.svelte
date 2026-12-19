@@ -8,10 +8,17 @@
     hint = undefined,
     error = undefined,
     disabled = false,
+    readonly = false,
     required = false,
     rows = 4,
     oninput = undefined,
     onchange = undefined,
+    onkeydown = undefined,
+    onkeyup = undefined,
+    onclick = undefined,
+    element = $bindable(undefined),
+    activedescendant = undefined,
+    controls = undefined,
   } = $props()
 
   const uid = $props.id()
@@ -30,6 +37,7 @@
     {name}
     {placeholder}
     {disabled}
+    {readonly}
     {required}
     {rows}
     bind:value
@@ -37,7 +45,13 @@
     aria-describedby={describedBy}
     aria-invalid={error ? 'true' : undefined}
     {oninput}
+    aria-activedescendant={activedescendant}
+    aria-controls={controls}
+    bind:this={element}
     {onchange}
+    {onkeydown}
+    {onkeyup}
+    {onclick}
   ></textarea>
   {#if hint}
     <p id={hintId} class="hint">{hint}</p>

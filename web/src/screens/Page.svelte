@@ -32,6 +32,7 @@
   let PageActions = $state(null)
   import('../parts/PageActions.svelte').then((m) => (PageActions = m.default))
   let AttachmentsPanel = $state(null)
+  let PageComments = $state(null)
   let pageDragActive = $state(false)
   let pendingFiles = $state([])
 
@@ -75,7 +76,9 @@
     if (res.ok) {
       page = res.data.page
       status = 'ready'
-      if (page.html.includes('<pre') && !PageContent) {
+      // Comments come after the text has rendered, so they never join the first load.
+      if (!PageComments) import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
+      if ((page.html.includes('<pre') || page.html.includes('class="mention"')) && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
       if (railHas(page) && !RightRail) {
@@ -325,6 +328,9 @@
             onconsumedpending={() => (pendingFiles = [])}
             onfileschange={updatePageAttachments}
           />
+        {/if}
+        {#if PageComments}
+          <PageComments {page} />
         {/if}
       </article>
       {#if showRail && RightRail}

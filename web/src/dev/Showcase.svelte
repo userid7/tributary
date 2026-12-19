@@ -42,6 +42,8 @@
   import WatchedPagesShowcase from './showcase/WatchedPagesShowcase.svelte'
   import AttachmentsShowcase from './showcase/AttachmentsShowcase.svelte'
   import EditorAttachmentsShowcase from './showcase/EditorAttachmentsShowcase.svelte'
+  import CommentsShowcase from './showcase/CommentsShowcase.svelte'
+  import MentionsShowcase from './showcase/MentionsShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -237,6 +239,8 @@
   <WatchedPagesShowcase />
   <AttachmentsShowcase />
   <EditorAttachmentsShowcase />
+  <CommentsShowcase />
+  <MentionsShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

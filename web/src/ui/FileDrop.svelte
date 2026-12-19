@@ -23,6 +23,7 @@
     if (!hasFiles(event)) return
     event.preventDefault()
     if (disabled) return
+    event.stopPropagation() // a page-wide drop listener must not draw a second drop look
     dragDepth += 1
     active = true
   }
@@ -31,6 +32,7 @@
     if (!hasFiles(event)) return
     event.preventDefault()
     if (disabled) return
+    event.stopPropagation()
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
     active = true
   }
@@ -38,6 +40,7 @@
   function handleDragLeave(event) {
     if (disabled) return
     if (!hasFiles(event) && !active) return
+    event.stopPropagation()
     dragDepth = Math.max(0, dragDepth - 1)
     if (dragDepth === 0) active = false
   }

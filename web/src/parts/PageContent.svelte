@@ -1,5 +1,7 @@
 <script>
   import { mount, unmount } from 'svelte'
+  import { markMentions } from '../app/mentions.js'
+  import { session } from '../app/session.svelte.js'
 
   let {
     html = '',
@@ -34,6 +36,12 @@
     }
     return ''
   }
+
+  // A mention of the signed-in user gets the accent chip (DESIGN 5.9).
+  $effect(() => {
+    html
+    markMentions(root, session.user?.username)
+  })
 
   $effect(() => {
     const currentHtml = html

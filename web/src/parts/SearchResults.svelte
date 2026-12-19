@@ -17,6 +17,7 @@
     space = '',
     spaces = [],
     results = [],
+    comments = [],
     hasMore = false,
     correctedQuery = null,
     originalQuery = null,
@@ -37,7 +38,7 @@
 <div class="results-wrap">
   <div class="bar">
     <p class="count">
-      {#if status === 'ready' && hasSearchTerm(query)}
+      {#if status === 'ready' && hasSearchTerm(query) && !(results.length === 0 && comments.length > 0)}
         {t.count(results.length, hasMore)}
       {/if}
     </p>
@@ -72,26 +73,33 @@
       cause={t.error}
       action={onretry ? { label: t.retry, onclick: onretry } : undefined}
     />
-  {:else if results.length === 0}
+  {:else if results.length === 0 && comments.length === 0}
     <EmptyState
       title={t.noMatchTitle}
       cause={space ? t.noMatchInSpace(query.trim()) : t.noMatch(query.trim())}
       action={space && onclearspace ? { label: t.searchAllSpaces, onclick: onclearspace } : undefined}
     />
   {:else}
-    {#await Promise.all([resultPart, pagesStrings]) then [{ default: SearchResult }, { actor }]}
-      <ol class="list">
-        {#each results as result (result.id)}
-          <li>
-            <SearchResult
-              {result}
-              createdPrefix={actor.created}
-              editedPrefix={actor.edited}
-            />
-          </li>
-        {/each}
-      </ol>
-    {/await}
+    {#if results.length > 0}
+      {#await Promise.all([resultPart, pagesStrings]) then [{ default: SearchResult }, { actor }]}
+        <ol class="list">
+          {#each results as result (result.id)}
+            <li>
+              <SearchResult
+                {result}
+                createdPrefix={actor.created}
+                editedPrefix={actor.edited}
+              />
+            </li>
+          {/each}
+        </ol>
+      {/await}
+    {/if}
+    {#if comments.length > 0}
+      {#await import('./SearchCommentHits.svelte') then { default: SearchCommentHits }}
+        <SearchCommentHits {comments} />
+      {/await}
+    {/if}
   {/if}
 </div>
 
