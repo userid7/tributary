@@ -66,6 +66,10 @@ pub struct NotificationItem {
     edit_count: i64,
     /// The first version a collapsed `edit` covers; equals `version` for a single save.
     from_version: Option<i64>,
+    /// Distinct actors other than the shown actor across collapsed `edit` versions; 0 otherwise.
+    others_count: i64,
+    /// First 140 characters of the comment's Markdown for comment/reply/comment-mention rows.
+    snippet: Option<String>,
     /// `TRIB_BASE_URL` + the page path, then `#v<version>` (the diff of that version) or
     /// `#comment-<id>`.
     url: String,
@@ -183,6 +187,8 @@ impl Wiki {
                     read: n.read_at.is_some(),
                     edit_count: i64::from(n.edit_count),
                     from_version: n.from_version.map(i64::from),
+                    others_count: i64::from(n.others_count),
+                    snippet: n.snippet,
                 }
             })
             .collect();
@@ -344,6 +350,10 @@ mod tests {
         );
         assert_eq!(n["via"], "Claude Code");
         assert_eq!(n["read"], false);
+        assert_eq!(n["edit_count"], 2);
+        assert_eq!(n["from_version"], 2);
+        assert_eq!(n["others_count"], 0);
+        assert_eq!(n["snippet"], Value::Null);
         assert_eq!(
             n["url"],
             format!("https://wiki.example.com/s/eng/p/{}-runbook#v3", eng.0)
@@ -453,6 +463,8 @@ mod tests {
         assert_eq!(list[0]["comment_id"], reply_id);
         assert_eq!(list[0]["version"], Value::Null);
         assert_eq!(list[0]["via"], "Claude Code");
+        assert_eq!(list[0]["others_count"], 0);
+        assert_eq!(list[0]["snippet"], "Answer via MCP");
         assert_eq!(
             list[0]["actor"],
             json!({ "username": "bob", "display_name": "Bob" })
