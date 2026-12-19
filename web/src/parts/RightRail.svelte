@@ -2,12 +2,14 @@
   import OnThisPage from './OnThisPage.svelte'
   import LinkedFrom from './LinkedFrom.svelte'
   import MentionedIn from './MentionedIn.svelte'
+  import Watchers from './Watchers.svelte'
   import { rail as t } from '../app/strings/rail.js'
 
   let {
     headings = [],
     linkedFrom = [],
     mentionedIn = [],
+    watchers = null,
     currentSpaceKey = '',
     activeId = '',
     canEdit = false,
@@ -24,9 +26,10 @@
   )
   let hasBacklinks = $derived((linkedFrom ?? []).length > 0)
   let hasMentions = $derived((mentionedIn ?? []).length > 0 || Boolean(linkError))
+  let hasWatchers = $derived((watchers?.count ?? 0) > 0)
 </script>
 
-{#if hasHeadings || hasBacklinks || hasMentions}
+{#if hasHeadings || hasBacklinks || hasMentions || hasWatchers}
   <aside class="rail" aria-label={t.label}>
     <OnThisPage {headings} {activeId} label={t.onThisPage} {onselect} />
     <LinkedFrom
@@ -48,6 +51,9 @@
       error={linkError}
       onlink={onlinkmention}
     />
+    {#if hasWatchers}
+      <Watchers label={t.watchers} text={t.watchersText(watchers.count, watchers.you)} />
+    {/if}
   </aside>
 {/if}
 

@@ -4,6 +4,7 @@
   import SpaceTree from '../parts/SpaceTree.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import ActorLine from '../parts/ActorLine.svelte'
+  import WatchButton from '../parts/WatchButton.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -28,6 +29,7 @@
   let deleteOpen = $state(false)
   let linkingId = $state(null)
   let linkError = $state('')
+  let watchBusy = $state(false)
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
@@ -41,6 +43,7 @@
         ((page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
           (page.linked_from ?? []).length > 0 ||
           (page.mentioned_in ?? []).length > 0 ||
+          (page.watchers?.count ?? 0) > 0 ||
           linkError),
     ),
   )
@@ -74,7 +77,8 @@
       const hasRail =
         (page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
         (page.linked_from ?? []).length > 0 ||
-        (page.mentioned_in ?? []).length > 0
+        (page.mentioned_in ?? []).length > 0 ||
+        (page.watchers?.count ?? 0) > 0
       if (hasRail && !RightRail) {
         import('../parts/RightRail.svelte').then((m) => (RightRail = m.default))
       }
@@ -88,6 +92,16 @@
     } else {
       status = res.status === 404 ? 'missing' : 'error'
     }
+  }
+
+  async function toggleWatch() {
+    if (watchBusy || !page) return
+    watchBusy = true
+    const { setWatch } = await import('../app/watch.js')
+    const url = `/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}/watch`
+    const next = await setWatch(url, !page.watching, page.watchers)
+    if (next) Object.assign(page, next)
+    watchBusy = false
   }
 
   function openMove() {
@@ -218,6 +232,7 @@
         <div class="title-row">
           <h1 class="title">{page.title}</h1>
           <div class="title-actions">
+            <WatchButton watching={Boolean(page.watching)} busy={watchBusy} label={t.watch} ontoggle={toggleWatch} />
             <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
             {#if canEdit}
               <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
@@ -257,6 +272,7 @@
             headings={page.headings}
             linkedFrom={page.linked_from}
             mentionedIn={page.mentioned_in}
+            watchers={page.watchers}
             currentSpaceKey={page.space_key}
             {canEdit}
             {linkingId}
