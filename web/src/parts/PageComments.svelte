@@ -10,7 +10,7 @@
 
   // Loads and saves a page's comments for CommentSection. The page view imports this after the
   // page text has rendered (DESIGN 5.24, FRONTEND 5.1).
-  let { page } = $props()
+  let { page, onattached = undefined } = $props()
 
   let spaceKey = $derived(page.space_key)
   let pageId = $derived(page.id)
@@ -28,7 +28,7 @@
   let base = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${pageId}/comments`)
   // Editors and admins attach files to the page from the box; viewers get no `attach`.
   let attach = $derived(
-    canEdit ? { spaceKey, pageId, title: page.title, maxBytes: session.maxUploadBytes } : undefined,
+    canEdit ? { spaceKey, pageId, title: page.title, maxBytes: session.maxUploadBytes, onattached } : undefined,
   )
   // The @ picker's lookup; the space's name is fetched with the first one, for "Can't see <space>".
   async function search(query) {

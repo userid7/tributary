@@ -165,6 +165,35 @@ describe('Comments on the page view', () => {
     expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull()
   })
 
+  it('adds a file attached from the comment box to the page Attachments list, on a page that had none', async () => {
+    const realXhr = globalThis.XMLHttpRequest
+    const sent = []
+    globalThis.XMLHttpRequest = class {
+      constructor() { this.upload = {}; sent.push(this) }
+      open(method, url) { this.url = url }
+      setRequestHeader() {}
+      send() {}
+      abort() {}
+    }
+    try {
+      server({ pageOver: { role: 'editor', attachments: [] } })
+      const { container } = render(App)
+      await screen.findByRole('textbox', { name: 'Add a comment' })
+      const section = screen.getByRole('region', { name: /Comments/ })
+      const input = section.querySelector('input[type="file"]')
+      await fireEvent.change(input, { target: { files: [new File(['x'], 'plan.pdf', { type: 'application/pdf' })] } })
+      await waitFor(() => expect(sent).toHaveLength(1))
+      const att = { id: 5, filename: 'plan.pdf', mime: 'application/pdf', size: 1, url: '/files/abc/plan.pdf', uploaded_by: bob, via: null, created_at: at }
+      sent[0].status = 201
+      sent[0].responseText = JSON.stringify(att)
+      sent[0].onload()
+      expect(await screen.findByRole('heading', { name: /Attachments/ })).toBeTruthy()
+      await waitFor(() => expect(container.querySelector('a.file-link[href="/files/abc/plan.pdf"]')).toBeTruthy())
+    } finally {
+      globalThis.XMLHttpRequest = realXhr
+    }
+  })
+
   it('offers people from the space lookup, never yourself, and warns after a post that mentions someone who cannot see the space', async () => {
     const ayu = { username: 'ayu', display_name: 'Ayu Pratiwi', can_see: false }
     const calls = server({

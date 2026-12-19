@@ -362,6 +362,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Save:** sends `{title, markdown, summary, base_version}` where `base_version` is the version loaded. On success it goes to the page. On `409` it shows "Not saved: someone saved this page first" with what to do; on any other failure "Not saved. Your changes are still here. Check your connection and save again.". In every failure the editor, title and summary keep their text and Save works again. A `422` shows under the title.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
+- **Comment box files:** `PageComments` passes `attach.onattached` up to Page, which adds the file to `page.attachments` and loads the Attachments panel, so a page that had no files shows it at once.
 - **Not done here:** Mermaid node (ticket 22), callout insert button, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
 
 ### Built (`web/`, ticket 23: Obsidian Markdown in the editor)
@@ -494,4 +495,4 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens:** `--suggest-w` (340px) and `--suggest-max-h` (320px). `Textarea` gains `readonly`, `onkeydown`, `onkeyup`, `onclick`, `element` (bindable), `activedescendant` and `controls`.
 - **Budget:** Page 39.3 KB of 40 (after this ticket; 38.9 on main after the inbox merge), Search 36.6 of 40, EditPage 36.4 of 40, Space 34.86 of 35 (the new lazy parts share `ErrorState` and `Avatar` chunks with the entry screens), editor chunk 181.2 KB (not in any first load).
 - **Showcase:** `dev/showcase/CommentsShowcase.svelte` (items, editing, delete, the section in every state, composer, files, search matches) and `dev/showcase/MentionsShowcase.svelte` (Suggestions, MentionPicker, MentionWarning, the picker in a box and in the editor, the chip).
-- **Not done here:** comment matches in the header search popover; a file attached from a comment box on a page that had no files shows in the Attachments list after a reload (the panel is not mounted yet); no `title` with the display name on a mention.
+- **Not done here:** comment matches in the header search popover; no `title` with the display name on a mention.

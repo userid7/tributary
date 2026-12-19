@@ -207,6 +207,12 @@
 
 
 
+  function addAttachment(att) {
+    if (!att || (page?.attachments ?? []).some((a) => a.id === att.id)) return
+    updatePageAttachments([att, ...(page.attachments ?? [])])
+    loadAttachments()
+  }
+
   function updatePageAttachments(next) {
     if (!page) return
     page = { ...page, attachments: next }
@@ -330,7 +336,7 @@
           />
         {/if}
         {#if PageComments}
-          <PageComments {page} />
+          <PageComments {page} onattached={addAttachment} />
         {/if}
       </article>
       {#if showRail && RightRail}
