@@ -11,7 +11,7 @@ use crate::domain::attachments::{self, clean_filename, file_url, mime_for};
 use crate::domain::auth::Client;
 use crate::domain::pages::{self, TITLE_MAX_CHARS};
 use crate::domain::spaces::{self, Role};
-use crate::domain::{Error, PageId, SpaceId, markdown};
+use crate::domain::{Error, PageId, markdown};
 use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
 use crate::store::{TreeNode, Tx, User, UserQuery, UserStatusFilter, UserSummary};
@@ -45,9 +45,11 @@ pub struct PlannedPage {
     pub parent_plan_id: Option<usize>,
     pub desired_title: String,
     pub final_title: String,
+    #[allow(dead_code)]
     pub rel_path: String,
     pub source_folder: String,
     pub raw_body: String,
+    #[allow(dead_code)]
     pub is_folder: bool,
     pub has_dropped_html: bool,
     pub state: PagePlanState,
@@ -1286,8 +1288,10 @@ pub async fn import_vault(
     let mut plan = scan_vault(cfg.vault_dir)?;
     let renamed = assign_titles(&mut plan, &existing_tree);
 
-    let (stored_files, skipped_large_files) =
-        store_vault_files(&plan.files, blobs, cfg.max_upload_bytes)?;
+    let StoredVaultFiles {
+        stored: stored_files,
+        skipped_large: skipped_large_files,
+    } = store_vault_files(&plan.files, blobs, cfg.max_upload_bytes)?;
 
     let mut report = ImportReport {
         space_key: cfg.space_key.trim().to_string(),
@@ -1520,11 +1524,16 @@ fn resolve_actor(tx: &mut dyn Tx, as_user: Option<&str>) -> crate::domain::Resul
     tx.user(best.id)?.ok_or(Error::NotFound)
 }
 
+struct StoredVaultFiles {
+    stored: HashMap<usize, StoredFile>,
+    skipped_large: Vec<(String, u64)>,
+}
+
 fn store_vault_files(
     files: &[VaultFile],
     blobs: &FsBlobs,
     max_upload_bytes: u64,
-) -> Result<(HashMap<usize, StoredFile>, Vec<(String, u64)>), String> {
+) -> Result<StoredVaultFiles, String> {
     let mut stored = HashMap::new();
     let mut skipped_large = Vec::new();
     let mut buf = vec![0u8; IO_CHUNK];
@@ -1577,12 +1586,16 @@ fn store_vault_files(
         );
     }
 
-    Ok((stored, skipped_large))
+    Ok(StoredVaultFiles {
+        stored,
+        skipped_large,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::SpaceId;
 
     fn fixture_vault() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vault")
@@ -1873,6 +1886,18 @@ mod tests {
             );
             assert!(report.skipped_large_files.is_empty());
             assert_eq!(report.dropped_html_notes, vec!["Roadmap".to_string()]);
+            assert_eq!(
+                report.format(),
+                "Obsidian import into space \"eng\" (as admin1):\n\
+                 Pages created: 9\n\
+                 Already imported: 0\n\
+                 Renamed pages (1):\n  - Meeting -> Meeting (2)\n\
+                 Unresolved links (1):\n  - Guide: [[Missing Page]]\n\
+                 Note embeds turned into links (1):\n  - Guide: ![[Projects/Roadmap]] -> [[Roadmap]]\n\
+                 Kept files (2):\n  - Board.canvas\n  - Media/unused.txt\n\
+                 Skipped large files: 0\n\
+                 Notes with dropped HTML (1):\n  - Roadmap\n"
+            );
 
             // Verify DB state: tree, links, attachments, versions, via, audit.
             let admin_c = admin.clone();
