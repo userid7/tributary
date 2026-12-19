@@ -149,6 +149,22 @@ impl DirChild {
     }
 }
 
+fn subtree_has_notes(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        match e.file_type() {
+            Ok(ft) if ft.is_dir() && !ft.is_symlink() && !name.starts_with('.') => {
+                subtree_has_notes(&e.path())
+            }
+            Ok(ft) if ft.is_file() => strip_md_ext(&name).is_some(),
+            _ => false,
+        }
+    })
+}
+
 fn scan_dir(
     abs_dir: &Path,
     rel_dir: &str,
@@ -217,7 +233,14 @@ fn scan_dir(
     }
 
     // If rel_dir is non-empty, register this folder as a PlannedPage before its children.
-    let current_parent_id = if rel_dir.is_empty() {
+    // A folder with no notes anywhere below it (an attachments folder) gets no page of its own.
+    let has_notes = folder_note_rel.is_some()
+        || !notes.is_empty()
+        || folders.iter().any(|f| match f {
+            DirChild::Folder { abs_path, .. } => subtree_has_notes(abs_path),
+            DirChild::Note { .. } => false,
+        });
+    let current_parent_id = if rel_dir.is_empty() || !has_notes {
         parent_plan_id
     } else {
         let plan_id = plan.pages.len();
@@ -1619,7 +1642,6 @@ mod tests {
             titles,
             vec![
                 ("Guide", None, false),
-                ("Media", None, true),
                 ("Other Note", None, false),
                 ("Projects", None, true),
                 ("Meeting", Some("Projects"), false),
@@ -1859,7 +1881,7 @@ mod tests {
             .expect("import succeeds");
 
             assert_eq!(report.actor_username, "admin1");
-            assert_eq!(report.pages_created, 9);
+            assert_eq!(report.pages_created, 8);
             assert!(report.already_imported.is_empty());
             assert_eq!(
                 report.renamed,
@@ -1889,7 +1911,7 @@ mod tests {
             assert_eq!(
                 report.format(),
                 "Obsidian import into space \"eng\" (as admin1):\n\
-                 Pages created: 9\n\
+                 Pages created: 8\n\
                  Already imported: 0\n\
                  Renamed pages (1):\n  - Meeting -> Meeting (2)\n\
                  Unresolved links (1):\n  - Guide: [[Missing Page]]\n\
@@ -1901,15 +1923,13 @@ mod tests {
 
             // Verify DB state: tree, links, attachments, versions, via, audit.
             let admin_c = admin.clone();
-            let (tree, guide, media, retro, roadmap, att_count, audit_count) = db
+            let (tree, guide, retro, roadmap, att_count, audit_count) = db
                 .read(move |tx| {
                     let tree = tx.tree(space_id)?;
                     let g_id = tx.page_by_title(space_id, "Guide")?.unwrap().id;
-                    let m_id = tx.page_by_title(space_id, "Media")?.unwrap().id;
                     let r_id = tx.page_by_title(space_id, "Retro")?.unwrap().id;
                     let rm_id = tx.page_by_title(space_id, "Roadmap")?.unwrap().id;
                     let guide = pages::get_page(tx, &admin_c, "eng", g_id)?;
-                    let media = pages::get_page(tx, &admin_c, "eng", m_id)?;
                     let retro = pages::get_page(tx, &admin_c, "eng", r_id)?;
                     let roadmap = pages::get_page(tx, &admin_c, "eng", rm_id)?;
                     let v1 = tx.page_version(g_id, 1)?.unwrap();
@@ -1921,13 +1941,13 @@ mod tests {
                         total_atts += tx.attachments(n.id, false)?.len();
                     }
                     let audits = tx.audit_events(100)?.len();
-                    Ok((tree, guide, media, retro, roadmap, total_atts, audits))
+                    Ok((tree, guide, retro, roadmap, total_atts, audits))
                 })
                 .await
                 .unwrap();
 
-            assert_eq!(tree.len(), 9);
-            assert_eq!(att_count, 4); // diagram.png (on Guide), spec.pdf (on Guide), Board.canvas (on Guide), unused.txt (on Media)
+            assert_eq!(tree.len(), 8);
+            assert_eq!(att_count, 4); // diagram.png (on Guide), spec.pdf (on Guide), Board.canvas (on Guide), unused.txt (on Guide: an attachments-only folder gets no page)
 
             // Guide has front matter kept, callout kept, rewritten links & attachments, and untouched code.
             assert!(
@@ -1998,13 +2018,13 @@ mod tests {
             );
             assert!(blobs.open(&diag.sha256).unwrap().is_some());
 
-            // Media folder page holds unused.txt.
-            let media_files: Vec<&str> = media
+            // An attachments-only folder gets no page; its unreferenced file goes to the first imported page.
+            let media_files: Vec<&str> = guide
                 .attachments
                 .iter()
                 .map(|a| a.filename.as_str())
                 .collect();
-            assert_eq!(media_files, vec!["unused.txt"]);
+            assert!(media_files.contains(&"unused.txt"));
 
             // Forward/mutual page_links were populated (Guide -> Roadmap, Projects -> Roadmap).
             let backlinks: Vec<&str> = roadmap
@@ -2031,7 +2051,7 @@ mod tests {
             .expect("rerun succeeds");
 
             assert_eq!(rerun.pages_created, 0);
-            assert_eq!(rerun.already_imported.len(), 9);
+            assert_eq!(rerun.already_imported.len(), 8);
             assert!(rerun.renamed.is_empty());
             assert!(rerun.kept_files.is_empty());
 
@@ -2047,7 +2067,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert_eq!(tree_after, 9);
+            assert_eq!(tree_after, 8);
             assert_eq!(att_after, att_count);
             assert_eq!(audit_after, audit_count);
 
