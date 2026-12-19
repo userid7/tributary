@@ -1,2 +1,2 @@
-tests/fixtures/*.md text eol=lf
+tests/fixtures/**/*.md text eol=lf
 web/src/editor/fixtures/*.md text eol=lf
