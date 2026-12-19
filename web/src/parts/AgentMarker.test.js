@@ -110,7 +110,7 @@ describe('ActorLine', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('renders AgentMarker after the name when via is set', () => {
+  it('renders AgentMarker after the name when via is set', async () => {
     const first = render(ActorLine, {
       props: {
         prefix: 'Edited by',
@@ -123,7 +123,7 @@ describe('ActorLine', () => {
     })
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
     expect(
-      screen.getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+      await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
     first.unmount()
 
@@ -138,7 +138,7 @@ describe('ActorLine', () => {
       },
     })
     expect(
-      screen.getByRole('button', { name: 'Made by Codex with your API key.' }),
+      await screen.findByRole('button', { name: 'Made by Codex with your API key.' }),
     ).toBeTruthy()
   })
 })

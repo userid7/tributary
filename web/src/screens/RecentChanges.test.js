@@ -86,7 +86,7 @@ describe('Home recent changes', () => {
     expect(within(today).getByText('Add rollback steps')).toBeTruthy()
     expect(within(today).getByText('Edited by Alice')).toBeTruthy()
     expect(
-      within(today).getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+      await within(today).findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
     expect(within(today).getByText('v3')).toBeTruthy()
 
