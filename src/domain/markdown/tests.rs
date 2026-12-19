@@ -554,3 +554,87 @@ fn has_raw_html_detects_dropped_html_outside_code_and_front_matter() {
     assert!(!has_raw_html("---\ntitle: <div>\n---\n\nbody\n"));
     assert!(!has_raw_html("See <https://example.com>.\n"));
 }
+
+// @mentions
+
+#[test]
+fn mentions_parse_boundaries_contexts_and_case() {
+    // Start of line, after punctuation, duplicates, uppercase, dashes & digits, boundaries.
+    assert_eq!(
+        mentions("@alice ping (@Bob), \"@carol-2\"! @Alice\n@dave."),
+        vec!["alice", "bob", "carol-2", "dave"]
+    );
+    // Emails and word-char prefixes/suffixes never match.
+    assert_eq!(
+        mentions(
+            "email a@b.com foo@alice alice@bar.com a_@alice @alice_2 @a @123456789012345678901234567890123"
+        ),
+        Vec::<String>::new()
+    );
+    // 2 and 32 char bounds match.
+    let u2 = "ab";
+    let u32 = "a2345678901234567890123456789012";
+    assert_eq!(mentions(&format!("@{u2} @{u32}")), vec![u2, u32]);
+
+    // Front matter, fenced code (backtick and tilde), inline code, math, comments, links, wiki links, images.
+    let md = "\
+---
+author: @fm-user
+---
+
+`@inline` and ``@double``
+
+```rust
+@fenced-backtick
+```
+
+~~~
+@fenced-tilde
+~~~
+
+$$
+@math-block
+
+@math-block-2
+$$
+
+$@inline-math$
+
+%%
+@comment-block
+
+@comment-block-2
+%%
+
+%% @inline-comment %%
+
+[link](https://example.com/@in-url)
+<https://example.com/@autolink>
+https://example.com/@bare-url
+www.example.com/@www-url
+![alt @in-img](https://example.com/@img-url.png)
+[[Page|@in-wiki]]
+
+Real: @real-user and **@bold-user** and\n@next-line
+";
+    assert_eq!(mentions(md), vec!["real-user", "bold-user", "next-line"]);
+}
+
+#[test]
+fn render_with_mentions_wraps_existing_users_and_leaves_unknown_plain() {
+    let exists = |u: &str| matches!(u, "alice" | "bob-1");
+    let md = "Hi @Alice, @bob-1, @unknown, a@b.com, `@alice`, https://example.com/@alice.";
+    let html = render_with_mentions(md, &none, &exists);
+    assert!(
+        html.contains("<span class=\"mention\" data-username=\"alice\">@alice</span>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<span class=\"mention\" data-username=\"bob-1\">@bob-1</span>"),
+        "{html}"
+    );
+    assert!(html.contains("@unknown"), "{html}");
+    assert!(!html.contains("data-username=\"unknown\""), "{html}");
+    assert!(html.contains("<code>@alice</code>"), "{html}");
+    assert!(!html.contains("https://example.com/<span"), "{html}");
+}

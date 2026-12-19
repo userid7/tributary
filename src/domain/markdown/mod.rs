@@ -3,6 +3,7 @@
 // Headings and the wiki link fields beyond title and space are used by later tickets (24, 28).
 #![allow(dead_code, unused_imports)]
 
+mod mentions;
 mod normalise;
 mod plain_mention;
 mod render;
@@ -12,9 +13,10 @@ mod tests;
 use comrak::nodes::{Node, NodeValue};
 use comrak::{Anchorizer, Arena, Options, parse_document};
 
+pub use mentions::mentions;
 pub use normalise::normalise;
 pub use plain_mention::{has_plain_mention, link_first_mention};
-pub use render::{LinkResolver, render};
+pub use render::{LinkResolver, MentionResolver, render, render_with_mentions};
 
 /// A `[[...]]` link as written. `title` and `space_key` identify the target page.
 #[derive(Debug, Clone, PartialEq, Eq)]

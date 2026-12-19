@@ -6,6 +6,7 @@ use comrak::html::{ChildRendering, Context, format_document_with_formatter, form
 use comrak::nodes::{CalloutFold, Node, NodeCallout, NodeValue};
 use comrak::options::Plugins;
 
+use super::mentions::{excluded_lines, is_excluded_node, scan_text_mentions};
 use super::{Heading, WikiLink, collect_headings, heading_slug, options, parse};
 
 /// Looks a link target up. Return the page URL, or `None` when the page does not exist
@@ -20,16 +21,40 @@ impl<F: Fn(Option<&str>, &str) -> Option<String>> LinkResolver for F {
     }
 }
 
+/// Checks whether a candidate lowercase username exists in the database.
+pub trait MentionResolver {
+    fn exists(&self, username: &str) -> bool;
+}
+
+impl<F: Fn(&str) -> bool> MentionResolver for F {
+    fn exists(&self, username: &str) -> bool {
+        self(username)
+    }
+}
+
 struct State<'r> {
     resolver: &'r dyn LinkResolver,
+    mentions: &'r dyn MentionResolver,
+    excluded: Vec<bool>,
     headings: Vec<Heading>,
     next_heading: usize,
 }
 
 pub fn render(md: &str, resolver: &dyn LinkResolver) -> String {
+    render_with_mentions(md, resolver, &|_: &str| false)
+}
+
+pub fn render_with_mentions(
+    md: &str,
+    resolver: &dyn LinkResolver,
+    mentions: &dyn MentionResolver,
+) -> String {
+    let excluded = excluded_lines(md);
     parse(md, |root| {
         let state = State {
             resolver,
+            mentions,
+            excluded,
             headings: collect_headings(root),
             next_heading: 0,
         };
@@ -111,6 +136,28 @@ fn formatter<'a>(
                 wiki_link(cx, &WikiLink::parse(&w.url, &node.collect_text()))?;
             }
             Ok(ChildRendering::Skip)
+        }
+        NodeValue::Text(text) => {
+            if entering && !is_excluded_node(node, &cx.user.excluded) {
+                let matches = scan_text_mentions(text.as_ref());
+                if matches.iter().any(|m| cx.user.mentions.exists(&m.username)) {
+                    let mut last = 0;
+                    for m in matches {
+                        if cx.user.mentions.exists(&m.username) {
+                            cx.escape(&text[last..m.start])?;
+                            cx.write_str("<span class=\"mention\" data-username=\"")?;
+                            cx.escape(&m.username)?;
+                            cx.write_str("\">@")?;
+                            cx.escape(&m.username)?;
+                            cx.write_str("</span>")?;
+                            last = m.end;
+                        }
+                    }
+                    cx.escape(&text[last..])?;
+                    return Ok(ChildRendering::Skip);
+                }
+            }
+            format_node_default(cx, node, entering)
         }
         _ => format_node_default(cx, node, entering),
     }
