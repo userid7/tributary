@@ -8,6 +8,7 @@ export const pageView = {
   retry: 'Try again',
   attachFile: 'Attach file',
   history: 'History',
+  watch: 'Watch',
   newPage: 'New page',
   moveTo: 'Move to',
   moveToTrash: 'Move to trash',

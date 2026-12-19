@@ -1,6 +1,5 @@
 export const settings = {
   heading: 'Space settings',
-  open: 'Space settings',
   back: (name) => `Back to ${name}`,
   tabsLabel: 'Space settings sections',
   details: 'Details',

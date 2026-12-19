@@ -14,6 +14,11 @@ export const rail = {
   linkError: 'Check your connection and try again.',
   linkForbidden: "You don't have permission to edit that page.",
   linkNotFound: "That page doesn't exist, or the mention was already removed.",
+  watchers: 'Watchers',
+  watchersText: (count, you) => {
+    if (you) return count <= 1 ? 'Only you' : `You and ${count - 1} ${count === 2 ? 'other' : 'others'}`
+    return count === 1 ? '1 person' : `${count} people`
+  },
   attachments: 'Attachments',
   attachmentsCount: (n) => (n === 1 ? '1 file' : `${n} files`),
 }

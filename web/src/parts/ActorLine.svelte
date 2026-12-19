@@ -2,16 +2,21 @@
   import Avatar from '../ui/Avatar.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
 
-  // The key mark loads with import(): most lines have no key, and it costs the page's first load 2.5 KB.
   // "Edited by Name [key] · v14 · 2 hours ago" (DESIGN 5.3). `via` is the key name for agents only.
   let { prefix, name, via = undefined, isMe = false, version, versionHref = undefined, at } = $props()
+
+  // The key mark loads only for a change made through a key, so most first loads never carry it.
+  let Marker = $state(null)
+  $effect(() => {
+    if (via && !Marker) import('./AgentMarker.svelte').then((m) => (Marker = m.default))
+  })
 </script>
 
 <p class="line">
   <Avatar {name} decorative />
   <span class="who">
     <span>{prefix} {name}</span>
-    {#if via}{#await import('./AgentMarker.svelte') then { default: AgentMarker }}<AgentMarker keyName={via} owner={name} {isMe} />{/await}{/if}
+    {#if via && Marker}<Marker keyName={via} owner={name} {isMe} />{/if}
   </span>
   <span aria-hidden="true">·</span>
   {#if versionHref}<a class="ver" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}

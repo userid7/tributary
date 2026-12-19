@@ -98,6 +98,12 @@ pub struct Notice {
     pub edit_count: u32,
     /// The first version an `edit` row covers; equals `version` until edits collapse.
     pub from_version: Option<u32>,
+    /// Distinct actors other than the shown actor across versions `from_version..=version`
+    /// (`0` for non-edit rows).
+    pub others_count: u32,
+    /// First 140 characters of the comment's Markdown with line breaks turned into spaces
+    /// (`None` for edits, page mentions and deleted comments).
+    pub snippet: Option<String>,
 }
 
 pub trait NoticeStore {

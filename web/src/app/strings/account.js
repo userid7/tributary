@@ -17,6 +17,7 @@ export const fields = {
 
 export const profile = {
   heading: 'Profile',
+  notificationsLink: 'Notifications',
   username: 'Username',
   usernameHint: 'Your username is fixed.',
   displayName: 'Display name',

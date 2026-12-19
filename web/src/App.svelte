@@ -24,6 +24,8 @@
     { path: '/s/:key/settings/trash', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/search', load: () => import('./screens/Search.svelte') },
+    { path: '/inbox', load: () => import('./screens/Inbox.svelte') },
+    { path: '/profile/notifications', load: () => import('./screens/NotificationSettings.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
   ]
 
@@ -54,7 +56,7 @@
     if (session.status === 'must_change' && !ChoosePassword)
       import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default), () => {})
     if (session.status === 'in' && !session.search)
-      import('./parts/HeaderSearch.svelte').then((m) => (session.search = m.default), () => {})
+      import('./parts/headerLazy.js').then((m) => Object.assign(session, m), () => {})
   })
 
   $effect(() => {

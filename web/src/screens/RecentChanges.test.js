@@ -36,7 +36,7 @@ const changesPage1 = [
     version: 3,
     actor: 'Alice',
     via: 'Claude Code',
-    at: now - 3600,
+    at: Math.max(now - 3600, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000) + 1), // an hour ago, but never before midnight
     summary: 'Add rollback steps',
   },
   {

@@ -1,0 +1,45 @@
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/svelte'
+import WatchButton from './WatchButton.svelte'
+import Watchers from './Watchers.svelte'
+import { rail } from '../app/strings/rail.js'
+
+describe('WatchButton', () => {
+  it('keeps the label and flips aria-pressed', () => {
+    const view = render(WatchButton, { label: 'Watch', watching: false })
+    expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('false')
+    view.unmount()
+    render(WatchButton, { label: 'Watch', watching: true })
+    expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('calls ontoggle and ignores clicks while busy', async () => {
+    const ontoggle = vi.fn()
+    const view = render(WatchButton, { label: 'Watch', ontoggle })
+    await fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(ontoggle).toHaveBeenCalledTimes(1)
+    view.unmount()
+    render(WatchButton, { label: 'Watch', busy: true, ontoggle })
+    await fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(ontoggle).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Watchers', () => {
+  it('words the count', () => {
+    expect(rail.watchersText(3, true)).toBe('You and 2 others')
+    expect(rail.watchersText(2, true)).toBe('You and 1 other')
+    expect(rail.watchersText(1, true)).toBe('Only you')
+    expect(rail.watchersText(1, false)).toBe('1 person')
+    expect(rail.watchersText(4, false)).toBe('4 people')
+  })
+
+  it('renders the heading and line, and nothing without text', () => {
+    const view = render(Watchers, { label: 'Watchers', text: 'You and 2 others' })
+    expect(screen.getByText('You and 2 others')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Watchers' })).toBeTruthy()
+    view.unmount()
+    const { container } = render(Watchers, { label: 'Watchers', text: '' })
+    expect(container.querySelector('section')).toBeNull()
+  })
+})

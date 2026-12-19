@@ -3,6 +3,7 @@
   import { Editor } from '@tiptap/core'
   import EditorToolbar from './EditorToolbar.svelte'
   import EditorAttachments from './EditorAttachments.svelte'
+  import AgentMarker from '../parts/AgentMarker.svelte'
   import FileDrop from '../ui/FileDrop.svelte'
   import MentionPicker from '../parts/MentionPicker.svelte'
   import MentionWarning from '../parts/MentionWarning.svelte'
@@ -11,7 +12,7 @@
   import { inlineForAttachment, contentForAttachment } from './uploadNodeView.js'
   import { enqueueFiles, onUploaded } from '../app/uploads.svelte.js'
   import { session } from '../app/session.svelte.js'
-  import { bytesToMaxMb, isImageAttachment } from '../app/attachments.js'
+  import { bytesToMaxMb, isImageAttachment, uploaderName } from '../app/attachments.js'
   import { attachments as t } from '../app/strings/attachments.js'
 
   // The rich editor (SPEC section 3: Tiptap). Loaded with import() only by the edit screen, so
@@ -259,6 +260,10 @@
   })
 </script>
 
+{#snippet marker(file)}
+  <AgentMarker keyName={file.via} owner={uploaderName(file)} isMe={!!file.uploaded_by?.username && file.uploaded_by.username === session.user?.username} />
+{/snippet}
+
 <div class="editor">
   <div class="mention-host" bind:this={pickerHost}>
     {#if open}
@@ -288,7 +293,7 @@
     <MentionWarning people={blindNow} spaceName={mentions?.spaceName ?? ''} context="save" />
   {/if}
   {#if attach}
-    <EditorAttachments {files} oninsert={insertInPage} />
+    <EditorAttachments {files} oninsert={insertInPage} agentMarker={marker} />
   {:else}
     <p class="unsaved">{t.unsavedPageHint}</p>
   {/if}

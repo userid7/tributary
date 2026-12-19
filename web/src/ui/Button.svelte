@@ -12,6 +12,7 @@
     'aria-expanded': expanded = undefined,
     'aria-controls': controls = undefined,
     'aria-describedby': describedBy = undefined,
+    'aria-pressed': pressed = undefined,
     children,
   } = $props()
 
@@ -51,6 +52,7 @@
     aria-expanded={expanded}
     aria-controls={controls}
     aria-describedby={describedBy}
+    aria-pressed={pressed}
     data-variant={variant}
     data-size={size}
     data-block={block ? 'true' : undefined}
@@ -129,6 +131,12 @@
   .btn[data-variant="ghost"]:hover:not(:disabled):not([aria-disabled="true"]) {
     background: var(--hover);
     color: var(--ink);
+  }
+
+  .btn[data-variant="ghost"][aria-pressed="true"],
+  .btn[data-variant="ghost"][aria-pressed="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--sel-bg);
+    color: var(--action);
   }
 
   .btn[data-variant="destructive"] {

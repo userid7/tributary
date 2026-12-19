@@ -47,6 +47,7 @@ pub fn run(open: impl Fn() -> Db) {
         watches_are_idempotent_counted_and_filtered_by_visibility(&open).await;
         notifications_fan_out_collapse_inbox_and_visibility(&open).await;
         notifications_direct_recipients_and_precedence(&open).await;
+        notifications_carry_others_count_and_comment_snippet(&open).await;
         users_by_names_and_space_mention_targets(&open).await;
         space_people_filters_prefix_orders_can_see_first_and_skips_deactivated(&open).await;
     });
@@ -4325,4 +4326,185 @@ async fn space_people_filters_prefix_orders_can_see_first_and_skips_deactivated(
         .await
         .unwrap();
     assert_eq!(limited.len(), 2);
+}
+
+async fn notifications_carry_others_count_and_comment_snippet(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    use crate::store::{FanOut, InboxQuery, NoticeKind};
+    let db = open();
+    let (alice, bob, carol, dave, eng, doc) = db
+        .write(|tx| {
+            let new_u = |name: &str| NewUser {
+                username: name.into(),
+                display_name: name.to_uppercase(),
+                password_hash: "h".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            };
+            let alice = tx.create_user(&new_u("alice"))?;
+            let bob = tx.create_user(&new_u("bob"))?;
+            let carol = tx.create_user(&new_u("carol"))?;
+            let dave = tx.create_user(&new_u("dave"))?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 100,
+            })?;
+            for u in [alice, bob, carol, dave] {
+                tx.set_user_role(eng, u, Role::Editor)?;
+            }
+            let doc = tx.save_page(&new_page(eng, alice, "Doc", "v1"))?.id;
+            tx.watch(dave, doc)?;
+            Ok((alice, bob, carol, dave, eng, doc))
+        })
+        .await
+        .unwrap();
+
+    // Save v2 (alice), v3 (carol), v4 (bob) -> dave's collapsed edit has shown actor bob and
+    // 2 distinct other actors (alice, carol) across versions 2..=4.
+    db.write(move |tx| {
+        for (base, ver, actor, text, ts) in [
+            (1u32, 2u32, alice, "v2", 200),
+            (2u32, 3u32, carol, "v3", 210),
+            (3u32, 4u32, bob, "v4", 220),
+        ] {
+            tx.save_page(&PageWrite {
+                id: Some(doc),
+                space_id: eng,
+                parent_id: None,
+                position: 0,
+                slug: "doc".into(),
+                title: "Doc".into(),
+                body: text.into(),
+                base_version: Some(base),
+                actor_id: actor,
+                via: None,
+                summary: String::new(),
+                now: ts,
+            })?;
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Edit,
+                page: doc,
+                comment: None,
+                version: Some(ver),
+                actor,
+                via: None,
+                now: ts,
+                direct: Vec::new(),
+            })?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let rows = db
+        .read(move |tx| {
+            tx.notifications(&InboxQuery {
+                user: dave,
+                site_admin: false,
+                unread_only: false,
+                before: None,
+                limit: 50,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].edit_count, 3);
+    assert_eq!(rows[0].from_version, Some(2));
+    assert_eq!(rows[0].version, Some(4));
+    assert_eq!(rows[0].others_count, 2);
+    assert_eq!(rows[0].snippet, None);
+
+    // Comment with CRLF and LF line breaks over 140 chars is flattened and truncated to 140 chars,
+    // and clearing it to NULL when the comment is soft-deleted.
+    let long_body = format!("First line\r\nSecond line\n{}", "x".repeat(150));
+    let expected_snippet: String = format!("First line Second line {}", "x".repeat(150))
+        .chars()
+        .take(140)
+        .collect();
+    assert_eq!(expected_snippet.chars().count(), 140);
+
+    let cid = db
+        .write(move |tx| {
+            let cid = tx.add_comment(&NewComment {
+                page_id: doc,
+                parent_id: None,
+                author_id: alice,
+                via: None,
+                body: long_body,
+                now: 250,
+            })?;
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Comment,
+                page: doc,
+                comment: Some(cid),
+                version: None,
+                actor: alice,
+                via: None,
+                now: 250,
+                direct: vec![(bob, NoticeKind::Mention)],
+            })?;
+            Ok(cid)
+        })
+        .await
+        .unwrap();
+
+    let dave_rows = db
+        .read(move |tx| {
+            tx.notifications(&InboxQuery {
+                user: dave,
+                site_admin: false,
+                unread_only: false,
+                before: None,
+                limit: 50,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(dave_rows[0].kind, NoticeKind::Comment);
+    assert_eq!(dave_rows[0].others_count, 0);
+    assert_eq!(
+        dave_rows[0].snippet.as_deref(),
+        Some(expected_snippet.as_str())
+    );
+
+    let bob_rows = db
+        .read(move |tx| {
+            tx.notifications(&InboxQuery {
+                user: bob,
+                site_admin: false,
+                unread_only: false,
+                before: None,
+                limit: 50,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(bob_rows[0].kind, NoticeKind::Mention);
+    assert_eq!(bob_rows[0].others_count, 0);
+    assert_eq!(
+        bob_rows[0].snippet.as_deref(),
+        Some(expected_snippet.as_str())
+    );
+
+    // Soft-deleting the comment turns snippet into None.
+    db.write(move |tx| tx.delete_comment(cid, 300))
+        .await
+        .unwrap();
+    let dave_after_delete = db
+        .read(move |tx| {
+            tx.notifications(&InboxQuery {
+                user: dave,
+                site_admin: false,
+                unread_only: false,
+                before: None,
+                limit: 50,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(dave_after_delete[0].snippet, None);
 }
