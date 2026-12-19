@@ -50,6 +50,8 @@ describe('Connect an agent', () => {
     for (const n of names) expect(screen.getByRole('radio', { name: n })).toBeTruthy()
     expect(screen.getByLabelText('Key name').value).toBe('Claude Code')
     expect(screen.getByText(/Everyone who can see your edits sees it, as "Alex · via <key name>"/)).toBeTruthy()
+    expect(screen.getByText('Attach files to pages')).toBeTruthy()
+    expect(screen.queryByText('Upload files')).toBeNull()
     expect(screen.getByText('Same permissions as you, never more.')).toBeTruthy()
   })
 

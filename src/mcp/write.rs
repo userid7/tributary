@@ -91,7 +91,7 @@ pub struct Done {
 }
 
 /// Write errors: a viewer is told so, since only an editor role is missing here.
-fn write_error(e: Error) -> ErrorData {
+pub(super) fn write_error(e: Error) -> ErrorData {
     match e {
         Error::RoleTooLow => ErrorData::invalid_params(
             "Forbidden: your role in this space is viewer. Ask a space admin for the editor role.",

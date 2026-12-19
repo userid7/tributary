@@ -259,6 +259,7 @@ async fn skill_md_is_public_markdown() {
         "Search before you create",
         "base_version",
         "edit_section",
+        "upload_attachment",
         "summary",
         "@mentions",
         "not available",

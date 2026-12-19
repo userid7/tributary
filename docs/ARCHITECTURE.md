@@ -23,7 +23,7 @@ Not a goal: supporting several databases at once, or a plugin system. Today ther
                          │
           ┌──────────────┴───────────────┐
           ▼                              ▼
-   store/sqlite/  (adapter)        store/blobs.rs  (adapter, used by api/ only)
+   store/sqlite/  (adapter)        store/blobs.rs  (adapter, used by api/ and mcp/)
    pool, migrations, SQL,          FsBlobs: data/files/ab/cd/<sha256>
    zstd, FTS5
 ```
@@ -60,9 +60,9 @@ src/
   assets.rs            [exists] embedded web/dist (rust-embed), index.html fallback
   mcp/                 [exists] POST /mcp (rmcp 3.13, Streamable HTTP, stateless, `NeverSessionManager`) and GET /SKILL.md. Mounted by `api::router` outside the CSRF layer. Thin like api/: same domain calls, permissions inside them.
   mcp/write.rs         [exists] `create_page`, `update_page`, `edit_section`, `move_page`: one `write_router`, same domain functions as the JSON API, run as the key owner with the key's `Client`. Tools that get only a page id find its space through `domain::pages::page_space_key` (no role, deleted page or deleted space is `NotFound`). No delete tool of any kind.
-    mod.rs             `Wiki` (the rmcp handler), Bearer middleware (401 + `WWW-Authenticate: Bearer`, via `api::authenticate_key`), `acting()` (owner + `Client` with via = key name and agent = announced client), `tool_error()` (domain error to MCP error), allowed hosts and origins from `TRIB_BASE_URL`, SKILL.md embedded with include_str!
+    mod.rs             `Wiki` (the rmcp handler, holds `db`, `base_url`, `Arc<FsBlobs>`, `max_upload_bytes`), Bearer middleware (401 + `WWW-Authenticate: Bearer`, via `api::authenticate_key`), `acting()` (owner + `Client` with via = key name and agent = announced client), `tool_error()` (domain error to MCP error), allowed hosts and origins from `TRIB_BASE_URL`, SKILL.md embedded with include_str!
     spaces.rs          `list_spaces`. A tool file is one `#[tool_router(router = x_router, vis = "pub(super)")] impl Wiki` block; tickets 10 and 11 add their files and one `+ Self::x_router()` in `Wiki::new`.
-    files.rs           `list_attachments` (`page_id`; file name, size, mime, full URL). Same domain function as the API; no upload tool.
+    files.rs           `list_attachments` (`page_id`; file name, size, mime, full URL) and `upload_attachment` (`page_id`, `filename`, `content_base64`; 1 MiB decoded cap, capped by `max_upload_bytes`, `FsBlobs` inside `spawn_blocking`, `attachments::prepare_upload` + `attach` with acting client, returns metadata + ready Markdown link). Same domain functions as the API; no delete tool.
     read.rs            `search` (1..50 default 10, plain-text snippet), `page_tree` (O(n) nesting from `pages::get_tree` with `parent_id` and `depth`), `read_page` (by `page_id` or `space` + `title`, optional `section`, always returns `headings`, reuses `get_page` + `TRIB_BASE_URL` link), `backlinks`, `recent_changes` (`space?`, `since?`, `limit?`), `page_history`, `read_version`
     comments.rs        `list_comments` and `add_comment`: `comments_router`, same domain::comments calls as the JSON API, records `via` and `actor_client`
     notify.rs          `watch_page`, `unwatch_page`, `list_notifications` (url = `TRIB_BASE_URL` + page path + `#v<n>` or `#comment-<id>`), `mark_notifications_read`: `notify_router`, same domain::notify calls as the JSON API
@@ -260,7 +260,7 @@ pub trait FileStore {                                                         //
 }
 ```
 
-**The file bytes are not on the port.** `FsBlobs` (`store/blobs.rs`) is a concrete adapter that only `api/` calls; the domain gets a sha256 and a size and writes the row. The seam is therefore the module boundary, not a trait: a domain function never needs the bytes, so there is nothing to fake in a domain test, and moving files to S3 means replacing `FsBlobs` and the two `api/attachments.rs` call sites (`begin`/`write`/`finish` and `open`). Add a trait when a second adapter exists. A failed row insert after a successful `finish()` leaves an unreferenced blob; content addressing makes that harmless and a later sweep can remove blobs no row points to.
+**The file bytes are not on the port.** `FsBlobs` (`store/blobs.rs`) is a concrete adapter that only `api/` and `mcp/` call; the domain gets a sha256 and a size and writes the row. The seam is therefore the module boundary, not a trait: a domain function never needs the bytes, so there is nothing to fake in a domain test, and moving files to S3 means replacing `FsBlobs` and the call sites in `api/attachments.rs` (`begin`/`write`/`finish` and `open`) and `mcp/files.rs` (`begin`/`write`/`finish`). Add a trait when a second adapter exists. A failed row insert after a successful `finish()` leaves an unreferenced blob; content addressing makes that harmless and a later sweep can remove blobs no row points to.
 
 The list above is the M1 to M3 shape, not a frozen API. Add a method when a use case needs it. Remove one when no use case calls it.
 
@@ -345,6 +345,8 @@ The adapter maps its own errors into these. For example, a SQLite UNIQUE violati
 6. Upgrade path for rule 1, if grep stops being enough: move `domain` and `store` into their own workspace crate without the I/O dependencies, and the compiler enforces it.
 
 **Crate added for MCP:** `rmcp` 3.13 with `server`, `macros` and `transport-streamable-http-server` only (no `auth`, no `reqwest`, no `local`). The reason and the rejected options are in [the stack deep dive](research/2026-12-14-stack-deep-dive.md), section 12: it is the official SDK and follows the spec. It brings about 45 transitive crates (schemars, futures, tokio-util, tracing, uuid, jiff and others); the release binary size change is recorded in the ticket.
+
+**Crate added for MCP uploads:** `base64` 0.23 as a direct dependency; already in the tree through `rmcp`.
 
 ## 9. Change recipes
 
