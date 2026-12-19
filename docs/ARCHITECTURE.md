@@ -23,7 +23,7 @@ Not a goal: supporting several databases at once, or a plugin system. Today ther
                          │
           ┌──────────────┴───────────────┐
           ▼                              ▼
-   store/sqlite/  (adapter)        store/blobs.rs  (adapter)
+   store/sqlite/  (adapter)        store/blobs.rs  (adapter, used by api/ only)
    pool, migrations, SQL,          FsBlobs: data/files/ab/cd/<sha256>
    zstd, FTS5
 ```
@@ -39,7 +39,7 @@ migrations/
   0002_fts.sql         FTS5 virtual table `pages_fts` (title, body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-page backfill
   0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
   0004_space_deleted_by.sql  adds `spaces.deleted_by` REFERENCES users(id) for soft-deleted spaces
-  0009_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill (0008 reserved for ticket 02)
+  0008_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
@@ -49,6 +49,7 @@ src/
     pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, POST /api/spaces/{key}/pages/{id}/link-mention, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise. Tree: (role check via `pages::tree_space` every time, then a per-space cache of the finished JSON in `AppState.tree_cache`, valid while `Db::tree_gen` is unchanged; `SqliteTx.tree_dirty` is set by every store method that adds, renames, moves, deletes, restores or purges a page, and `Db::write` bumps the generation after commit), POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise.
     comments.rs        [exists] GET/POST /api/spaces/{key}/pages/{id}/comments, PATCH/DELETE /api/spaces/{key}/pages/{id}/comments/{cid}. Thin handlers calling domain::comments.
     search.rs          [exists] GET /api/search?q=&space=&limit=&offset=&exact= (adds corrected_query, original_query, partial, comments), GET /api/switch?q=. Thin handlers calling domain::search.
+    attachments.rs     [exists] POST/GET /api/spaces/{key}/pages/{id}/attachments, DELETE .../attachments/{aid}, POST .../attachments/{aid}/restore, and GET /files/{sha256}/{filename} (mounted outside `/api`). Upload streams the raw body into `FsBlobs` through `spawn_blocking` writes while hashing, stops at `AppState.max_upload_bytes` (413); serving opens the blob after `domain::attachments::visible_file` and streams it in 64 KB chunks through an `http_body_util` channel body. `attachment_json` is shared with the page JSON.
     audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise (falls back to `detail.title` when a page was purged).
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
     groups.rs          [exists] GET/POST /api/admin/groups, GET/PATCH/DELETE /api/admin/groups/{id}, PUT /api/admin/groups/{id}/members, DELETE /api/admin/groups/{id}/members/{username}. Site admins only.
@@ -58,6 +59,7 @@ src/
   mcp/write.rs         [exists] `create_page`, `update_page`, `move_page`: one `write_router`, same domain functions as the JSON API, run as the key owner with the key's `Client`. Tools that get only a page id find its space through `domain::pages::page_space_key` (no role, deleted page or deleted space is `NotFound`). No delete tool of any kind.
     mod.rs             `Wiki` (the rmcp handler), Bearer middleware (401 + `WWW-Authenticate: Bearer`, via `api::authenticate_key`), `acting()` (owner + `Client` with via = key name and agent = announced client), `tool_error()` (domain error to MCP error), allowed hosts and origins from `TRIB_BASE_URL`, SKILL.md embedded with include_str!
     spaces.rs          `list_spaces`. A tool file is one `#[tool_router(router = x_router, vis = "pub(super)")] impl Wiki` block; tickets 10 and 11 add their files and one `+ Self::x_router()` in `Wiki::new`.
+    files.rs           `list_attachments` (`page_id`; file name, size, mime, full URL). Same domain function as the API; no upload tool.
     read.rs            `search` (1..50 default 10, plain-text snippet), `page_tree` (O(n) nesting from `pages::get_tree` with `parent_id` and `depth`), `read_page` (by `page_id` or `space` + `title`, reuses `get_page` + `TRIB_BASE_URL` link), `backlinks`, `recent_changes` (`space?`, `since?`, `limit?`), `page_history`, `read_version`
     comments.rs        `list_comments` and `add_comment`: `comments_router`, same domain::comments calls as the JSON API, records `via` and `actor_client`
     tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
@@ -66,6 +68,7 @@ src/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId, GroupId); Ctx planned
+    attachments.rs     [exists] prepare_upload (editor, runs before the body is read), attach (editor; clean filename, mime from the extension, row, audit `attachment.uploaded`), list_attachments (viewer; `trashed` is editor), list_attachments_by_page (MCP), delete_attachment and restore_attachment (editor, audited), visible_file (one SQL visibility query; a bad hash is `NotFound`), `file_path`, `is_inline`, `is_sha256_hex`. It handles hashes and sizes only: it never sees file bytes.
     audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
@@ -95,9 +98,9 @@ src/
       people.rs        [exists] PeopleStore impl
       groups.rs        [exists] GroupStore impl
       spaces.rs        [exists] SpaceStore impl
-      talk.rs            [exists] TalkStore comment CRUD + FTS5 comment search (`comments_fts`)
-      files.rs           [planned]
-    blobs.rs           [planned] BlobStore trait + FsBlobs
+      files.rs         [exists] FileStore impl: attachment rows, newest first, trash flag, `visible_attachment` (role through a direct row or a live group, site admin, live page and space, active user)
+      talk.rs          [exists] TalkStore comment CRUD + FTS5 comment search (`comments_fts`)
+    blobs.rs           [exists] `FsBlobs`: `begin()` returns a `BlobWriter` (temp file under `files/tmp/`, sha256 while writing, `finish()` renames it into `<sha[0..2]>/<sha[2..4]>/<sha>` or drops it when the hash is already stored, dropped unfinished it deletes itself) and `open(sha)` (a malformed hash is `None` before any path is built). Sync std I/O.
 ```
 
 ### Markdown module
@@ -119,11 +122,11 @@ The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). 
 
 The port is a few traits grouped by aggregate, not one repository per table. Methods are named for what the domain means, and return domain types. No SQL types, no rows, no `rusqlite::Error` cross it.
 
-Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore` (`TalkStore` and `FileStore` arrive with their tickets). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
+Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore + FileStore` (`TalkStore` arrives with its ticket). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
 
 ```rust
 // src/store/mod.rs
-pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore {} // + FileStore [planned]
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore {}
 
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;                          // [implemented]
@@ -231,18 +234,16 @@ pub trait TalkStore {
     fn mark_read(&mut self, user: UserId, ids: &[NotificationId], at: i64) -> Result<()>; // [planned]
 }
 
-// [planned]
-pub trait FileStore {
-    fn attach(&mut self, a: &NewAttachment) -> Result<AttachmentId>;
-    fn attachments(&mut self, page: PageId) -> Result<Vec<Attachment>>;
-}
-
-// [planned]
-pub trait BlobStore: Send + Sync {
-    fn put(&self, bytes: &[u8]) -> Result<Sha256>;          // idempotent
-    fn open(&self, sha: &Sha256) -> Result<Option<std::fs::File>>;
+pub trait FileStore {                                                         // [implemented]
+    fn add_attachment(&mut self, a: &NewAttachment) -> Result<i64>;
+    fn attachment(&mut self, page: PageId, id: i64) -> Result<Option<Attachment>>;   // live or trashed
+    fn attachments(&mut self, page: PageId, trashed: bool) -> Result<Vec<Attachment>>; // newest first
+    fn set_attachment_deleted(&mut self, page: PageId, id: i64, at: Option<i64>) -> Result<bool>;
+    fn visible_attachment(&mut self, sha256: &str, user_id: UserId, site_admin: bool) -> Result<Option<Attachment>>;
 }
 ```
+
+**The file bytes are not on the port.** `FsBlobs` (`store/blobs.rs`) is a concrete adapter that only `api/` calls; the domain gets a sha256 and a size and writes the row. The seam is therefore the module boundary, not a trait: a domain function never needs the bytes, so there is nothing to fake in a domain test, and moving files to S3 means replacing `FsBlobs` and the two `api/attachments.rs` call sites (`begin`/`write`/`finish` and `open`). Add a trait when a second adapter exists. A failed row insert after a successful `finish()` leaves an unreferenced blob; content addressing makes that harmless and a later sweep can remove blobs no row points to.
 
 The list above is the M1 to M3 shape, not a frozen API. Add a method when a use case needs it. Remove one when no use case calls it.
 

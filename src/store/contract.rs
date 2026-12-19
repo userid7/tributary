@@ -1,8 +1,8 @@
 use crate::domain::{Error, PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    AuditQuery, CommentSearchQuery, NewAuditEvent, NewComment, NewGroup, NewSpace, NewUser,
-    PageWrite, RecentQuery, Saved, SearchQuery, Session, TitleQuery, Tx, UserQuery,
+    AuditQuery, CommentSearchQuery, NewAttachment, NewAuditEvent, NewComment, NewGroup, NewSpace,
+    NewUser, PageWrite, RecentQuery, Saved, SearchQuery, Session, TitleQuery, Tx, UserQuery,
     UserStatusFilter,
 };
 
@@ -42,6 +42,7 @@ pub fn run(open: impl Fn() -> Db) {
         space_delete_list_and_restore(&open).await;
         api_tokens_store_only_the_hash_and_track_use(&open).await;
         find_titles_respects_visibility_ordering_and_parent_path(&open).await;
+        attachments_rows_trash_and_visibility(&open).await;
         comments_crud_soft_delete_and_search(&open).await;
     });
 }
@@ -3208,6 +3209,178 @@ async fn find_titles_respects_visibility_ordering_and_parent_path(open: &impl Fn
         .await
         .unwrap();
     assert!(deact.is_empty());
+}
+
+async fn attachments_rows_trash_and_visibility(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, group_member, page, other_page) = db
+        .write(move |tx| {
+            let mut ids = Vec::new();
+            for name in ["bob", "carol", "gina"] {
+                ids.push(tx.create_user(&NewUser {
+                    username: name.into(),
+                    display_name: name.to_uppercase(),
+                    password_hash: "hash".into(),
+                    is_site_admin: false,
+                    must_change_password: false,
+                    created_at: 100,
+                })?);
+            }
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            let g = tx.create_group(&NewGroup {
+                name: "Readers".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g, ids[2])?;
+            tx.set_group_role(eng, g, Role::Viewer)?;
+            tx.set_user_role(eng, ids[0], Role::Viewer)?;
+            tx.set_user_role(hr, ids[1], Role::Viewer)?;
+            let page = tx.save_page(&new_page(eng, alice, "Doc", "d"))?.id;
+            let other = tx.save_page(&new_page(hr, alice, "HR Doc", "h"))?.id;
+            Ok((ids[0], ids[1], ids[2], page, other))
+        })
+        .await
+        .unwrap();
+
+    let sha = "a".repeat(64);
+    let new = move |page, name: &str, sha: &str, at| NewAttachment {
+        page_id: page,
+        sha256: sha.into(),
+        filename: name.into(),
+        mime: "text/plain".into(),
+        size: 5,
+        uploaded_by: alice,
+        uploaded_via: Some("agent".into()),
+        created_at: at,
+    };
+    let (s1, n1, n2) = (
+        sha.clone(),
+        new(page, "one.txt", &sha, 10),
+        new(page, "two.txt", &sha, 11),
+    );
+    let (first, second) = db
+        .write(move |tx| Ok((tx.add_attachment(&n1)?, tx.add_attachment(&n2)?)))
+        .await
+        .unwrap();
+    assert_ne!(first, second, "same bytes, two rows");
+
+    // one row, the uploader's name and via, newest first, live only
+    let listed = db
+        .read(move |tx| tx.attachments(page, false))
+        .await
+        .unwrap();
+    assert_eq!(
+        listed.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    assert_eq!(listed[0].uploader_username, "alice");
+    assert_eq!(listed[0].uploader_display_name, "Alice");
+    assert_eq!(listed[0].uploaded_via.as_deref(), Some("agent"));
+    assert_eq!(listed[0].deleted_at, None);
+    assert!(
+        db.read(move |tx| tx.attachments(other_page, false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.attachment(other_page, first))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // visibility: bob (direct role), gina (group role) and a site admin see it; carol (other space) does not
+    let s = s1.clone();
+    let seen = db
+        .read(move |tx| {
+            Ok([
+                tx.visible_attachment(&s, bob, false)?.map(|a| a.id),
+                tx.visible_attachment(&s, group_member, false)?
+                    .map(|a| a.id),
+                tx.visible_attachment(&s, alice, true)?.map(|a| a.id),
+                tx.visible_attachment(&s, carol, false)?.map(|a| a.id),
+                tx.visible_attachment(&"b".repeat(64), bob, false)?
+                    .map(|a| a.id),
+            ])
+        })
+        .await
+        .unwrap();
+    assert_eq!(seen, [Some(second), Some(second), Some(second), None, None]);
+
+    // trash one row: the other still serves the file; trash both: nobody sees it
+    let s = s1.clone();
+    let after = db
+        .write(move |tx| {
+            assert!(tx.set_attachment_deleted(page, second, Some(20))?);
+            assert!(
+                !tx.set_attachment_deleted(page, second, Some(21))?,
+                "already in the trash"
+            );
+            assert!(
+                !tx.set_attachment_deleted(other_page, first, Some(21))?,
+                "wrong page"
+            );
+            let still = tx.visible_attachment(&s, bob, false)?.map(|a| a.id);
+            tx.set_attachment_deleted(page, first, Some(22))?;
+            let gone = tx.visible_attachment(&s, bob, false)?;
+            Ok((
+                still,
+                gone,
+                tx.attachments(page, true)?,
+                tx.attachments(page, false)?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(after.0, Some(first));
+    assert!(after.1.is_none());
+    assert_eq!(
+        after.2.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    assert_eq!(after.2[0].deleted_at, Some(20));
+    assert!(after.3.is_empty());
+
+    // restore; then a deleted page, a deleted space and a deactivated user hide it
+    let s = s1.clone();
+    let steps = db
+        .write(move |tx| {
+            assert!(tx.set_attachment_deleted(page, first, None)?);
+            assert!(
+                !tx.set_attachment_deleted(page, first, None)?,
+                "already live"
+            );
+            let restored = tx.visible_attachment(&s, bob, false)?.is_some();
+            tx.set_deleted(page, Some(alice), 30)?;
+            let page_gone = tx.visible_attachment(&s, bob, false)?.is_none();
+            Ok((restored, page_gone))
+        })
+        .await
+        .unwrap();
+    assert_eq!(steps, (true, true));
+    let s = s1.clone();
+    let rest = db
+        .write(move |tx| {
+            let page2 = tx.save_page(&new_page(eng, alice, "Doc 2", "d"))?.id;
+            tx.add_attachment(&new(page2, "x.txt", &s, 40))?;
+            let live = tx.visible_attachment(&s, bob, false)?.is_some();
+            tx.set_deactivated(bob, Some(41))?;
+            let deactivated = tx.visible_attachment(&s, bob, false)?.is_none();
+            tx.soft_delete_space(eng, alice, 42)?;
+            let space_gone = tx.visible_attachment(&s, alice, true)?.is_none();
+            Ok((live, deactivated, space_gone))
+        })
+        .await
+        .unwrap();
+    assert_eq!(rest, (true, true, true));
 }
 
 async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {

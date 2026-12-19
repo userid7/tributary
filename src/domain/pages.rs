@@ -11,8 +11,8 @@ use crate::domain::markdown::{self, Heading, wiki_links};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
-    NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery, Space,
-    SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta,
+    Attachment, NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery,
+    Space, SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -49,6 +49,8 @@ pub struct PageView {
     pub mentioned_in: Vec<PageRef>,
     /// Display name of whoever saved this version.
     pub updated_by_name: String,
+    /// Live attachments, newest first (one indexed query).
+    pub attachments: Vec<Attachment>,
 }
 
 /// `eng:12-deploy-guide`'s path: the id is what matters, the slug is for people.
@@ -491,6 +493,7 @@ fn get_page_in_view(
     let headings = markdown::headings(&page.body);
     let linked_from = tx.backlinks(id, actor.id, actor.is_site_admin)?;
     let mentioned_in = tx.mentioned_in(id, &page.title, actor.id, actor.is_site_admin)?;
+    let attachments = tx.attachments(id, false)?;
     let updated_by_name = tx
         .user(page.updated_by)?
         .map(|u| u.display_name)
@@ -505,6 +508,7 @@ fn get_page_in_view(
         linked_from,
         mentioned_in,
         updated_by_name,
+        attachments,
     })
 }
 

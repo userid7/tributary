@@ -1,3 +1,4 @@
+mod files;
 mod groups;
 pub mod migrate;
 mod pages;
@@ -273,7 +274,7 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 8);
     }
 
     #[test]
@@ -312,7 +313,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 8);
 
         let fts_sql: String = conn
             .query_row(
@@ -391,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_0009_backfills_live_comments_only_and_tracks_updates_and_deletes() {
+    fn migration_0008_backfills_live_comments_only_and_tracks_updates_and_deletes() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         conn.execute_batch(include_str!("../../../migrations/0001_initial.sql"))
@@ -450,7 +451,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 8);
 
         let live_hits: Vec<i64> = conn
             .prepare("SELECT rowid FROM comments_fts WHERE comments_fts MATCH '\"alpha\"'")

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+use super::attachments::attachment_json;
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
@@ -65,6 +66,7 @@ fn page_json(v: &PageView) -> Value {
         "mentioned_in": v.mentioned_in.iter()
             .map(|p| json!({ "id": p.id.0, "space_key": p.space_key, "title": p.title, "slug": p.slug }))
             .collect::<Vec<_>>(),
+        "attachments": v.attachments.iter().map(attachment_json).collect::<Vec<_>>(),
         "updated_by": v.updated_by_name,
         "updated_via": p.updated_via,
         "updated_at": p.updated_at,

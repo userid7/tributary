@@ -7,6 +7,7 @@
 //! `+ Self::xyz_router()` to `Wiki::new`. No other shared file changes.
 
 mod comments;
+mod files;
 mod read;
 mod spaces;
 mod write;
@@ -55,7 +56,8 @@ impl Wiki {
             tool_router: Self::spaces_router()
                 + Self::read_router()
                 + Self::write_router()
-                + Self::comments_router(),
+                + Self::comments_router()
+                + Self::files_router(),
         }
     }
 }

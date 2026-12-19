@@ -307,11 +307,15 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             cfg.trust_proxy,
             smtp_configured
         );
-        let app = api::router(
+        let app = api::router_with_files(
             db,
             api::ApiConfig {
                 base_url: cfg.base_url.clone(),
                 trust_proxy: cfg.trust_proxy,
+            },
+            api::FilesConfig {
+                dir: cfg.data_dir.join("files"),
+                max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
             },
         )?;
         axum::serve(

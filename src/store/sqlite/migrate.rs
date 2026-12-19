@@ -20,7 +20,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     ),
     (7, include_str!("../../../migrations/0007_fts_vocab.sql")),
     // Migration 0008 is reserved for ticket 02 (attachments).
-    (9, include_str!("../../../migrations/0009_comments_fts.sql")),
+    (8, include_str!("../../../migrations/0008_comments_fts.sql")),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {
