@@ -1,0 +1,1 @@
+import{rt as e}from"./index-DXBiEBSa.js";var t=1,n=e([]);function r({message:e,action:r=void 0}){let i=t++;return n.push({id:i,message:e,action:r}),i}function i(e){let t=n.findIndex(t=>t.id===e);t!==-1&&n.splice(t,1)}function a(){n.splice(0,n.length)}export{a as clearToasts,i as dismissToast,r as pushToast,n as toasts};
