@@ -33,7 +33,7 @@ Pages are Markdown with Obsidian extensions:
 1. Search before you create. Look for an existing page on the topic and update it instead of adding a near copy.
 2. Always pass `base_version` when you update a page. It is the version you read. If someone saved in between, you get a conflict: read the page again, merge your change, and save again.
 3. Write a short `summary` on every update, in plain words: what changed and why.
-4. Mention people with `@username` only when a human must act; `create_page`, `update_page` and `add_comment` return `mentions_without_access` when mentioned users cannot see the space and were not notified.
+4. Use `@mentions` (`@username`) only when a human must act; `create_page`, `update_page` and `add_comment` return `mentions_without_access` when mentioned users cannot see the space and were not notified.
 5. Do not rewrite a whole page to change one section. Change the part you mean to change and keep the rest as it is.
 
 ## Your own notes

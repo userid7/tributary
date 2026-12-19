@@ -100,7 +100,7 @@ impl Event {
                 mentions,
             } => {
                 let mut direct: Vec<(UserId, NoticeKind)> = parent_author
-                    .into_iter()
+                    .iter()
                     .map(|&u| (u, NoticeKind::Reply))
                     .collect();
                 direct.extend(mentions.iter().map(|&u| (u, NoticeKind::Mention)));
