@@ -67,9 +67,9 @@ pub fn is_inline(mime: &str) -> bool {
 }
 
 /// `/files/<sha256>/<filename>` with the name percent-encoded.
-pub fn file_path(a: &Attachment) -> String {
-    let mut out = format!("/files/{}/", a.sha256);
-    for b in a.filename.bytes() {
+pub fn file_url(sha256: &str, filename: &str) -> String {
+    let mut out = format!("/files/{sha256}/");
+    for b in filename.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(b as char);
         } else {
@@ -77,6 +77,11 @@ pub fn file_path(a: &Attachment) -> String {
         }
     }
     out
+}
+
+/// `/files/<sha256>/<filename>` with the name percent-encoded.
+pub fn file_path(a: &Attachment) -> String {
+    file_url(&a.sha256, &a.filename)
 }
 
 fn live_page(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId, min: Role) -> Result<Page> {
