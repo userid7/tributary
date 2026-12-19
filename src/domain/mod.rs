@@ -3,6 +3,7 @@ use std::fmt;
 
 pub mod audit;
 pub mod auth;
+pub mod comments;
 pub mod diff;
 pub mod groups;
 pub mod pages;
@@ -25,6 +26,9 @@ pub struct PageId(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GroupId(pub i64);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CommentId(pub i64);
+
 #[allow(dead_code)]
 #[derive(Debug)]
 pub enum Error {
@@ -40,6 +44,10 @@ pub enum Error {
     Conflict {
         current: u32,
     },
+    /// Malformed or empty request payload: 400.
+    BadRequest(&'static str),
+    /// Request payload exceeds size limit: 413.
+    PayloadTooLarge(&'static str),
     Invalid(&'static str),
     Storage(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -55,6 +63,8 @@ impl fmt::Display for Error {
             Error::Unauthenticated => write!(f, "not logged in"),
             Error::PasswordChangeRequired => write!(f, "password change required"),
             Error::Conflict { current } => write!(f, "conflict: current version is {current}"),
+            Error::BadRequest(msg) => write!(f, "bad request: {msg}"),
+            Error::PayloadTooLarge(msg) => write!(f, "payload too large: {msg}"),
             Error::Invalid(msg) => write!(f, "invalid: {msg}"),
             Error::Storage(err) => write!(f, "storage error: {err}"),
         }

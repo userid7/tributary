@@ -1006,6 +1006,13 @@ impl PageStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
 
+        self.conn
+            .execute(
+                &format!("UPDATE comments SET parent_id = NULL WHERE page_id IN ({placeholders})"),
+                rusqlite::params_from_iter(id_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+
         for table in [
             "page_versions",
             "attachments",

@@ -87,6 +87,16 @@ pub fn error_response(err: Error) -> Response {
             Json(json!({ "code": "conflict", "message": "conflict", "current": current })),
         )
             .into_response(),
+        Error::BadRequest(message) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "code": "bad_request", "message": message })),
+        )
+            .into_response(),
+        Error::PayloadTooLarge(message) => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "code": "payload_too_large", "message": message })),
+        )
+            .into_response(),
         Error::Invalid(message) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({ "code": "invalid", "message": message })),
