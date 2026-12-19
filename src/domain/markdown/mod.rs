@@ -51,6 +51,18 @@ pub fn headings(md: &str) -> Vec<Heading> {
     parse(md, collect_headings)
 }
 
+/// True when `md` contains raw HTML blocks or inline HTML tags that safe-mode `render` drops.
+pub fn has_raw_html(md: &str) -> bool {
+    parse(md, |root| {
+        root.descendants().any(|n| {
+            matches!(
+                n.data().value,
+                NodeValue::HtmlBlock(_) | NodeValue::HtmlInline(_)
+            )
+        })
+    })
+}
+
 fn collect_headings(root: Node<'_>) -> Vec<Heading> {
     let mut anchorizer = Anchorizer::new();
     root.descendants()

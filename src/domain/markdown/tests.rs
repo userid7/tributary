@@ -543,3 +543,14 @@ fn link_first_mention_replaces_first_only_with_casing_label_and_skips_protected_
         link_first_mention("See Deploy guide.", Some("eng"), "Deploy guide").expect("should link");
     assert_eq!(cross_exact, "See [[eng:Deploy guide]].");
 }
+
+#[test]
+fn has_raw_html_detects_dropped_html_outside_code_and_front_matter() {
+    assert!(has_raw_html("<div>hello</div>\n"));
+    assert!(has_raw_html("text <span>hi</span>\n"));
+    assert!(has_raw_html("> [!note]\n> <b>bold</b>\n"));
+    assert!(!has_raw_html("# Plain heading\n\nJust **markdown**.\n"));
+    assert!(!has_raw_html("`<div>`\n\n```html\n<div>x</div>\n```\n"));
+    assert!(!has_raw_html("---\ntitle: <div>\n---\n\nbody\n"));
+    assert!(!has_raw_html("See <https://example.com>.\n"));
+}
