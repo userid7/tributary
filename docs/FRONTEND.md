@@ -48,7 +48,7 @@ web/
     ui/                      primitives (see §4)
     parts/                   Tributary parts (see §5)
     screens/                 Login, Home, Space, PageView, PageEdit, History, Diff,
-                             Search, Inbox, Profile, SpaceSettings, SiteAdmin
+                             Search, Inbox, Profile, NotificationSettings, SpaceSettings, SiteAdmin
     app/
       router.svelte.js       History API router
       api.js                 fetch wrapper: JSON, errors to typed results, 409 handling
@@ -80,7 +80,7 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `Button` | `variant`: primary, secondary, ghost, destructive; `size`: default, mini, large (44 px, sign-in); `block` (full width); `icon`; `loading`; `href` (renders `<a>`); `aria-describedby` | §5.1, §5.14 |
 | `IconButton` | `icon`, `label` (required, becomes `aria-label` and `title`), `size` (12, 14, 16 or 18), `pressed`, `expanded`, `disabled`, `onclick` | §5.1 |
 | `Icon` | `name` from the icon set, `size` 12, 14, 16 or 18 | §4.5 |
-| `Input`, `Textarea` | `label` (required, always visible), `error`, `hint`, `large` (44 px, sign-in) | §5.10, §5.14 |
+| `Input`, `Textarea` | `label` (required, always visible), `error`, `hint`, `large` (44 px, sign-in); `Textarea` also takes `readonly`, `invalid` and the combobox props `expanded`, `controls`, `activedescendant` (M3, for the mention picker) | §5.10, §5.14, §5.24 |
 | `SearchField` | `label` (required, visually hidden), `value` (bindable), `placeholder`, `shortcut` (`/`), `disabled`, `oninput`, `onsubmit` (Escape clears) | §5.2 |
 | `Avatar` | `name` (initials derived), `size` 24 or 30, `decorative` | §5.2 |
 | `AvatarStack` | `names`, `max`, `size` 24 or 30, `label` (accessible list, `+N` overflow) | §5.5 |
@@ -103,6 +103,9 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `ConfirmDialog` | `open` (bindable), `title`, `message`, `confirmLabel`, `cancelLabel`, `typeToConfirm` (optional, exact match enables confirm), `typeLabel`, `onConfirm`; built on `Dialog` | §5.18 |
 | `Switch` | `label` (required, visible), `checked`, `disabled`, `describedBy`, `onchange`, `onLabel` and `offLabel` (default On, Off) | §5.21 |
 | `ChoiceGroup` | `label`, `options`, `value`, `onchange` | §5.21 |
+| `FileDrop` (M3) | `label`, `hint`, `disabled`, `active` (bindable), `onfiles(files)`; wraps a region, shows the drop look while files are dragged over it, nothing when `disabled`; also takes pasted files | §5.24 |
+| `ProgressBar` (M3) | `label` (required, becomes `aria-label`), `value` 0 to 100, `text` (the visible line under it); `role="progressbar"`, no animation | §5.24 |
+| `Suggestions` (M3) | `label`, `id`, `options` (`id`, `label`, `detail`, `note`, `group`), `active` (index), `status`: ready, loading, empty, error, with `emptyText`, `loadingText`, `errorText`; `onpick`; a `role="listbox"` popover the text field drives with `aria-activedescendant`, so it never takes focus | §5.24 |
 
 ## 5. Tributary parts (`parts/`)
 
@@ -120,8 +123,9 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MermaidBlock` | content and editor; props: `source`, `label`, `openLabel`, `loadingLabel`, `errorTitle`, `closeLabel`; renders one diagram via lazy `mermaid.js`, shows `Loading` after 300 ms, shows `ErrorState` with source kept visible on error, opens full-size `Dialog` | §5.5, §7 |
 | `Callout` | content and editor | §5.7 |
 | `CodeBlock`, `DiagramFigure` | content | §5.5 |
-| `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `AttachmentList`, `Watchers` | page view | §5.5, §5.13 |
-| `CommentThread`, `CommentItem`, `CommentComposer` | page view | §5.5 |
+| `RightRail`, `OnThisPage`, `LinkedFrom`, `MentionedIn`, `Watchers` | page view; the rail's Attachments list is a few lines inside `RightRail`, shown at 1180 px and wider | §5.5, §5.13 |
+| `WatchButton`, `AttachmentSection`, `AttachmentList`, `ImagePreviewDialog` | page view (M3, see §5.1 below) | §5.24 |
+| `CommentSection`, `CommentThread`, `CommentItem`, `CommentComposer`, `MentionPicker`, `MentionWarning` | page view; `MentionPicker` and `MentionWarning` also in the editor (M3, see §5.1 below) | §5.24 |
 | `SaveBar` | editor | §5.6 |
 | `VersionTimeline` (with two-version selection), `DiffView`, `DiffPanel`, `VersionPicker` | history, diff | §3, §5.8, §5.22 |
 | `SaveConflict` | editor | §5.22 |
@@ -139,10 +143,41 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `MemberList`, `MemberRow`, `AddMember`, `RoleSelect` | space settings | §5.19 |
 | `TrashList`, `SpaceTrashPanel`, `DeletePageDialog`, `DeleteSpaceDialog`, `DeletedSpacesList` | space settings (`TrashList`, lazy `SpaceTrashPanel`, lazy `DeleteSpaceDialog`), page view (lazy `DeletePageDialog` naming child count), site admin (`DeletedSpacesList` on `AdminSpaces`) | §5.5, §5.16, §5.17, §5.18 |
 | `AuditFilters`, `AuditTable` (`showSpace`, expandable rows), `AuditLogPanel` | space settings, site admin | §5.20 |
-| `NotificationList`, `NotificationItem` | bell popover, inbox | §5.9 |
-| `MentionChip` | content | §5.9 |
+| `BellLink` | `Header` (M3) | §5.2, §5.24 |
+| `NotificationList`, `NotificationItem`, `UnreadBlock` | inbox, Home (M3, see §5.1 below; there is no bell popover) | §5.9, §5.24 |
+| `EmailDigestSetting`, `WatchedPages` | notification settings (M3) | §5.24 |
+| `MentionChip` | dropped in M3: mentions are styled by `content.css` (see §5.1 below) | §5.9 |
 | `QuickSwitcher` | global | §5.12 |
 | `SecretReveal` (`label`, `value`, `copyLabel`) | connect an agent, site admin temporary passwords | §5.11 |
+
+### 5.1 M3 components: props, states and loading
+
+Designed in M3 ticket 01 (board "M3-01 Team trial", DESIGN §5.24). Each one goes in the Showcase with every state listed here. Labels come from `app/strings/` as always.
+
+**Page view (`Page.svelte`, 37.7 of 40 KB before M3, so everything new loads with `import()`):**
+- `WatchButton`: `watching`, `busy`, `ontoggle`. Ghost `Button` with `aria-pressed`; the label never changes. Small enough to sit in the first load.
+- `AttachmentSection`: `files`, `uploads`, `canManage`, `maxMb`, `pageTitle`, `onupload(files)`, `onpreview`, `ontrash`, `oncancel`, `onretry`, `ondismiss`. Heading with count, `FileDrop`, `AttachmentList`, editor hint. Renders nothing when `files` and `uploads` are both empty. Loaded only when the page has files, or on the first Attach file click or file drag (the page-wide drag listener and the hidden file input stay in `Page.svelte`).
+- `AttachmentList`: `files` (`id`, `name`, `size`, `mime`, `uploader`, `created_at`, `href`), `uploads` (`id`, `name`, `loaded`, `total`, `state`: uploading, too_large, failed), `canManage`, `confirming` (file id), `onpreview`, `ontrash`, `oncancel`, `onretry`, `ondismiss`. States: list, uploading row (`ProgressBar`), too-large row, failed row, inline confirm (`InlineConfirm`), viewer (no trash buttons).
+- `ImagePreviewDialog`: `file`, `open` (bindable), `ondownload`. Built on `Dialog`; lazy on the first Preview click.
+- `CommentSection`: `status` (loading, ready, error), `threads`, `me`, `isSpaceAdmin`, `spaceName`, `highlight` (comment id from the URL hash), `onpost`, `onreply`, `onedit`, `ondelete`, `onretry`. Imported after the page text has rendered, for every page (the composer is always there), and fetches the comments itself through the screen's loader.
+- `CommentThread`: `thread` (top comment plus `replies`), `replyOpen`, the same callbacks. Draws the stream line and the reply composer.
+- `CommentItem`: `comment` (`id`, `author`, `via`, `created_at`, `edited_at`, `deleted`, `html`), `canEdit`, `canDelete`, `highlighted`, `editing`, `confirming`, `busy`, `error`, `onreply`, `onedit`, `onsave`, `oncanceledit`, `ondelete`. States: normal, agent (via `Tag`), edited, editing, saving, save failed, delete confirm, deleted with replies, highlighted.
+- `CommentComposer`: `label`, `value` (bindable), `busy`, `error`, `postLabel`, `cancelLabel` (reply boxes only), `spaceName`, `searchPeople(query)`, `onpost`, `oncancel`. Owns the `@` detection and Ctrl+Enter. States: idle, picker open, posting, empty-box error, post failed, no-access warning.
+- `MentionPicker`: `query`, `people` (`username`, `display_name`, `can_see`), `status`, `active`, `spaceName`, `onpick`. Built on `Suggestions`: people who can see the space first, then the "Can't see <space>" group. Lazy on the first `@` typed (in the editor it lives in the editor chunk).
+- `MentionWarning`: `people`, `spaceName`, `context` (comment or save). The IMPORTANT look from DESIGN §5.7.
+- **Mentions in rendered HTML:** the server renders a known `@username` as `<span class="mention" data-username="...">` in pages and comments; `content.css` styles `.mention` (Mono, `--ink`) and `.mention-you` (the accent chip). `PageContent` and `CommentItem` add `mention-you` where `data-username` is the signed-in user, so the HTML stays the same for every reader. This replaces the planned `MentionChip` part. SPEC §7 needs this markup written down when the renderer ticket builds it.
+
+**Editor (`editor/`, already a lazy chunk):** `uploadNodeView.js` plus `UploadPlaceholder.svelte` (`name`, `loaded`, `total`, `state`: uploading, failed, too_large; `oncancel`, `onretry`, `onremove`), the toolbar's Attach file item, paste and drop handling, and the mention suggestion extension using `MentionPicker`. `app/uploads.svelte.js` holds the upload queue (XHR for progress, the size check against the server's limit, cancel) and is shared by the page view and the editor.
+
+**Header (every screen):** `BellLink`: `href`, `count`, `label`. A link, not a popover. The count comes from `app/notifications.svelte.js`, read with the session and again when the window regains focus or the Inbox marks rows read. It adds a few hundred bytes to the entry chunk, so check `npm run budget` for every screen on that merge.
+
+**Inbox (`screens/Inbox.svelte`, `/inbox`, 40 KB budget):** `NotificationList`: `groups` (`label`, `items`), `onopen`. `NotificationItem`: `n` (`id`, `kind`, `actor`, `via`, `others_count`, `page`, `snippet`, `edit_count`, `from_version`, `to_version`, `href`, `unread`, `created_at`), `compact`. States on the screen: list, empty, loading, error, marking, mark failed, older loading, end of list.
+
+**Home (`Home.svelte`, 32.9 of 35 KB):** `UnreadBlock`: `status`, `items`, `count`, `inboxHref`, `onretry`; renders nothing when ready and empty. Imported after Home mounts, and only when the header's count is above 0.
+
+**Notification settings (`screens/NotificationSettings.svelte`, `/profile/notifications`, 40 KB budget as a settings screen):** `EmailDigestSetting`: `checked`, `mailServer` (bool), `email`, `status` (idle, saved, failed), `onchange`; uses `Switch` with the NOTE for the two blocked cases. `WatchedPages`: `status`, `pages` (`id`, `title`, `space_name`, `href`), `onunwatch`, `onretry`; the toast's Watch again calls back into the screen. Profile itself does not grow: the screen is its own route and `AccountNav` gains one row.
+
+**Strings:** `strings/attachments.js`, `strings/comments.js` (with the picker and warning text), `strings/inbox.js` (also used by `UnreadBlock`) and `strings/notifySettings.js`, each loaded with the components that use it.
 
 ## 6. Rules
 
