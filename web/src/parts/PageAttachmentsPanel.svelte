@@ -1,7 +1,9 @@
 <script>
   import AttachmentSection from './AttachmentSection.svelte'
+  import AgentMarker from './AgentMarker.svelte'
+  import { session } from '../app/session.svelte.js'
   import { api } from '../app/api.js'
-  import { bytesToMaxMb } from '../app/attachments.js'
+  import { bytesToMaxMb, uploaderName } from '../app/attachments.js'
   import {
     enqueueFiles,
     uploadsFor,
@@ -151,6 +153,10 @@
   }
 </script>
 
+{#snippet marker(file)}
+  <AgentMarker keyName={file.via} owner={uploaderName(file)} isMe={!!file.uploaded_by?.username && file.uploaded_by.username === session.user?.username} />
+{/snippet}
+
 <AttachmentSection
   {files}
   {uploads}
@@ -167,6 +173,7 @@
   {restoring}
   {restoreError}
   bind:dragActive
+  agentMarker={marker}
   onupload={handleFiles}
   onpreview={handlePreview}
   ontrash={handleTrash}
@@ -179,5 +186,5 @@
 />
 
 {#if ImagePreviewDialog}
-  <ImagePreviewDialog file={previewFile} bind:open={previewOpen} />
+  <ImagePreviewDialog file={previewFile} bind:open={previewOpen} agentMarker={marker} />
 {/if}

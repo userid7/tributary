@@ -412,6 +412,18 @@ describe('Page view', () => {
     unmount()
   })
 
+  it('shows the key mark on a file an agent uploaded', async () => {
+    const file = {
+      id: 22, filename: 'plan.pdf', mime: 'application/pdf', size: 4096, url: '/files/def/plan.pdf',
+      uploaded_by: { id: 3, username: 'rina', display_name: 'Rina' }, via: 'Claude Code', created_at: 1,
+    }
+    as(() => json(200, { page: page({ role: 'viewer', attachments: [file] }) }))
+    const { unmount } = render(App)
+    await screen.findByRole('link', { name: 'plan.pdf' })
+    expect(await screen.findByLabelText("Made by Claude Code with Rina's API key.")).toBeTruthy()
+    unmount()
+  })
+
   it('lets space admins inspect trashed files (?trashed=true) and restore from toast, while editors do not fetch trashed', async () => {
     const now = Math.floor(Date.now() / 1000)
     const file = {
