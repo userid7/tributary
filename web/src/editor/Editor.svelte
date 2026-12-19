@@ -4,6 +4,8 @@
   import EditorToolbar from './EditorToolbar.svelte'
   import EditorAttachments from './EditorAttachments.svelte'
   import FileDrop from '../ui/FileDrop.svelte'
+  import MentionPicker from '../parts/MentionPicker.svelte'
+  import MentionWarning from '../parts/MentionWarning.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import { extensions } from './extensions.js'
   import { inlineForAttachment, contentForAttachment } from './uploadNodeView.js'
@@ -16,16 +18,116 @@
   // Tiptap never reaches the first load (FRONTEND rule 11). `labels` is the `toolbar` strings.
   // `attach` = { spaceKey, pageId, title, files } for a saved page; without it there is no page to
   // attach files to (Attach file is off and the hint says so).
-  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined } = $props()
+  // `mentions` = { search(query) -> { ok, people }, spaceName } turns on the @ picker; people who
+  // cannot see the space are listed under the editor until their @name is gone.
+  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined } = $props()
 
+  const uid = $props.id()
+  const pickerId = `mention-${uid}`
   let host = $state(null)
+  let pickerHost = $state(null)
+  let token = $state.raw(null) // the @word before the cursor: { from, to, query }
+  let found = $state([])
+  let pickerStatus = $state('ready')
+  let shown = $state(false)
+  let active = $state(0)
+  let dismissed = $state(-1) // Escape closes the picker for the @ it was on
+  let blind = $state([]) // picked people who cannot see the space
+  let seq = 0
+  let slow
   let fileInput = $state(null)
   let hadSelection = false // false until the cursor was placed: Insert in page then goes to the end
   let added = $state([]) // files uploaded while editing, newest first, before the page is reloaded
   let maxMb = $derived(bytesToMaxMb(session.maxUploadBytes))
   let files = $derived([...added.filter((a) => !(attach?.files ?? []).some((f) => f.id === a.id)), ...(attach?.files ?? [])])
   let editor = $state.raw(null)
+  let open = $derived(Boolean(mentions && token && shown && token.from !== dismissed))
   let tick = $state(0) // bumped on every transaction so the pressed states follow the cursor
+
+  async function searchPeople(query) {
+    const mine = ++seq
+    clearTimeout(slow)
+    slow = setTimeout(() => {
+      if (mine === seq) {
+        pickerStatus = 'loading'
+        shown = true
+      }
+    }, 300)
+    const res = await mentions.search(query)
+    if (mine !== seq) return
+    clearTimeout(slow)
+    found = res.ok ? res.people : []
+    pickerStatus = res.ok ? 'ready' : 'error'
+    active = 0
+    shown = true
+  }
+
+  // Called on every transaction with the @word before the cursor (or null).
+  function mentionChanged(next, view) {
+    if (!mentions) return
+    if (!next) {
+      token = null
+      shown = false
+      seq++
+      clearTimeout(slow)
+      return
+    }
+    const same = token && token.from === next.from && token.query === next.query
+    token = next
+    if (same) return
+    try {
+      // The picker sits under the cursor; the position goes in as CSS variables, not inline styles.
+      const caret = view.coordsAtPos(next.to)
+      const box = pickerHost.parentElement.getBoundingClientRect()
+      pickerHost.style.setProperty('--caret-x', `${caret.left - box.left}px`)
+      pickerHost.style.setProperty('--caret-y', `${caret.bottom - box.top}px`)
+    } catch {
+      // no layout (tests): the picker stays at the corner
+    }
+    searchPeople(next.query)
+  }
+
+  function mentionKey(event) {
+    if (!open) return false
+    const rows = found.length
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows) {
+      active = (active + (event.key === 'ArrowDown' ? 1 : -1) + rows) % rows
+      return true
+    }
+    if ((event.key === 'Enter' || event.key === 'Tab') && rows) {
+      choose(found[active])
+      return true
+    }
+    if (event.key === 'Escape') {
+      dismissed = token.from
+      return true
+    }
+    return false
+  }
+
+  function choose(person) {
+    const at = token
+    token = null
+    shown = false
+    seq++
+    editor.chain().focus().insertContentAt({ from: at.from, to: at.to }, { type: 'text', text: `@${person.username} ` }).run()
+    if (!person.can_see && !blind.some((b) => b.username === person.username)) {
+      blind = [...blind, { username: person.username, display_name: person.display_name }]
+    }
+  }
+
+  // The people the save would not reach: picked, and their @name still in the text.
+  let blindNow = $derived.by(() => {
+    tick
+    const text = editor ? editor.getText().toLowerCase() : ''
+    return blind.filter((b) => text.includes(`@${b.username.toLowerCase()}`))
+  })
+
+  $effect(() => {
+    if (!editor) return
+    if (open && found.length) editor.view.dom.setAttribute('aria-activedescendant', `${pickerId}-${active}`)
+    else editor.view.dom.removeAttribute('aria-activedescendant')
+  })
 
   export function getMarkdown() {
     return editor.getMarkdown()
@@ -47,7 +149,11 @@
   onMount(() => {
     editor = new Editor({
       element: host,
-      extensions: extensions({ mermaidLabels, maxMb: bytesToMaxMb(session.maxUploadBytes) }),
+      extensions: extensions({
+        mermaidLabels,
+        maxMb: bytesToMaxMb(session.maxUploadBytes),
+        mention: mentions ? { onchange: mentionChanged, onkeydown: mentionKey } : undefined,
+      }),
       content: markdown,
       contentType: 'markdown',
       editorProps: {
@@ -72,7 +178,10 @@
     editor.on('focus', () => (hadSelection = true))
     editor.on('selectionUpdate', () => (hadSelection = true))
   })
-  onDestroy(() => editor?.destroy())
+  onDestroy(() => {
+    clearTimeout(slow)
+    editor?.destroy()
+  })
 
   $effect(() => {
     if (!attach) return
@@ -151,6 +260,19 @@
 </script>
 
 <div class="editor">
+  <div class="mention-host" bind:this={pickerHost}>
+    {#if open}
+      <MentionPicker
+        id={pickerId}
+        query={token.query}
+        people={found}
+        status={pickerStatus}
+        {active}
+        spaceName={mentions.spaceName}
+        onpick={choose}
+      />
+    {/if}
+  </div>
   <EditorToolbar label={labels.label} {items} />
   <input bind:this={fileInput} type="file" multiple hidden onchange={pickFiles} />
   <FileDrop
@@ -162,6 +284,9 @@
   >
     <div class="frame" bind:this={host}></div>
   </FileDrop>
+  {#if blindNow.length > 0}
+    <MentionWarning people={blindNow} spaceName={mentions?.spaceName ?? ''} context="save" />
+  {/if}
   {#if attach}
     <EditorAttachments {files} oninsert={insertInPage} />
   {:else}
@@ -171,8 +296,18 @@
 
 <style>
   .editor {
+    position: relative;
     display: flex;
     flex-direction: column;
+  }
+
+  .mention-host {
+    position: absolute;
+    z-index: 3;
+    left: min(var(--caret-x, 0px), calc(100% - var(--suggest-w)));
+    top: var(--caret-y, 0px);
+    width: min(var(--suggest-w), 100%);
+    height: 0;
   }
 
   .unsaved {

@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Button from '../ui/Button.svelte'
   import FileDrop from '../ui/FileDrop.svelte'
@@ -7,6 +7,7 @@
   import ProgressBar from '../ui/ProgressBar.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import { bytesToMaxMb, formatMbProgress, formatSize } from '../app/attachments.js'
+  import { mentionToken, applyMention } from '../app/mentions.js'
   import { comments as t } from '../app/strings/comments.js'
 
   // The comment box: top level and reply boxes (DESIGN 5.24). `onpost(markdown)` answers
@@ -14,6 +15,8 @@
   // default) shows under the button. Editors and admins pass `attach` ({ spaceKey, pageId, title,
   // maxBytes, onattached(attachment) }) and can attach files: they go to the page through the shared
   // upload queue, which loads with the first file. Without `attach` (a viewer) there is no button.
+  // `people` ({ search(query) -> { ok, people }, spaceName }) turns on the @ picker, which loads with
+  // the first @ typed.
   let {
     label,
     value = $bindable(''),
@@ -21,6 +24,7 @@
     postLabel = t.post,
     cancelLabel = undefined,
     attach = undefined,
+    people = undefined,
     uploads = $bindable([]), // unfinished uploads; the Showcase presets them
     note = $bindable(''),
     autofocus = false,
@@ -37,6 +41,22 @@
   let queue = null
   const watching = new Map()
 
+  const uid = $props.id()
+  const pickerId = `mention-${uid}`
+  let Picker = $state(null)
+  let Warning = $state(null)
+  let token = $state(null) // the @word under the caret
+  let found = $state([])
+  let pickerStatus = $state('ready')
+  let shown = $state(false)
+  let active = $state(0)
+  let dismissed = $state(-1) // Escape closes the picker for the @ it was on
+  let blind = $state([]) // picked people who cannot see the space
+  let seq = 0
+  let slow
+
+  let open = $derived(Boolean(people && token && shown && token.start !== dismissed))
+  let blindNow = $derived(blind.filter((b) => value.toLowerCase().includes(`@${b.username.toLowerCase()}`)))
   let maxMb = $derived(bytesToMaxMb(attach?.maxBytes))
 
   onMount(() => {
@@ -90,7 +110,59 @@
     uploads = uploads.filter((u) => u.id !== id)
   }
 
+  async function search(query) {
+    const mine = ++seq
+    clearTimeout(slow)
+    slow = setTimeout(() => {
+      if (mine === seq) {
+        pickerStatus = 'loading'
+        shown = true
+      }
+    }, 300)
+    const res = await people.search(query)
+    if (mine !== seq) return
+    clearTimeout(slow)
+    found = res.ok ? res.people : []
+    pickerStatus = res.ok ? 'ready' : 'error'
+    active = 0
+    shown = true
+  }
+
+  // Looks at the @word under the caret; a new word (or more of it) asks the server again.
+  function sync() {
+    if (!people || !element) return
+    const next = mentionToken(value, element.selectionStart ?? value.length)
+    if (!next) {
+      token = null
+      shown = false
+      seq++
+      clearTimeout(slow)
+      return
+    }
+    const same = token && token.start === next.start && token.query === next.query
+    token = next
+    if (same) return
+    if (!Picker) import('./MentionPicker.svelte').then((m) => (Picker = m.default))
+    search(next.query)
+  }
+
+  async function choose(person) {
+    const done = applyMention(value, token, person.username)
+    value = done.text
+    if (!person.can_see && !blind.some((b) => b.username === person.username)) {
+      blind = [...blind, { username: person.username, display_name: person.display_name }]
+      if (!Warning) import('./MentionWarning.svelte').then((m) => (Warning = m.default))
+    }
+    token = null
+    shown = false
+    seq++
+    await tick()
+    element.focus()
+    element.setSelectionRange(done.caret, done.caret)
+  }
+
   onDestroy(() => {
+    clearTimeout(slow)
     for (const stop of watching.values()) stop()
   })
 
@@ -118,6 +190,19 @@
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       post()
+    } else if (open) {
+      const rows = found.length
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows) {
+        event.preventDefault()
+        active = (active + (event.key === 'ArrowDown' ? 1 : -1) + rows) % rows
+      } else if ((event.key === 'Enter' || event.key === 'Tab') && rows) {
+        event.preventDefault()
+        choose(found[active])
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        dismissed = token.start
+      }
     }
   }
 </script>
@@ -141,9 +226,27 @@
         hint={attach ? t.hint : t.hintViewer}
         error={emptyError || undefined}
         readonly={busy}
-        oninput={() => (emptyError = '')}
+        oninput={() => {
+          emptyError = ''
+          sync()
+        }}
+        onkeyup={sync}
+        onclick={sync}
         {onkeydown}
+        activedescendant={open && found.length ? `${pickerId}-${active}` : undefined}
+        controls={open && found.length ? pickerId : undefined}
       />
+      {#if open && Picker}
+        <Picker
+          id={pickerId}
+          query={token.query}
+          people={found}
+          status={pickerStatus}
+          {active}
+          spaceName={people.spaceName}
+          onpick={choose}
+        />
+      {/if}
     </FileDrop>
     {#each uploads as upload (upload.id)}
       {#if upload.state === 'uploading'}
@@ -173,6 +276,9 @@
         </div>
       {/if}
     {/each}
+    {#if blindNow.length > 0 && Warning}
+      <Warning people={blindNow} spaceName={people?.spaceName ?? ''} context="comment" />
+    {/if}
     {#if note}<p class="note" role="status">{note}</p>{/if}
     <div class="actions">
       {#if attach}

@@ -53,7 +53,7 @@ const comment = (id, over = {}) => ({
 })
 
 // A tiny server for one page and its comments; `comments` is mutable so a reload sees changes.
-function server({ pageOver, comments = [], post, remove } = {}) {
+function server({ pageOver, comments = [], post, remove, people = [] } = {}) {
   const calls = []
   session.status = 'in'
   session.user = bob
@@ -65,6 +65,8 @@ function server({ pageOver, comments = [], post, remove } = {}) {
     if (url === '/api/spaces/eng/pages/7/comments' && method === 'GET') return json(200, { comments })
     if (url === '/api/spaces/eng/pages/7/comments' && method === 'POST') return post(JSON.parse(init.body), comments)
     if (method === 'DELETE') return remove(url, comments)
+    if (url === '/api/spaces') return json(200, { spaces: [{ key: 'eng', name: 'Engineering' }] })
+    if (String(url).startsWith('/api/spaces/eng/people?')) return json(200, { people })
     return json(404, { code: 'not_found', message: 'x' })
   })
   return calls
@@ -161,6 +163,29 @@ describe('Comments on the page view', () => {
     render(App)
     await screen.findByRole('textbox', { name: 'Add a comment' })
     expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull()
+  })
+
+  it('offers people from the space lookup, never yourself, and warns after a post that mentions someone who cannot see the space', async () => {
+    const ayu = { username: 'ayu', display_name: 'Ayu Pratiwi', can_see: false }
+    const calls = server({
+      people: [{ username: 'bob', display_name: 'Bob Santoso', can_see: true }, { username: 'cara', display_name: 'Cara Putri', can_see: true }, ayu],
+      post: (body) => json(201, { comment: comment(9, { author: bob, html: '<p>Hi</p>', markdown: body.markdown }), mentions_without_access: ['ayu'] }),
+    })
+    render(App)
+    const box = await screen.findByRole('textbox', { name: 'Add a comment' })
+    box.value = 'Hi @'
+    box.setSelectionRange(4, 4)
+    await fireEvent.input(box)
+    const list = await screen.findByRole('listbox', { name: 'People to mention' })
+    expect(calls.some((c) => c[1] === '/api/spaces/eng/people?q=&limit=9')).toBe(true)
+    expect(within(list).queryByText('Bob Santoso')).toBeNull() // that is you
+    expect(within(list).getByText('Cara Putri')).toBeTruthy()
+    await fireEvent.click(within(list).getByRole('option', { name: /Ayu Pratiwi/ }))
+    expect(box.value).toBe('Hi @ayu ')
+    await fireEvent.click(screen.getByRole('button', { name: 'Post comment' }))
+    expect(
+      await screen.findByText("@ayu can't see Engineering, so Ayu Pratiwi didn't get a notification. Ask a space admin to add them."),
+    ).toBeTruthy()
   })
 
   it('marks a mention of you in the page text, and only yours', async () => {

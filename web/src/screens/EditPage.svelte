@@ -33,6 +33,9 @@
   let ConflictPart = $state(null)
   let keeping = $state(false)
   let keepFailed = $state(false)
+  // The @ picker and the after-save warning load with the editor, not with this screen.
+  let mentions = $state(undefined)
+  let saved = $state(null) // { href, people, spaceName, WarningPart, text }
 
   let id = $derived(Number.parseInt(params.page, 10))
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
@@ -59,6 +62,11 @@
         (m) => (EditorPart = m.default),
         () => (editorFailed = true),
       )
+      import('../app/mentions.js').then(({ findPeople, spaceNameOf }) => {
+        const search = (query) => findPeople(key, query, session.user?.username)
+        mentions = { search, spaceName: key }
+        spaceNameOf(key).then((spaceName) => (mentions = { search, spaceName }))
+      })
     }
   }
 
@@ -88,12 +96,26 @@
     })
     if (res.ok) {
       const p = res.data.page
-      go(`${base}/p/${p.id}-${p.slug}`)
+      const href = `${base}/p/${p.id}-${p.slug}`
+      const missing = res.data.mentions_without_access ?? []
+      if (missing.length > 0) await showSaved(href, missing)
+      else go(href)
     } else if (res.status === 409) {
       if (res.conflict) await showConflict(markdown, res.conflict)
       else alert = { title: t.staleTitle, message: t.stale }
     }
     return res
+  }
+
+  // Someone mentioned in the text cannot see the space: say so before leaving the editor.
+  async function showSaved(href, usernames) {
+    const [{ default: WarningPart }, { namePeople, spaceNameOf }, { comments: text }] = await Promise.all([
+      import('../parts/MentionWarning.svelte'),
+      import('../app/mentions.js'),
+      import('../app/strings/comments.js'),
+    ])
+    const [people, spaceName] = await Promise.all([namePeople(params.key, usernames), spaceNameOf(params.key)])
+    saved = { href, people, spaceName, WarningPart, text }
   }
 
   // Keep my text: saved on top of theirs, as a new version, because the user chose it.
@@ -158,6 +180,14 @@
     <ErrorState title={pv.errorTitle} cause={pv.error} action={{ label: pv.retry, onclick: () => load(params.key, id) }} />
   {:else if !canEdit}
     <EmptyState title={t.deniedTitle} cause={t.denied} action={{ label: pv.backToSpace, href: viewHref }} />
+  {:else if saved}
+    <div class="form">
+      <h1 class="heading">{saved.text.saved.title}</h1>
+      <saved.WarningPart people={saved.people} spaceName={saved.spaceName} context="save" done />
+      <div class="actions">
+        <Button variant="primary" href={saved.href}>{saved.text.saved.open}</Button>
+      </div>
+    </div>
   {:else}
     <form class="form" onsubmit={save} novalidate>
       <h1 class="heading">{t.heading}</h1>
@@ -176,7 +206,7 @@
           ontake={takeTheirs}
         />
       {:else if EditorPart}
-        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} {attach} />
+        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} {attach} {mentions} />
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
       {:else}

@@ -65,6 +65,9 @@ export const comments = {
   waitForUpload: (name) => `Wait for ${name} to finish uploading, or cancel it.`,
   viewerDrop: "Viewers can't attach files to this page. Your comment is kept.",
 
+  // After a page save that mentioned someone the server could not notify (EditPage).
+  saved: { title: 'Page saved', open: 'Open the page' },
+
   // Comment matches in /search (the first page of results only).
   hits: {
     heading: 'Comments',

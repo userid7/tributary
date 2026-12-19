@@ -12,6 +12,8 @@
     isSpaceAdmin = false,
     highlight = null,
     attach = undefined,
+    people = undefined,
+    warning = null,
     onpost = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -68,6 +70,7 @@
           bind:value={text}
           {me}
           {attach}
+          {people}
           postLabel={t.postReply}
           cancelLabel={t.cancel}
           autofocus
@@ -79,6 +82,13 @@
           <Button variant="ghost" size="mini" onclick={() => openReply(thread)}>{t.replyInThread}</Button>
         </div>
       {/if}
+    </div>
+  {/if}
+  {#if warning && (warning.commentId === thread.id || replies.some((r) => r.id === warning.commentId))}
+    <div class="warning">
+      {#await import('./MentionWarning.svelte') then { default: MentionWarning }}
+        <MentionWarning people={warning.people} spaceName={people?.spaceName ?? ''} context="comment" done />
+      {/await}
     </div>
   {/if}
 </li>
@@ -95,6 +105,11 @@
     margin-left: calc(var(--s-2) + var(--avatar-md) / 2);
     padding-left: var(--s-5);
     border-left: 1px solid var(--line);
+  }
+
+  .warning {
+    margin-top: var(--s-2);
+    padding-left: calc(var(--avatar-md) + var(--s-3) + var(--s-2));
   }
 
   .reply-link {

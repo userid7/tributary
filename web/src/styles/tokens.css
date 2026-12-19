@@ -113,6 +113,8 @@
   --avatar-sm: 24px;
   --avatar-md: 30px;
   --picker-max-h: 240px;
+  --suggest-w: 340px;
+  --suggest-max-h: 320px;
   --key-mark: 20px;
   --tip-w: 240px;
   --tip-w-mobile: 200px;

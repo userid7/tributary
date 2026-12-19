@@ -232,13 +232,6 @@
     }
   }
 
-  // A file attached from a comment box joins the page's list, and the section appears if it was hidden.
-  function attachedByComment(att) {
-    if (page.attachments?.some((a) => a.id === att.id)) return
-    loadAttachments()
-    updatePageAttachments([att, ...(page.attachments ?? [])])
-  }
-
   $effect(() => {
     load(params.key, id)
   })
@@ -349,7 +342,6 @@
         {#if PageContent}
           <PageContent
             html={page.html}
-            me={session.user?.username}
             copyLabel={c.copy}
             copiedLabel={c.copied}
             diagramLabel={c.diagram}
@@ -380,17 +372,7 @@
           />
         {/if}
         {#if PageComments}
-          <PageComments
-            spaceKey={params.key}
-            pageId={page.id}
-            pageTitle={page.title}
-            me={session.user}
-            {isSpaceAdmin}
-            {canEdit}
-            maxUploadBytes={session.maxUploadBytes}
-            hash={route.hash}
-            onattached={attachedByComment}
-          />
+          <PageComments {page} />
         {/if}
       </article>
       {#if showRail && RightRail}

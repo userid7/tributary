@@ -71,7 +71,7 @@ describe('Search results: comments', () => {
     expect(screen.queryByRole('region', { name: /Comments/ })).toBeNull()
   })
 
-  it('follows the link to the comment's anchor on its page', async () => {
+  it("follows the link to the comment's anchor on its page", async () => {
     search({ results: [], comments: [commentHit] })
     render(App)
     await fireEvent.click(await screen.findByRole('link', { name: 'Comment on Incident review' }))

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import CommentComposer from './CommentComposer.svelte'
 import { clearUploads } from '../app/uploads.svelte.js'
 
@@ -154,5 +154,109 @@ describe('CommentComposer', () => {
     expect(await screen.findByText("Viewers can't attach files to this page. Your comment is kept.")).toBeTruthy()
     expect(FakeXhr.all).toHaveLength(0)
     expect(box.value).toBe('Mine')
+  })
+
+  describe('the @ picker', () => {
+    const cara = { username: 'cara', display_name: 'Cara Putri', can_see: true }
+    const bayu = { username: 'bayu', display_name: 'Bayu Santoso', can_see: true }
+    const ayu = { username: 'ayu', display_name: 'Ayu Pratiwi', can_see: false }
+    const lookup = (people = [cara, bayu, ayu]) => ({ search: vi.fn(async () => ({ ok: true, people })), spaceName: 'Engineering' })
+    const type = async (box, text) => {
+      box.value = text
+      box.setSelectionRange(text.length, text.length)
+      await fireEvent.input(box)
+    }
+
+    it('lists people who can see the space first, then those who cannot under "Can\'t see <space>"', async () => {
+      const people = lookup()
+      render(CommentComposer, { props: { label: 'Add a comment', me, people } })
+      await type(screen.getByRole('textbox'), 'Thanks @')
+      const list = await screen.findByRole('listbox', { name: 'People to mention' })
+      expect(people.search).toHaveBeenCalledWith('')
+      const rows = within(list).getAllByRole('option')
+      expect(rows.map((r) => r.querySelector('.label').textContent)).toEqual(['Cara Putri', 'Bayu Santoso', 'Ayu Pratiwi'])
+      expect(within(list).getByText("Can't see Engineering")).toBeTruthy()
+      expect(within(list).getByText("They won't be notified, because they have no role in this space.")).toBeTruthy()
+      expect(within(list).getByText('@cara')).toBeTruthy()
+    })
+
+    it('asks again as the name grows, and moves with the arrow keys, then inserts "@username " on Enter', async () => {
+      const people = lookup([cara, bayu])
+      render(CommentComposer, { props: { label: 'Add a comment', me, people } })
+      const box = screen.getByRole('textbox')
+      await type(box, 'cc @ca')
+      await screen.findByRole('listbox')
+      expect(people.search).toHaveBeenLastCalledWith('ca')
+      expect(box.getAttribute('aria-activedescendant')).toMatch(/-0$/)
+      await fireEvent.keyDown(box, { key: 'ArrowDown' })
+      expect(box.getAttribute('aria-activedescendant')).toMatch(/-1$/)
+      expect(screen.getAllByRole('option')[1].getAttribute('aria-selected')).toBe('true')
+      await fireEvent.keyDown(box, { key: 'ArrowUp' })
+      await fireEvent.keyDown(box, { key: 'ArrowUp' })
+      expect(box.getAttribute('aria-activedescendant')).toMatch(/-1$/) // wraps
+      await fireEvent.keyDown(box, { key: 'Enter' })
+      expect(box.value).toBe('cc @bayu ')
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    })
+
+    it('inserts on a click, and Tab picks too', async () => {
+      render(CommentComposer, { props: { label: 'Add a comment', me, people: lookup([cara, bayu]) } })
+      const box = screen.getByRole('textbox')
+      await type(box, '@c')
+      await fireEvent.click(await screen.findByRole('option', { name: /Cara Putri/ }))
+      expect(box.value).toBe('@cara ')
+      await type(box, '@cara and @b')
+      await screen.findByRole('listbox')
+      await fireEvent.keyDown(box, { key: 'Tab' })
+      expect(box.value).toBe('@cara and @cara ')
+    })
+
+    it('closes on Escape and keeps what was typed, and ignores an @ inside a word', async () => {
+      const people = lookup()
+      render(CommentComposer, { props: { label: 'Add a comment', me, people } })
+      const box = screen.getByRole('textbox')
+      await type(box, 'mail me at a@b')
+      expect(people.search).not.toHaveBeenCalled()
+      await type(box, 'hi @ca')
+      await screen.findByRole('listbox')
+      await fireEvent.keyDown(box, { key: 'Escape' })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box.value).toBe('hi @ca')
+    })
+
+    it('says so when nobody matches, and when the people cannot be loaded', async () => {
+      const first = render(CommentComposer, { props: { label: 'Add a comment', me, people: lookup([]) } })
+      await type(screen.getByRole('textbox'), '@zz')
+      expect(await screen.findByText('No one called "zz". Check the spelling, or keep typing.')).toBeTruthy()
+      first.unmount()
+      render(CommentComposer, { props: { label: 'Add a comment', me, people: { search: async () => ({ ok: false, people: [] }), spaceName: 'Engineering' } } })
+      await type(screen.getByRole('textbox'), '@a')
+      expect(await screen.findByText("Couldn't load people. Keep typing to try again, or finish the name yourself.")).toBeTruthy()
+    })
+
+    it('shows "Finding people…" when the answer takes more than 300 ms', async () => {
+      render(CommentComposer, { props: { label: 'Add a comment', me, people: { search: () => new Promise(() => {}), spaceName: 'Engineering' } } })
+      await type(screen.getByRole('textbox'), '@a')
+      expect(screen.queryByText('Finding people…')).toBeNull()
+      expect(await screen.findByText('Finding people…')).toBeTruthy()
+    })
+
+    it("warns under the box when you pick someone who cannot see the space, until the @name is gone", async () => {
+      render(CommentComposer, { props: { label: 'Add a comment', me, people: lookup([ayu]) } })
+      const box = screen.getByRole('textbox')
+      await type(box, '@ay')
+      await fireEvent.click(await screen.findByRole('option', { name: /Ayu Pratiwi/ }))
+      expect(
+        await screen.findByText("@ayu can't see Engineering, so Ayu Pratiwi won't get a notification. Ask a space admin to add them, or post without them."),
+      ).toBeTruthy()
+      await fireEvent.input(box, { target: { value: 'never mind' } })
+      await waitFor(() => expect(screen.queryByText(/won't get a notification/)).toBeNull())
+    })
+
+    it('has no picker at all without a people lookup', async () => {
+      render(CommentComposer, { props: { label: 'Add a comment', me } })
+      await type(screen.getByRole('textbox'), '@a')
+      expect(screen.queryByRole('listbox')).toBeNull()
+    })
   })
 })
