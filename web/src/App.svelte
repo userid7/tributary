@@ -25,6 +25,7 @@
     { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/search', load: () => import('./screens/Search.svelte') },
     { path: '/inbox', load: () => import('./screens/Inbox.svelte') },
+    { path: '/profile/notifications', load: () => import('./screens/NotificationSettings.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
   ]
 

@@ -94,6 +94,7 @@
 />
 <main class="main">
   <h1 class="heading">{t.heading}</h1>
+  <nav aria-label="Your account"><a class="nav-link" href="/profile/notifications">{t.notificationsLink}</a></nav>
 
   <form class="form" onsubmit={submitProfile} novalidate>
     {#if profileAlert}<FormAlert title={profileAlert.title} message={profileAlert.message} />{/if}
@@ -153,6 +154,10 @@
 
   .subheading {
     margin-top: var(--s-5);
+  }
+
+  .nav-link {
+    color: var(--action);
   }
 
   .form {
