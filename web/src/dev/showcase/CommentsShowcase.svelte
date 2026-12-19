@@ -2,6 +2,8 @@
   import CommentItem from '../../parts/CommentItem.svelte'
   import CommentSection from '../../parts/CommentSection.svelte'
   import CommentComposer from '../../parts/CommentComposer.svelte'
+  import SearchCommentHits from '../../parts/SearchCommentHits.svelte'
+  import SearchResults from '../../parts/SearchResults.svelte'
   import { pushToast } from '../../ui/toast.svelte.js'
 
   const me = { id: 1, username: 'alice', display_name: 'Alice Wong' }
@@ -39,6 +41,10 @@
   const MB = 1024 * 1024
   const editorBox = { spaceKey: 'eng', pageId: 7, title: 'Deploy guide', maxBytes: 25 * MB }
   const snap = (id, name, state, loaded, total) => ({ id, name, state, loaded, total })
+  const hits = [
+    { comment_id: 31, page_id: 9, space_key: 'ops', page_title: 'Incident review', slug: 'incident-review', snippet: { text: 'We should deploy slower on Fridays', ranges: [{ start: 10, end: 16 }] } },
+    { comment_id: 44, page_id: 12, space_key: 'eng', page_title: 'Deploy guide', slug: 'deploy-guide', snippet: { text: 'Deploy notes for the Friday freeze', ranges: [{ start: 0, end: 6 }] } },
+  ]
   let top = $state('')
   let attached = $state('Rolled back at 14:05.')
   let uploading = $state([snap('u1', 'rollout-plan.pdf', 'uploading', 1.1 * MB, 2.4 * MB)])
@@ -102,6 +108,12 @@
     <CommentComposer label="Add a comment" bind:value={top} {me} onpost={ok} />
     <CommentComposer label="Add a comment" {me} value="Looks good to me." onpost={never} />
     <CommentComposer label="Reply to Bob Santoso" {me} value="Thanks, merging now." postLabel="Post reply" cancelLabel="Cancel" onpost={fail} />
+  </div>
+
+  <h3>Search: comment matches (under the page results), and comments only</h3>
+  <div class="stack">
+    <SearchCommentHits comments={hits} />
+    <SearchResults status="ready" query="deploy" results={[]} comments={hits} />
   </div>
 
   <h3>Files: viewer (no Attach file; drop a file here for the viewer line), editor, attached</h3>

@@ -65,6 +65,14 @@ export const comments = {
   waitForUpload: (name) => `Wait for ${name} to finish uploading, or cancel it.`,
   viewerDrop: "Viewers can't attach files to this page. Your comment is kept.",
 
+  // Comment matches in /search (the first page of results only).
+  hits: {
+    heading: 'Comments',
+    count: (n) => (n === 1 ? '1 matching comment' : `${n} matching comments`),
+    list: 'Matching comments',
+    on: (title) => `Comment on ${title}`,
+  },
+
   picker: {
     label: 'People to mention',
     finding: 'Finding people…',

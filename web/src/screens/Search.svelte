@@ -17,6 +17,7 @@
   let spaces = $state([])
   let status = $state('idle')
   let results = $state([])
+  let comments = $state([])
   let hasMore = $state(false)
   let exact = $state(false)
   let correctedQuery = $state(null)
@@ -45,6 +46,7 @@
     const id = ++seq
     if (!hasSearchTerm(q)) {
       results = []
+      comments = []
       hasMore = false
       correctedQuery = originalQuery = null
       partial = false
@@ -59,6 +61,7 @@
     if (id !== seq) return
     if (res.ok) {
       results = res.data.results
+      comments = res.data.comments ?? []
       hasMore = Boolean(res.data.has_more)
       correctedQuery = res.data.corrected_query ?? null
       originalQuery = res.data.original_query ?? null
@@ -162,6 +165,7 @@
       {space}
       {spaces}
       {results}
+      {comments}
       {hasMore}
       {correctedQuery}
       {originalQuery}
