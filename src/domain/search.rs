@@ -1,12 +1,18 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
 
-use crate::domain::{PageId, Result};
-use crate::store::{RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
+use std::time::{Duration, Instant};
+
+use crate::domain::{CommentId, PageId, Result};
+use crate::store::{CommentSearchQuery, RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
 pub const DEFAULT_LIMIT: u32 = 20;
 pub const MAX_LIMIT: u32 = 50;
 pub const SWITCH_LIMIT: u32 = 8;
+pub const COMMENT_SEARCH_LIMIT: u32 = 20;
+/// Maximum elapsed time spent on page search before skipping the comment query so the
+/// 100 ms p95 search budget (SPEC section 2) is preserved.
+pub const COMMENT_SEARCH_BUDGET: Duration = Duration::from_millis(80);
 const MAX_QUERY_TERMS: usize = 32;
 
 pub const MARK_START: char = '\u{E000}';
@@ -50,6 +56,22 @@ pub struct SearchPage {
     pub original_query: Option<String>,
     /// True when no page has every word and these are pages with most of them.
     pub partial: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentSearchResult {
+    pub comment_id: CommentId,
+    pub page_id: PageId,
+    pub space_key: String,
+    pub page_title: String,
+    pub slug: String,
+    pub snippet: HighlightedText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchWithComments {
+    pub pages: SearchPage,
+    pub comments: Vec<CommentSearchResult>,
 }
 
 impl SearchPage {
@@ -228,6 +250,82 @@ pub fn search_with(
         return Ok(p);
     }
     Ok(page)
+}
+
+/// Runs `search_with` for pages and, on the first page (`offset == 0`) while within
+/// `COMMENT_SEARCH_BUDGET`, also queries live comments on live pages in visible spaces.
+pub fn search_with_comments(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    space_key: Option<&str>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    exact: bool,
+) -> Result<SearchWithComments> {
+    search_with_comments_budget(
+        tx,
+        actor,
+        query,
+        space_key,
+        limit,
+        offset,
+        exact,
+        COMMENT_SEARCH_BUDGET,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn search_with_comments_budget(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    space_key: Option<&str>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    exact: bool,
+    budget: Duration,
+) -> Result<SearchWithComments> {
+    let started = Instant::now();
+    let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
+    if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() || started.elapsed() > budget {
+        return Ok(SearchWithComments {
+            pages,
+            comments: Vec::new(),
+        });
+    }
+    let Some(fts_expr) = fts_search_query(query) else {
+        return Ok(SearchWithComments {
+            pages,
+            comments: Vec::new(),
+        });
+    };
+    let space_key = space_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let comment_limit = limit
+        .unwrap_or(COMMENT_SEARCH_LIMIT)
+        .clamp(1, COMMENT_SEARCH_LIMIT);
+    let hits = tx.search_comments(&CommentSearchQuery {
+        user_id: actor.id,
+        site_admin: actor.is_site_admin,
+        fts_expr,
+        space_key,
+        limit: comment_limit,
+    })?;
+    let comments = hits
+        .into_iter()
+        .map(|h| CommentSearchResult {
+            comment_id: h.comment_id,
+            page_id: h.page_id,
+            space_key: h.space_key,
+            page_title: h.page_title,
+            slug: h.slug,
+            snippet: extract_highlights(&h.snippet),
+        })
+        .collect();
+    Ok(SearchWithComments { pages, comments })
 }
 
 struct Args<'a> {
@@ -1069,6 +1167,128 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(page.corrected_query.as_deref(), Some("zephyrquartz"));
+        });
+    }
+
+    #[test]
+    fn comment_search_respects_visibility_live_only_and_budget_guard() {
+        block_on(async {
+            let (db, alice, bob) = forgiving_world().await;
+            let (eng_page, deleted_page, hr_page) = db
+                .read(|tx| {
+                    let eng = tx.space_id_by_key("eng")?.unwrap();
+                    let hr = tx.space_id_by_key("hr")?.unwrap();
+                    let eng_p = tx.page_by_title(eng, "Deployment guide")?.unwrap().id;
+                    let del_p = tx.page_by_title(eng, "Disk alerts")?.unwrap().id;
+                    let hr_p = tx.page_by_title(hr, "Payroll")?.unwrap().id;
+                    Ok((eng_p, del_p, hr_p))
+                })
+                .await
+                .unwrap();
+
+            let (a1, a2) = (alice.clone(), alice.clone());
+            let (eng_c, gone_c) = db
+                .write(move |tx| {
+                    let c = Client::web(None);
+                    let eng_c = crate::domain::comments::create_comment(
+                        tx,
+                        &a1,
+                        "eng",
+                        eng_page,
+                        None,
+                        "Check canary rollout status",
+                        &c,
+                        20,
+                    )?;
+                    let gone_c = crate::domain::comments::create_comment(
+                        tx,
+                        &a1,
+                        "eng",
+                        eng_page,
+                        None,
+                        "Deleted canary note",
+                        &c,
+                        21,
+                    )?;
+                    crate::domain::comments::delete_comment(
+                        tx, &a1, "eng", eng_page, gone_c.id, &c, 22,
+                    )?;
+                    crate::domain::comments::create_comment(
+                        tx,
+                        &a1,
+                        "eng",
+                        deleted_page,
+                        None,
+                        "Comment on deleted canary page",
+                        &c,
+                        23,
+                    )?;
+                    crate::domain::pages::delete_page(tx, &a1, "eng", deleted_page, &c, 24)?;
+                    crate::domain::comments::create_comment(
+                        tx,
+                        &a2,
+                        "hr",
+                        hr_page,
+                        None,
+                        "Secret canary bonus",
+                        &c,
+                        25,
+                    )?;
+                    Ok((eng_c.id, gone_c.id))
+                })
+                .await
+                .unwrap();
+
+            // Bob sees only live comment on live page in eng, never hr or deleted.
+            let b = bob.clone();
+            let res = db
+                .read(move |tx| search_with_comments(tx, &b, "canary", None, None, None, false))
+                .await
+                .unwrap();
+            assert_eq!(res.comments.len(), 1);
+            assert_eq!(res.comments[0].comment_id, eng_c);
+            assert_eq!(res.comments[0].page_id, eng_page);
+            assert_eq!(res.comments[0].space_key, "eng");
+            assert_eq!(res.comments[0].page_title, "Deployment guide");
+            assert_eq!(res.comments[0].slug, "deployment-guide");
+            assert!(!res.comments[0].snippet.ranges.is_empty());
+            assert_ne!(res.comments[0].comment_id, gone_c);
+
+            // Offset > 0 skips comments.
+            let b = bob.clone();
+            let paged = db
+                .read(move |tx| search_with_comments(tx, &b, "canary", None, None, Some(10), false))
+                .await
+                .unwrap();
+            assert!(paged.comments.is_empty());
+
+            // Budget exceeded skips comments without changing page results.
+            let b = bob.clone();
+            let skipped = db
+                .read(move |tx| {
+                    search_with_comments_budget(
+                        tx,
+                        &b,
+                        "deployment",
+                        None,
+                        None,
+                        None,
+                        false,
+                        Duration::ZERO,
+                    )
+                })
+                .await
+                .unwrap();
+            assert!(!skipped.pages.results.is_empty());
+            assert!(skipped.comments.is_empty());
+
+            // Site admin sees both eng and hr comments.
+            let a = alice.clone();
+            let admin_res = db
+                .read(move |tx| search_with_comments(tx, &a, "canary", None, None, None, false))
+                .await
+                .unwrap();
+            assert_eq!(admin_res.comments.len(), 2);
         });
     }
 }
