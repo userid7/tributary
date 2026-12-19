@@ -29,6 +29,7 @@
   let linkingId = $state(null)
   let linkError = $state('')
   let AttachmentsPanel = $state(null)
+  let PageComments = $state(null)
   let fileInput = $state(null)
   let pageDragActive = $state(false)
   let pendingFiles = $state([])
@@ -78,7 +79,9 @@
     if (res.ok) {
       page = res.data.page
       status = 'ready'
-      if (page.html.includes('<pre') && !PageContent) {
+      // Comments come after the text has rendered, so they never join the first load.
+      if (!PageComments) import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
+      if ((page.html.includes('<pre') || page.html.includes('class="mention"')) && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
       const hasRail =
@@ -339,6 +342,7 @@
         {#if PageContent}
           <PageContent
             html={page.html}
+            me={session.user?.username}
             copyLabel={c.copy}
             copiedLabel={c.copied}
             diagramLabel={c.diagram}
@@ -367,6 +371,9 @@
             onconsumedpending={() => (pendingFiles = [])}
             onfileschange={updatePageAttachments}
           />
+        {/if}
+        {#if PageComments}
+          <PageComments spaceKey={params.key} pageId={page.id} me={session.user} {isSpaceAdmin} hash={route.hash} />
         {/if}
       </article>
       {#if showRail && RightRail}

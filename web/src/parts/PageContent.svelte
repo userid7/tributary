@@ -1,8 +1,10 @@
 <script>
   import { mount, unmount } from 'svelte'
+  import { markMentions } from '../app/mentions.js'
 
   let {
     html = '',
+    me = undefined,
     copyLabel = 'Copy',
     copiedLabel = 'Copied',
     diagramLabel = 'Mermaid diagram',
@@ -34,6 +36,12 @@
     }
     return ''
   }
+
+  // `me` is the signed-in username: a mention of you gets the accent chip (DESIGN 5.9).
+  $effect(() => {
+    html
+    markMentions(root, me)
+  })
 
   $effect(() => {
     const currentHtml = html

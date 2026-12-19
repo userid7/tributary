@@ -420,3 +420,17 @@
   overflow-x: auto;
   white-space: pre-wrap;
 }
+
+/* @username (DESIGN 5.9): Mono and plain for others; the accent chip only when it is about you. */
+.content .mention {
+  font-family: var(--font-mono);
+  font-size: var(--t-code);
+  color: var(--ink);
+}
+
+.content .mention.mention-you {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  padding: calc(var(--s-1) / 2) var(--s-1);
+  border-radius: var(--r-1);
+}

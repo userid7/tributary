@@ -1,0 +1,187 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import CommentSection from './CommentSection.svelte'
+
+const alice = { id: 1, username: 'alice', display_name: 'Alice Wong' }
+const bob = { id: 2, username: 'bob', display_name: 'Bob Santoso' }
+const at = Math.floor(Date.now() / 1000) - 7200
+
+const comment = (id, over = {}) => ({
+  id,
+  parent_id: null,
+  author: alice,
+  via: null,
+  html: `<p>Comment ${id}</p>`,
+  markdown: `Comment ${id}`,
+  created_at: at,
+  edited_at: null,
+  deleted: false,
+  replies: [],
+  ...over,
+})
+
+const threads = () => [
+  comment(1, {
+    replies: [
+      comment(2, { parent_id: 1, author: bob, via: 'Claude Code', html: '<p>Hi <span class="mention" data-username="alice">@alice</span> and <span class="mention" data-username="carol">@carol</span></p>' }),
+      comment(5, { parent_id: 1, author: bob, edited_at: at + 60 }),
+    ],
+  }),
+  comment(3, { author: null, via: null, html: null, markdown: null, deleted: true, replies: [comment(4, { parent_id: 3, author: bob })] }),
+]
+
+const ok = { ok: true }
+function show(props = {}) {
+  return render(CommentSection, { props: { status: 'ready', threads: threads(), me: alice, loadingDelay: 0, ...props } })
+}
+
+describe('CommentSection', () => {
+  beforeEach(() => document.body.replaceChildren())
+
+  it('draws threads with replies, a deleted parent that keeps its replies, and the count of live comments', () => {
+    show()
+    expect(screen.getByRole('heading', { name: /Comments/ }).textContent).toContain('4')
+    expect(screen.getByText('Comment 1')).toBeTruthy()
+    expect(screen.getByText('Comment 4')).toBeTruthy()
+    expect(screen.getByText('Comment deleted')).toBeTruthy()
+    // The deleted comment has no name, time, body or actions of its own.
+    const gone = screen.getByText('Comment deleted').closest('.item')
+    expect(within(gone).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBeTruthy()
+  })
+
+  it('shows the key mark on an agent comment, "Edited" with the exact time, and the highlighted comment', async () => {
+    const { container } = show({ highlight: 2 })
+    expect(screen.getByRole('button', { name: "Made by Claude Code with Bob Santoso's API key." })).toBeTruthy()
+    const edited = screen.getByText('Edited')
+    expect(edited.getAttribute('title')).toBeTruthy()
+    expect(container.querySelector('#comment-2').getAttribute('data-highlighted')).toBe('true')
+    expect(container.querySelector('#comment-1').getAttribute('data-highlighted')).toBeNull()
+  })
+
+  it('adds mention-you to a mention of the signed-in user and to nobody else', () => {
+    const { container } = show()
+    const spans = [...container.querySelectorAll('.mention')]
+    expect(spans.map((s) => [s.dataset.username, s.classList.contains('mention-you')])).toEqual([
+      ['alice', true],
+      ['carol', false],
+    ])
+  })
+
+  it('has loading, error with Load comments again, and empty states', async () => {
+    const onretry = vi.fn()
+    const first = show({ status: 'loading', threads: [] })
+    expect(await screen.findByText('Loading comments…')).toBeTruthy()
+    first.unmount()
+    const second = show({ status: 'error', threads: [], onretry })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Load comments again' }))
+    expect(onretry).toHaveBeenCalled()
+    second.unmount()
+    show({ threads: [] })
+    expect(screen.getByText('No comments yet.')).toBeTruthy()
+  })
+
+  it('edits your own comment, keeps the text when saving fails, and closes when it works', async () => {
+    const onsave = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce(ok)
+    show({ onsave })
+    expect(screen.queryByRole('button', { name: 'Edit your comment' })).toBeTruthy()
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Edit your comment' })[0])
+    const box = screen.getByRole('textbox', { name: 'Edit your comment' })
+    expect(box.value).toBe('Comment 1')
+    await fireEvent.input(box, { target: { value: 'Changed' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    expect(await screen.findByText('Comment not saved. Your text is kept, try again.')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Edit your comment' }).value).toBe('Changed')
+    await fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit your comment' })).toBeNull())
+    expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1 }), 'Changed')
+  })
+
+  it("offers no Edit on someone else's comment, even to a space admin", () => {
+    show({ me: bob, isSpaceAdmin: true })
+    // bob wrote comments 2, 4 and 5 and nothing else is editable by bob
+    expect(screen.getAllByRole('button', { name: 'Edit your comment' })).toHaveLength(3)
+  })
+
+  it('deletes your own comment only after the inline confirm, and Cancel changes nothing', async () => {
+    const ondelete = vi.fn().mockResolvedValue(ok)
+    show({ ondelete })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Delete your comment' })[0])
+    const strip = screen.getByRole('group')
+    expect(within(strip).getByText('Delete your comment? Its replies stay, under "Comment deleted".')).toBeTruthy()
+    expect(document.activeElement.textContent).toBe('Cancel')
+    await fireEvent.click(within(strip).getByRole('button', { name: 'Cancel' }))
+    expect(ondelete).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Delete your comment' })[0])
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete comment' }))
+    await waitFor(() => expect(ondelete).toHaveBeenCalledWith(expect.objectContaining({ id: 1 })))
+  })
+
+  it("lets a space admin delete someone else's comment, with the admin wording; a plain member cannot", async () => {
+    const ondelete = vi.fn().mockResolvedValue(ok)
+    const first = show({ ondelete, me: { id: 9, username: 'zed', display_name: 'Zed' }, isSpaceAdmin: true })
+    await fireEvent.click(screen.getAllByRole('button', { name: "Delete Bob Santoso's comment" })[0])
+    expect(screen.getByText("Delete Bob Santoso's comment? You can do this as a space admin. This can't be undone.")).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete comment' }))
+    await waitFor(() => expect(ondelete).toHaveBeenCalledWith(expect.objectContaining({ id: 2 })))
+    first.unmount()
+    show({ me: { id: 9, username: 'zed', display_name: 'Zed' }, isSpaceAdmin: false })
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull()
+  })
+
+  it('says so when a delete fails and keeps the comment', async () => {
+    show({ ondelete: vi.fn().mockResolvedValue({ ok: false }) })
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete your comment' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete comment' }))
+    expect(await screen.findByText('Comment not deleted. Check your connection and try again.')).toBeTruthy()
+  })
+
+  it('posts a top comment, Ctrl+Enter posts too, an empty box says why, and a failed post keeps the text', async () => {
+    const onpost = vi
+      .fn()
+      .mockResolvedValueOnce(ok)
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce(ok)
+    show({ onpost })
+    const box = screen.getByRole('textbox', { name: 'Add a comment' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Post comment' }))
+    expect(await screen.findByText('Write a comment first.')).toBeTruthy()
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(onpost).not.toHaveBeenCalled()
+
+    await fireEvent.input(box, { target: { value: 'First' } })
+    expect(screen.queryByText('Write a comment first.')).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'Post comment' }))
+    await waitFor(() => expect(box.value).toBe(''))
+    expect(onpost).toHaveBeenLastCalledWith(null, 'First')
+
+    await fireEvent.input(box, { target: { value: 'Second' } })
+    await fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByText('Comment not posted. Your text is kept, try again.')).toBeTruthy()
+    expect(box.value).toBe('Second')
+
+    await fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(box.value).toBe(''))
+    expect(onpost).toHaveBeenCalledTimes(3)
+  })
+
+  it('replies in the thread, starts a reply to a reply with the @name, and offers Reply in this thread under a deleted comment', async () => {
+    const onpost = vi.fn().mockResolvedValue(ok)
+    show({ onpost })
+    await fireEvent.click(screen.getByRole('button', { name: 'Reply to Alice Wong' }))
+    const box = await screen.findByRole('textbox', { name: 'Reply to Alice Wong' })
+    expect(box.value).toBe('')
+    await fireEvent.input(box, { target: { value: 'Agreed' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Post reply' }))
+    await waitFor(() => expect(onpost).toHaveBeenCalledWith(1, 'Agreed'))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Reply to Alice Wong' })).toBeNull())
+
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Reply to Bob Santoso' })[0])
+    expect((await screen.findByRole('textbox', { name: 'Reply to Bob Santoso' })).value).toBe('@bob ')
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('textbox', { name: 'Reply to Bob Santoso' })).toBeNull()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Reply in this thread' }))
+    expect(await screen.findByRole('textbox', { name: 'Reply in this thread' })).toBeTruthy()
+  })
+})
