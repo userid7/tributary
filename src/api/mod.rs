@@ -1,3 +1,4 @@
+mod attachments;
 mod audit;
 mod auth;
 mod groups;
@@ -23,6 +24,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::assets;
 use crate::domain::Error;
+use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
 
 #[derive(Debug, Clone)]
@@ -52,6 +54,10 @@ pub struct AppState {
     pub hash_gate: Arc<Semaphore>,
     /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
     pub tree_cache: TreeCache,
+    /// Attachment bytes on disk (`<data>/files`).
+    pub blobs: Arc<FsBlobs>,
+    /// `TRIB_MAX_UPLOAD_MB` in bytes.
+    pub max_upload_bytes: u64,
 }
 
 pub fn error_response(err: Error) -> Response {
@@ -117,7 +123,32 @@ const SECURITY_HEADERS: [(header::HeaderName, &str); 3] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
 ];
 
+/// Where attachment bytes live and how big one upload may be (SPEC section 13).
+#[derive(Debug, Clone)]
+pub struct FilesConfig {
+    pub dir: std::path::PathBuf,
+    pub max_upload_bytes: u64,
+}
+
+impl Default for FilesConfig {
+    fn default() -> Self {
+        Self {
+            dir: "./data/files".into(),
+            max_upload_bytes: 25 * 1024 * 1024,
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
+    router_with_files(db, cfg, FilesConfig::default())
+}
+
+pub fn router_with_files(
+    db: Db,
+    cfg: ApiConfig,
+    files: FilesConfig,
+) -> Result<Router, ConfigError> {
     let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
     let mcp = crate::mcp::router(db.clone(), &cfg.base_url, cfg.trust_proxy);
     let state = AppState {
@@ -125,6 +156,8 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         trust_proxy: cfg.trust_proxy,
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
+        blobs: Arc::new(FsBlobs::new(files.dir)),
+        max_upload_bytes: files.max_upload_bytes,
     };
     let api = Router::new()
         .route("/health", get(health))
@@ -187,6 +220,18 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
             "/spaces/{key}/pages/{id}/link-mention",
             post(pages::link_mention),
         )
+        .route(
+            "/spaces/{key}/pages/{id}/attachments",
+            get(attachments::list).post(attachments::upload),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/attachments/{aid}",
+            axum::routing::delete(attachments::delete),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/attachments/{aid}/restore",
+            post(attachments::restore),
+        )
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
         .route(
@@ -213,10 +258,14 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         )
         .fallback(api_not_found)
         .layer(csrf)
+        .with_state(state.clone());
+    let files = Router::new()
+        .route("/files/{sha}/{filename}", get(attachments::serve))
         .with_state(state);
 
     let app = Router::new()
         .nest("/api", api)
+        .merge(files)
         .merge(mcp)
         .fallback(assets::serve);
     Ok(SECURITY_HEADERS.into_iter().fold(app, |r, (name, value)| {

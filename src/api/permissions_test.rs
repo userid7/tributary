@@ -261,7 +261,14 @@ fn table() -> Vec<Row> {
             None,
             see,
         ),
-        pending("attachments", "viewer"),
+        live(
+            "attachments",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/attachments",
+            None,
+            see,
+        ),
         live(
             "search (visible spaces only)",
             "viewer",
@@ -319,7 +326,14 @@ fn table() -> Vec<Row> {
             None,
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
-        pending("upload attachments", "editor"),
+        live(
+            "upload attachments",
+            "editor",
+            "POST",
+            "/api/spaces/eng/pages/1/attachments?filename=a.txt",
+            Some(json!({ "file": "bytes" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
+        ),
         live(
             "delete a page (to trash)",
             "editor",
@@ -328,7 +342,14 @@ fn table() -> Vec<Row> {
             None,
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
-        pending("delete attachments (to trash)", "editor"),
+        live(
+            "delete attachments (to trash)",
+            "editor",
+            "DELETE",
+            "/api/spaces/eng/pages/1/attachments/1",
+            None,
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
         pending("delete any comment", "admin"),
         live(
             "list space trash",
@@ -564,6 +585,17 @@ async fn world() -> (Router, Db) {
             summary: String::new(),
             now: 1,
         })?;
+        // Attachment 1 on the seed page, for the delete row.
+        tx.add_attachment(&crate::store::NewAttachment {
+            page_id: crate::domain::PageId(1),
+            sha256: "a".repeat(64),
+            filename: "seed.txt".into(),
+            mime: "text/plain".into(),
+            size: 4,
+            uploaded_by: owner,
+            uploaded_via: None,
+            created_at: 1,
+        })?;
         Ok(())
     })
     .await
@@ -572,7 +604,11 @@ async fn world() -> (Router, Db) {
         base_url: "https://wiki.example.com".into(),
         trust_proxy: false,
     };
-    (router(db.clone(), cfg).unwrap(), db)
+    let files = FilesConfig {
+        dir: std::env::temp_dir().join(format!("trib-perm-{}", std::process::id())),
+        max_upload_bytes: 1024,
+    };
+    (router_with_files(db.clone(), cfg, files).unwrap(), db)
 }
 
 #[tokio::test]
@@ -603,7 +639,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 41 * ACTORS.len());
+    assert_eq!(ran, 44 * ACTORS.len());
 }
 
 #[tokio::test]
