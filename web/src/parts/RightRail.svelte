@@ -2,12 +2,14 @@
   import OnThisPage from './OnThisPage.svelte'
   import LinkedFrom from './LinkedFrom.svelte'
   import MentionedIn from './MentionedIn.svelte'
+  import { formatSize, fileName, fileHref } from '../app/attachments.js'
   import { rail as t } from '../app/strings/rail.js'
 
   let {
     headings = [],
     linkedFrom = [],
     mentionedIn = [],
+    attachments = [],
     currentSpaceKey = '',
     activeId = '',
     canEdit = false,
@@ -24,10 +26,12 @@
   )
   let hasBacklinks = $derived((linkedFrom ?? []).length > 0)
   let hasMentions = $derived((mentionedIn ?? []).length > 0 || Boolean(linkError))
+  let hasAttachments = $derived((attachments ?? []).length > 0)
+  let onlyAttachments = $derived(hasAttachments && !hasHeadings && !hasBacklinks && !hasMentions)
 </script>
 
-{#if hasHeadings || hasBacklinks || hasMentions}
-  <aside class="rail" aria-label={t.label}>
+{#if hasHeadings || hasBacklinks || hasMentions || hasAttachments}
+  <aside class="rail" class:only-attachments={onlyAttachments} aria-label={t.label}>
     <OnThisPage {headings} {activeId} label={t.onThisPage} {onselect} />
     <LinkedFrom
       pages={linkedFrom}
@@ -48,6 +52,22 @@
       error={linkError}
       onlink={onlinkmention}
     />
+    {#if hasAttachments}
+      <nav class="rail-attachments" aria-label={t.attachments}>
+        <h2 class="rail-heading">{t.attachments}</h2>
+        <p class="rail-count">{t.attachmentsCount(attachments.length)}</p>
+        <ul class="rail-list">
+          {#each attachments as file (file.id)}
+            <li class="rail-item">
+              <a class="rail-link" href={fileHref(file)}>
+                <span class="rail-name">{fileName(file)}</span>
+                <span class="rail-size">{formatSize(file.size)}</span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </nav>
+    {/if}
   </aside>
 {/if}
 
@@ -58,10 +78,81 @@
     gap: var(--s-6);
   }
 
+  .rail-attachments {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+
+  .rail-heading {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .rail-count {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .rail-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+
+  .rail-link {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s-2);
+    padding: var(--s-1) var(--s-2);
+    border-radius: var(--r-1);
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    color: var(--action);
+    text-decoration: none;
+    transition: background-color var(--motion-fast), color var(--motion-fast);
+  }
+
+  .rail-link:hover {
+    background: var(--hover);
+    color: var(--action-hover);
+    text-decoration: underline;
+  }
+
+  .rail-link:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+
+  .rail-name {
+    overflow-wrap: anywhere;
+  }
+
+  .rail-size {
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+
   @media (max-width: 1179px) {
     .rail {
       padding-top: var(--s-5);
       border-top: 1px solid var(--line);
+    }
+
+    .rail-attachments,
+    .rail.only-attachments {
+      display: none;
     }
   }
 </style>

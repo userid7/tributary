@@ -397,6 +397,87 @@ describe('Page view', () => {
     await fireEvent.click(within(mentioned).getByRole('button', { name: 'Link it' }))
     expect((await within(mentioned).findByRole('alert')).textContent).toContain("don't have permission")
   })
+
+  it('hides Attachments section for viewers and editors when empty, and hides Attach file and drop look for viewers', async () => {
+    as(() => json(200, { page: page({ role: 'viewer', attachments: [] }) }))
+    const { unmount } = render(App)
+    await screen.findByRole('heading', { name: 'Deploys' })
+    expect(screen.queryByRole('heading', { name: /Attachments/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull()
+
+    await fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.txt')] } })
+    expect(screen.queryByText(/Drop to attach to/)).toBeNull()
+    unmount()
+  })
+
+  it('lets space admins inspect trashed files (?trashed=true) and restore from toast, while editors do not fetch trashed', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const file = {
+      id: 21,
+      filename: 'diagram.png',
+      mime: 'image/png',
+      size: 2048,
+      url: '/files/abc/diagram.png',
+      uploaded_by: { id: 2, username: 'bob', display_name: 'Bob' },
+      via: null,
+      created_at: now - 100,
+    }
+    let trashedRequests = 0
+    let trashedList = []
+
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, { page: page({ role: 'editor', attachments: [file] }) })
+      }
+      if (url === '/api/spaces/eng/pages/7/attachments?trashed=true') {
+        trashedRequests += 1
+        return json(200, { attachments: trashedList })
+      }
+      if (url === '/api/spaces/eng/pages/7/attachments/21' && init?.method === 'DELETE') {
+        trashedList = [{ ...file, deleted_at: now }]
+        return json(200, { ok: true, id: 21, filename: 'diagram.png' })
+      }
+    })
+
+    const { unmount } = render(App)
+    const trashBtn = await screen.findByRole('button', { name: 'Move diagram.png to trash' })
+    expect(screen.queryByRole('button', { name: 'Show trashed files' })).toBeNull()
+    expect(trashedRequests).toBe(0)
+
+    await fireEvent.click(trashBtn)
+    const strip = screen.getByRole('group', { name: /Move diagram\.png to the trash\?/ })
+    await fireEvent.click(within(strip).getByRole('button', { name: 'Move to trash' }))
+    expect(await screen.findByText('Moved diagram.png to the trash.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull()
+    unmount()
+
+    clearToasts()
+    trashedList = [{ ...file, deleted_at: now }]
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7') {
+        return json(200, { page: page({ role: 'admin', attachments: [] }) })
+      }
+      if (url === '/api/spaces/eng/pages/7/attachments?trashed=true') {
+        trashedRequests += 1
+        return json(200, { attachments: trashedList })
+      }
+      if (url === '/api/spaces/eng/pages/7/attachments/21/restore' && init?.method === 'POST') {
+        trashedList = []
+        return json(200, file)
+      }
+    })
+
+    render(App)
+    expect(await screen.findByText('No files on this page.')).toBeTruthy()
+    expect(trashedRequests).toBe(0)
+    await fireEvent.click(screen.getByRole('button', { name: 'Show trashed files' }))
+    expect(await screen.findByText('diagram.png', { selector: '.name' })).toBeTruthy()
+    expect(trashedRequests).toBe(1)
+
+    await fireEvent.click(screen.getByRole('button', { name: /Restore diagram\.png/ }))
+    expect(await screen.findByText('Restored diagram.png. Links to it work again.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'diagram.png' })).toBeTruthy()
+  })
 })
 
 describe('New page', () => {

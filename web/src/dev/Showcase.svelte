@@ -36,6 +36,7 @@
   import ConnectAgentShowcase from './showcase/ConnectAgentShowcase.svelte'
   import MentionedInShowcase from './showcase/MentionedInShowcase.svelte'
   import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
+  import AttachmentsShowcase from './showcase/AttachmentsShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -225,6 +226,7 @@
   <ConnectAgentShowcase />
   <MentionedInShowcase />
   <QuickSwitcherShowcase />
+  <AttachmentsShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

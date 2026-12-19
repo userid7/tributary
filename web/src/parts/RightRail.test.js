@@ -127,6 +127,24 @@ describe('RightRail', () => {
     expect(within(mentioned).getByText('ops')).toBeTruthy()
     expect(within(mentioned).getByRole('button', { name: 'Link it' })).toBeTruthy()
   })
+
+  it('renders Attachments list in the rail when files are present', () => {
+    render(RightRail, {
+      headings: [],
+      linkedFrom: [],
+      mentionedIn: [],
+      attachments: [
+        { id: 1, filename: 'plan.pdf', size: 2516582, url: '/files/abc/plan.pdf' },
+      ],
+      currentSpaceKey: 'eng',
+    })
+
+    const nav = screen.getByRole('navigation', { name: 'Attachments' })
+    expect(within(nav).getByText('1 file')).toBeTruthy()
+    const link = within(nav).getByRole('link', { name: /plan\.pdf/ })
+    expect(link.getAttribute('href')).toBe('/files/abc/plan.pdf')
+    expect(within(nav).getByText('2.4 MB')).toBeTruthy()
+  })
 })
 
 describe('MentionedIn', () => {
