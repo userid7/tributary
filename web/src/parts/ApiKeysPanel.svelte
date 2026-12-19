@@ -4,9 +4,9 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
+  import Icon from '../ui/Icon.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import Loading from '../ui/Loading.svelte'
-  import Tag from '../ui/Tag.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
   import { keys as t } from '../app/strings/apikeys.js'
   import { clientName } from '../app/strings/connect.js'
@@ -27,7 +27,6 @@
     { key: 'name', label: t.columns.name },
     { key: 'created', label: t.columns.created },
     { key: 'last_used', label: t.columns.lastUsed },
-    { key: 'client', label: t.columns.client },
     { key: 'actions', label: t.columns.actions },
   ]
 </script>
@@ -55,8 +54,19 @@
     <DataTable {columns} rows={tokens} rowKey="id" label={t.tableLabel} {confirming}>
       {#snippet cell(row, col)}
         {#if col.key === 'name'}
-          <span class="name">{row.name}</span>
-          <span class="via">{t.editsShow(row.name)}</span>
+          <div class="key">
+            <span class="tile" aria-hidden="true"><Icon name="key" size={14} /></span>
+            <div>
+              <span class="name">{row.name}</span>
+              <span class="agent">
+                {#if row.client_last_seen}
+                  {t.agent(clientName(row.client_last_seen))}{row.client_last_seen === 'mcp-remote' ? t.bridge : ''}
+                {:else}
+                  {t.noClient}
+                {/if}
+              </span>
+            </div>
+          </div>
         {:else if col.key === 'created'}
           <time class="when" datetime={new Date(row.created_at * 1000).toISOString()} title={exactTime(row.created_at)}>
             {relativeTime(row.created_at)}
@@ -69,8 +79,6 @@
           {:else}
             <span class="muted">{t.neverUsed}</span>
           {/if}
-        {:else if col.key === 'client'}
-          {#if row.client_last_seen}<Tag mono text={clientName(row.client_last_seen)} />{:else}<span class="muted">{t.noClient}</span>{/if}
         {:else}
           <div class="actions">
             <Button
@@ -97,7 +105,7 @@
         />
       {/snippet}
     </DataTable>
-    <p class="note">{t.clientNote}</p>
+    <p class="note">{t.noteBefore} <span class="inline-key" aria-label="the key mark"><Icon name="key" size={12} /></span> {t.noteAfter}</p>
   {/if}
 </section>
 
@@ -124,17 +132,39 @@
     font-weight: 600;
   }
 
-  .name {
-    display: block;
-    font-weight: 600;
+  .key {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
   }
 
-  .via {
+  .tile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: var(--r-2);
+    background: var(--sunken);
+    color: var(--ink-muted);
+  }
+
+  .name {
     display: block;
-    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+
+  .agent {
+    display: block;
     font-size: var(--t-small);
     color: var(--ink-muted);
     overflow-wrap: anywhere;
+  }
+
+  .inline-key {
+    display: inline-flex;
+    vertical-align: middle;
   }
 
   .when,

@@ -2,18 +2,20 @@ export const keys = {
   heading: 'API keys',
   tableLabel: 'Your API keys',
   connect: 'Connect an agent',
-  columns: { name: 'Name', created: 'Created', lastUsed: 'Last used', client: 'Client last seen', actions: 'Actions' },
-  editsShow: (name) => `Edits show via ${name}`,
+  columns: { name: 'Key', created: 'Created', lastUsed: 'Last used', actions: 'Actions' },
+  agent: (client) => `Agent: ${client}`,
+  bridge: ', the bridge Claude Desktop and T3 Code use',
   neverUsed: 'Never used',
-  noClient: 'None yet',
-  clientNote:
-    'The client last seen is reported by the agent itself. Site admins see it in the audit log.',
+  noClient: 'No agent has connected yet',
+  noteBefore: 'Your edits made with a key show',
+  noteAfter:
+    'beside your name; pointing at it, tapping it or tabbing to it shows the key\'s name. "Agent" is the name the agent gave itself when it last connected; site admins see it in the audit log.',
   revoke: 'Revoke',
   revoking: 'Revoking…',
   confirmRevoke: 'Revoke key',
   cancel: 'Cancel',
   revokeConfirm: (name) =>
-    `Agents using ${name} stop working at once. Pages they edited keep the "via ${name}" label.`,
+    `Agents using ${name} stop working at once. Their past edits keep the key mark that names ${name}.`,
   revoked: (name) => `${name} revoked.`,
   revokeFailTitle: 'Key not revoked.',
   revokeFail: 'Check your connection and try again.',
@@ -23,5 +25,5 @@ export const keys = {
   retry: 'Load keys again',
   emptyTitle: 'No API keys yet',
   empty:
-    "A key lets an agent like Claude Code or Codex search, read and edit this wiki for you, with exactly your permissions. Everything it changes is marked with the key's name, like 'via Claude Code'.",
+    "A key lets an agent like Claude Code or Codex search, read and edit this wiki for you, with exactly your permissions. Everything it changes carries a key mark that names the key.",
 }

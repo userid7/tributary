@@ -39,10 +39,12 @@ describe('API keys section', () => {
     await screen.findByText('Loading your API keys…')
     release()
     await screen.findByRole('table', { name: 'Your API keys' })
-    expect(screen.getByText('Edits show via Claude Code')).toBeTruthy()
-    expect(screen.queryByText('claude-code')).toBeNull() // shown by its display name
+    expect(screen.getByText('Agent: Claude Code')).toBeTruthy() // the client by its display name
+    expect(screen.queryByText('claude-code')).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Client last seen' })).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'Key' })).toBeTruthy()
     expect(screen.getByText('Never used')).toBeTruthy()
-    expect(screen.getByText('None yet')).toBeTruthy()
+    expect(screen.getByText('No agent has connected yet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
   })
 
@@ -77,16 +79,16 @@ describe('API keys section', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Revoke Codex' }))
     const strip = screen.getByRole('group')
     expect(
-      within(strip).getByText('Agents using Codex stop working at once. Pages they edited keep the "via Codex" label.'),
+      within(strip).getByText('Agents using Codex stop working at once. Their past edits keep the key mark that names Codex.'),
     ).toBeTruthy()
     await fireEvent.click(within(strip).getByRole('button', { name: 'Cancel' }))
     expect(calls.some((c) => c[0] === 'DELETE')).toBe(false)
 
     await fireEvent.click(screen.getByRole('button', { name: 'Revoke Codex' }))
     await fireEvent.click(screen.getByRole('button', { name: 'Revoke key' }))
-    await waitFor(() => expect(screen.queryByText('Edits show via Codex')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Codex', { selector: '.name' })).toBeNull())
     expect(calls.find((c) => c[0] === 'DELETE')[1]).toBe('/api/me/tokens/2')
-    expect(screen.getByText('Edits show via Claude Code')).toBeTruthy()
+    expect(screen.getByText('Claude Code', { selector: '.name' })).toBeTruthy()
   })
 
   it('keeps the key and says so when revoking fails', async () => {
@@ -96,7 +98,7 @@ describe('API keys section', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Revoke Codex' }))
     await fireEvent.click(screen.getByRole('button', { name: 'Revoke key' }))
     await screen.findByText('Key not revoked.')
-    expect(screen.getByText('Edits show via Codex')).toBeTruthy()
+    expect(screen.getByText('Codex', { selector: '.name' })).toBeTruthy()
   })
 })
 
@@ -115,6 +117,6 @@ describe('Profile', () => {
     render(App)
     await screen.findByRole('heading', { name: 'Profile' })
     await screen.findByRole('heading', { name: 'API keys' })
-    await screen.findByText('Edits show via Claude Code')
+    await screen.findByText('Claude Code', { selector: '.name' })
   })
 })
