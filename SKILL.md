@@ -33,4 +33,4 @@ Put session notes, plans and scratch work where the team keeps them. Each space 
 
 - Deleting pages, comments or anything else is not available to agents. Ask the person to do it in the browser.
 - You cannot manage users, groups, spaces or keys.
-- You cannot upload files yet.
+- You cannot upload files. `list_attachments` shows a page's files (name, size, type, web address); people add them in the browser.

@@ -936,6 +936,7 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         "read page history" => vec![("page_history", json!({ "page_id": 1 }))],
         "read page diff" => vec![("read_version", json!({ "page_id": 1, "version": 1 }))],
         "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
+        "attachments" => vec![("list_attachments", json!({ "page_id": 1 }))],
         _ => Vec::new(),
     }
 }
@@ -1050,5 +1051,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 9 * ACTORS.len());
+    assert_eq!(ran, 10 * ACTORS.len());
 }
