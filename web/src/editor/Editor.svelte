@@ -2,18 +2,42 @@
   import { onMount, onDestroy } from 'svelte'
   import { Editor } from '@tiptap/core'
   import EditorToolbar from './EditorToolbar.svelte'
+  import EditorAttachments from './EditorAttachments.svelte'
+  import FileDrop from '../ui/FileDrop.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { extensions } from './extensions.js'
+  import { inlineForAttachment, contentForAttachment } from './uploadNodeView.js'
+  import { enqueueFiles, onUploaded } from '../app/uploads.svelte.js'
+  import { session } from '../app/session.svelte.js'
+  import { bytesToMaxMb, isImageAttachment } from '../app/attachments.js'
+  import { attachments as t } from '../app/strings/attachments.js'
 
   // The rich editor (SPEC section 3: Tiptap). Loaded with import() only by the edit screen, so
   // Tiptap never reaches the first load (FRONTEND rule 11). `labels` is the `toolbar` strings.
-  let { markdown = '', labels, mermaidLabels = undefined } = $props()
+  // `attach` = { spaceKey, pageId, title, files } for a saved page; without it there is no page to
+  // attach files to (Attach file is off and the hint says so).
+  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined } = $props()
 
   let host = $state(null)
+  let fileInput = $state(null)
+  let hadSelection = false // false until the cursor was placed: Insert in page then goes to the end
+  let added = $state([]) // files uploaded while editing, newest first, before the page is reloaded
+  let maxMb = $derived(bytesToMaxMb(session.maxUploadBytes))
+  let files = $derived([...added.filter((a) => !(attach?.files ?? []).some((f) => f.id === a.id)), ...(attach?.files ?? [])])
   let editor = $state.raw(null)
   let tick = $state(0) // bumped on every transaction so the pressed states follow the cursor
 
   export function getMarkdown() {
     return editor.getMarkdown()
+  }
+
+  /** The file name of an upload still in the text, or ''. */
+  export function pendingUpload() {
+    let name = ''
+    editor.state.doc.descendants((n) => {
+      if (!name && n.type.name === 'uploadPlaceholder') name = n.attrs.name
+    })
+    return name
   }
 
   export function focus() {
@@ -23,7 +47,7 @@
   onMount(() => {
     editor = new Editor({
       element: host,
-      extensions: extensions({ mermaidLabels }),
+      extensions: extensions({ mermaidLabels, maxMb: bytesToMaxMb(session.maxUploadBytes) }),
       content: markdown,
       contentType: 'markdown',
       editorProps: {
@@ -34,11 +58,52 @@
           'aria-multiline': 'true',
           'aria-label': labels.editor,
         },
+        // Pasted files go to the queue; the page's own text and images still paste as usual.
+        handlePaste: (_view, event) => {
+          const list = Array.from(event.clipboardData?.files ?? [])
+          if (list.length === 0 || !attach) return false
+          event.preventDefault()
+          attachFiles(list)
+          return true
+        },
       },
     })
     editor.on('transaction', () => tick++)
+    editor.on('focus', () => (hadSelection = true))
+    editor.on('selectionUpdate', () => (hadSelection = true))
   })
   onDestroy(() => editor?.destroy())
+
+  $effect(() => {
+    if (!attach) return
+    return onUploaded(attach.spaceKey, attach.pageId, (att) => {
+      if (!added.some((a) => a.id === att.id)) added = [att, ...added]
+    })
+  })
+
+  // Where a file goes: the drop point, else the cursor, else the end of the text.
+  function attachFiles(list, event) {
+    if (!attach || !editor || list.length === 0) return
+    const dropPos = event?.type === 'drop' ? editor.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos : undefined
+    const queued = enqueueFiles(attach.spaceKey, attach.pageId, list, { maxBytes: session.maxUploadBytes })
+    const nodes = queued.map((u) => ({ type: 'uploadPlaceholder', attrs: { uploadId: u.id, name: u.name } }))
+    const pos = dropPos ?? (hadSelection ? editor.state.selection.to : editor.state.doc.content.size)
+    editor.chain().focus().insertContentAt(pos, nodes).run()
+  }
+
+  function pickFiles(event) {
+    const list = Array.from(event.currentTarget.files ?? [])
+    event.currentTarget.value = ''
+    attachFiles(list)
+  }
+
+  export function insertInPage(file) {
+    const chain = editor.chain().focus()
+    if (hadSelection) chain.insertContentAt(editor.state.selection.to, inlineForAttachment(file))
+    else chain.insertContentAt(editor.state.doc.content.size, contentForAttachment(file))
+    chain.run()
+    pushToast({ message: (isImageAttachment(file) ? t.insertedImageToast : t.insertedLinkToast)(file.filename) })
+  }
 
   // shortcut: window.prompt for the link address; replace with a Popover form when links get a UI pass.
   function toggleLink() {
@@ -80,19 +145,41 @@
         onclick: run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
       },
       { id: 'codeblock', label: labels.codeBlock, icon: 'code-block', pressed: e.isActive('codeBlock'), onclick: run((c) => c.toggleCodeBlock()) },
+      { id: 'attach', label: labels.attachFile, icon: 'paperclip', gap: true, disabled: !attach, onclick: () => fileInput.click() },
     ]
   })
 </script>
 
 <div class="editor">
   <EditorToolbar label={labels.label} {items} />
-  <div class="frame" bind:this={host}></div>
+  <input bind:this={fileInput} type="file" multiple hidden onchange={pickFiles} />
+  <FileDrop
+    variant="overlay"
+    label={t.dropTitle(attach?.title ?? '')}
+    hint={t.editorDropHint(maxMb)}
+    disabled={!attach}
+    onfiles={attachFiles}
+  >
+    <div class="frame" bind:this={host}></div>
+  </FileDrop>
+  {#if attach}
+    <EditorAttachments {files} oninsert={insertInPage} />
+  {:else}
+    <p class="unsaved">{t.unsavedPageHint}</p>
+  {/if}
 </div>
 
 <style>
   .editor {
     display: flex;
     flex-direction: column;
+  }
+
+  .unsaved {
+    margin: var(--s-3) 0 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
   }
 
   .frame {
@@ -168,6 +255,10 @@
 
   .frame :global(.tableWrapper) {
     overflow-x: auto;
+  }
+
+  .frame :global(img) {
+    max-width: 100%;
   }
 
   .frame :global(.mermaid-node) {

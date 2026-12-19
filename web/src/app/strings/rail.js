@@ -14,4 +14,6 @@ export const rail = {
   linkError: 'Check your connection and try again.',
   linkForbidden: "You don't have permission to edit that page.",
   linkNotFound: "That page doesn't exist, or the mention was already removed.",
+  attachments: 'Attachments',
+  attachmentsCount: (n) => (n === 1 ? '1 file' : `${n} files`),
 }

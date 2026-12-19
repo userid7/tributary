@@ -614,6 +614,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_json_carries_max_upload_bytes() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| crate::domain::auth::create_user(tx, "alice", "Alice", PW, false, 1))
+            .await
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("trib-api-me-limit-{}", std::process::id()));
+        let app = router_with_files(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+            FilesConfig {
+                dir: dir.clone(),
+                max_upload_bytes: 12 * 1024 * 1024,
+            },
+        )
+        .unwrap();
+
+        let res = app.clone().oneshot(login_req("alice", PW)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let cookie = cookie_pair(&res);
+        assert_eq!(json_body(res).await["max_upload_bytes"], 12 * 1024 * 1024);
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/me")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(json_body(res).await["max_upload_bytes"], 12 * 1024 * 1024);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn bad_credentials_answer_is_identical_for_user_and_password() {
         let (app, _) = app_with_alice(false).await;
         let mut bodies = Vec::new();

@@ -188,7 +188,10 @@ pub async fn login(
         Err(e) => error_response(e),
         Ok(LoginOutcome::Success { user, token }) => (
             [(header::SET_COOKIE, set_cookie(&token, SESSION_SECS))],
-            Json(json!({ "user": user_json(&user) })),
+            Json(json!({
+                "user": user_json(&user),
+                "max_upload_bytes": st.max_upload_bytes,
+            })),
         )
             .into_response(),
         Ok(LoginOutcome::BadCredentials) => (
@@ -239,8 +242,11 @@ pub async fn logout(
         .into_response()
 }
 
-pub async fn me(AuthUser(user): AuthUser) -> Json<Value> {
-    Json(json!({ "user": user_json(&user) }))
+pub async fn me(State(st): State<AppState>, AuthUser(user): AuthUser) -> Json<Value> {
+    Json(json!({
+        "user": user_json(&user),
+        "max_upload_bytes": st.max_upload_bytes,
+    }))
 }
 
 #[derive(Deserialize)]
