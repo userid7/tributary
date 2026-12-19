@@ -336,13 +336,13 @@ mod tests {
         }
     }
 
-    /// Space `eng` with page 1; ed edits, vw views, nobody has no role. Uploads over `max` bytes fail.
+    /// Space `eng` with page 1; ed edits, vw views, ad is space admin, nobody has no role. Uploads over `max` bytes fail.
     async fn site(name: &str, max: u64) -> Site {
         let dir = std::env::temp_dir().join(format!("trib-api-att-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let db = Db::open_in_memory().unwrap();
         db.write(|tx| {
-            for n in ["ed", "vw", "nobody"] {
+            for n in ["ed", "vw", "nobody", "ad"] {
                 crate::domain::auth::create_user(tx, n, n, PW, false, 1)?;
             }
             let eng = tx.create_space(&NewSpace {
@@ -350,7 +350,11 @@ mod tests {
                 name: "Eng".into(),
                 created_at: 1,
             })?;
-            for (n, r) in [("ed", Role::Editor), ("vw", Role::Viewer)] {
+            for (n, r) in [
+                ("ed", Role::Editor),
+                ("vw", Role::Viewer),
+                ("ad", Role::Admin),
+            ] {
                 let id = tx.user_by_name(n)?.unwrap().id;
                 tx.set_user_role(eng, id, r)?;
             }
@@ -650,6 +654,8 @@ mod tests {
     #[tokio::test]
     async fn roles_decide_upload_list_delete_and_restore() {
         let s = site("roles", 1024).await;
+        let ad = login(&s.app, "ad").await;
+        let ad = ("cookie", ad.as_str());
         let ed = login(&s.app, "ed").await;
         let vw = login(&s.app, "vw").await;
         let no = login(&s.app, "nobody").await;
@@ -705,7 +711,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
 
-        // gone from the list, in the editors' trash list, the file stays on disk
+        // gone from the list, in the admins' trash list, the file stays on disk
         let (_, _, body) = send(&s.app, "GET", UP, vw, vec![], false).await;
         assert!(json_of(&body)["attachments"].as_array().unwrap().is_empty());
         let trash = format!("{UP}?trashed=true");
@@ -713,24 +719,30 @@ mod tests {
             send(&s.app, "GET", &trash, vw, vec![], false).await.0,
             StatusCode::FORBIDDEN
         );
-        let (_, _, body) = send(&s.app, "GET", &trash, ed, vec![], false).await;
+        assert_eq!(
+            send(&s.app, "GET", &trash, ed, vec![], false).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let (_, _, body) = send(&s.app, "GET", &trash, ad, vec![], false).await;
         let t = json_of(&body);
         assert_eq!(t["attachments"][0]["id"], id);
         assert!(t["attachments"][0]["deleted_at"].is_i64());
         assert_eq!(blob_files(&s).len(), 1);
 
-        // restore: editors only
+        // restore: space admins only, like page trash
         let restore = format!("{one}/restore");
+        for who in [vw, ed] {
+            assert_eq!(
+                send(&s.app, "POST", &restore, who, vec![], false).await.0,
+                StatusCode::FORBIDDEN
+            );
+        }
         assert_eq!(
-            send(&s.app, "POST", &restore, vw, vec![], false).await.0,
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            send(&s.app, "POST", &restore, ed, vec![], false).await.0,
+            send(&s.app, "POST", &restore, ad, vec![], false).await.0,
             StatusCode::OK
         );
         assert_eq!(
-            send(&s.app, "POST", &restore, ed, vec![], false).await.0,
+            send(&s.app, "POST", &restore, ad, vec![], false).await.0,
             StatusCode::NOT_FOUND
         );
         let (_, _, body) = send(&s.app, "GET", UP, vw, vec![], false).await;
@@ -821,7 +833,7 @@ mod tests {
             &s.app,
             "POST",
             &format!("{UP}/{id}/restore"),
-            ed,
+            ("cookie", login(&s.app, "ad").await.as_str()),
             vec![],
             false,
         )

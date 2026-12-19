@@ -176,7 +176,7 @@ pub fn attach(
     tx.attachment(page_id, id)?.ok_or(Error::NotFound)
 }
 
-/// Viewers and above; the deleted ones (`trashed`) only for editors. Newest first.
+/// Viewers and above; the deleted ones (`trashed`) only for space admins, like page trash. Newest first.
 pub fn list_attachments(
     tx: &mut dyn Tx,
     actor: &User,
@@ -184,7 +184,7 @@ pub fn list_attachments(
     page_id: PageId,
     trashed: bool,
 ) -> Result<Vec<Attachment>> {
-    let min = if trashed { Role::Editor } else { Role::Viewer };
+    let min = if trashed { Role::Admin } else { Role::Viewer };
     live_page(tx, actor, key, page_id, min)?;
     tx.attachments(page_id, trashed)
 }
@@ -210,7 +210,9 @@ fn set_deleted(
     now: i64,
     delete: bool,
 ) -> Result<Attachment> {
-    let page = live_page(tx, actor, key, page_id, Role::Editor)?;
+    // Editors delete to trash; only space admins restore, like page trash (SPEC section 8).
+    let min = if delete { Role::Editor } else { Role::Admin };
+    let page = live_page(tx, actor, key, page_id, min)?;
     let a = tx.attachment(page_id, id)?.ok_or(Error::NotFound)?;
     if !tx.set_attachment_deleted(page_id, id, delete.then_some(now))? {
         return Err(Error::NotFound);
@@ -248,7 +250,7 @@ pub fn delete_attachment(
     set_deleted(tx, actor, key, page_id, id, client, now, true)
 }
 
-/// Editors and above. Brings an attachment back from the trash. Audits `attachment.restored`.
+/// Space admins. Brings an attachment back from the trash. Audits `attachment.restored`.
 pub fn restore_attachment(
     tx: &mut dyn Tx,
     actor: &User,
@@ -336,11 +338,11 @@ mod tests {
     }
 
     /// Space `eng` with a page; ed edits, vw views, nobody has no role. Returns the page id too.
-    async fn world() -> (Db, User, User, User, PageId) {
+    async fn world() -> (Db, User, User, User, User, PageId) {
         let db = Db::open_in_memory().unwrap();
         db.write(|tx| {
             let mut users = Vec::new();
-            for name in ["ed", "vw", "nobody"] {
+            for name in ["ed", "vw", "nobody", "ad"] {
                 let id = create_user(tx, name, name, "correct horse battery", false, 1)?;
                 users.push(tx.user(id)?.unwrap());
             }
@@ -351,6 +353,7 @@ mod tests {
             })?;
             tx.set_user_role(eng, users[0].id, Role::Editor)?;
             tx.set_user_role(eng, users[1].id, Role::Viewer)?;
+            tx.set_user_role(eng, users[3].id, Role::Admin)?;
             let page = create_page(
                 tx,
                 &users[0],
@@ -364,17 +367,23 @@ mod tests {
             )?
             .page
             .id;
-            Ok((users.remove(0), users.remove(0), users.remove(0), page))
+            Ok((
+                users.remove(0),
+                users.remove(0),
+                users.remove(0),
+                users.remove(0),
+                page,
+            ))
         })
         .await
-        .map(|(ed, vw, no, page)| (db, ed, vw, no, page))
+        .map(|(ed, vw, no, ad, page)| (db, ed, vw, no, ad, page))
         .unwrap()
     }
 
     #[test]
     fn upload_list_delete_restore_with_roles_and_audit() {
         block_on(async {
-            let (db, ed, vw, nobody, page) = world().await;
+            let (db, ed, vw, nobody, ad, page) = world().await;
             let (e, v, n) = (ed.clone(), vw.clone(), nobody.clone());
             db.write(move |tx| {
                 let key = Client::key(None, "agent-1".into());
@@ -396,7 +405,7 @@ mod tests {
                 assert_eq!(a.uploader_username, "ed");
                 let b = attach(tx, &e, "eng", page, "b.txt", SHA, 5, &Client::default(), 4)?;
 
-                // viewers list, newest first; the trash list is for editors
+                // viewers list, newest first; the trash list is for space admins
                 let ids = |l: Vec<Attachment>| l.iter().map(|x| x.id).collect::<Vec<_>>();
                 assert_eq!(
                     ids(list_attachments(tx, &v, "eng", page, false)?),
@@ -427,10 +436,18 @@ mod tests {
                     Err(Error::NotFound)
                 ));
                 assert_eq!(ids(list_attachments(tx, &v, "eng", page, false)?), [b.id]);
-                assert_eq!(ids(list_attachments(tx, &e, "eng", page, true)?), [a.id]);
+                assert!(matches!(
+                    list_attachments(tx, &e, "eng", page, true),
+                    Err(Error::RoleTooLow)
+                ));
+                assert_eq!(ids(list_attachments(tx, &ad, "eng", page, true)?), [a.id]);
                 assert!(visible_file(tx, &n, SHA).is_err());
                 assert_eq!(visible_file(tx, &v, SHA)?.id, b.id);
-                restore_attachment(tx, &e, "eng", page, a.id, &Client::default(), 7)?;
+                assert!(matches!(
+                    restore_attachment(tx, &e, "eng", page, a.id, &Client::default(), 7),
+                    Err(Error::RoleTooLow)
+                ));
+                restore_attachment(tx, &ad, "eng", page, a.id, &Client::default(), 7)?;
                 assert_eq!(
                     ids(list_attachments(tx, &v, "eng", page, false)?),
                     [b.id, a.id]
@@ -467,7 +484,7 @@ mod tests {
     #[test]
     fn files_need_a_role_a_live_page_and_a_real_hash() {
         block_on(async {
-            let (db, ed, vw, nobody, page) = world().await;
+            let (db, ed, vw, nobody, _ad, page) = world().await;
             db.write(move |tx| {
                 attach(tx, &ed, "eng", page, "a.txt", SHA, 5, &Client::default(), 3)?;
                 assert!(visible_file(tx, &vw, SHA).is_ok());
