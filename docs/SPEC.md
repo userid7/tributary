@@ -575,6 +575,7 @@ An append-only record of security and administration events, separate from page 
   - spaces: `space.created`, `space.updated`, `space.deleted`, `space.restored`, `space.role_granted`, `space.role_changed`, `space.role_revoked`
   - pages: `page.created`, `page.updated` (both with `title` and `version` in the detail; the text of each version is in history), `page.moved`, `page.deleted`, `page.restored`, `page.purged`
   - comments: `comment.created`, `comment.updated`, `comment.deleted` (with `space_id` set and `{page_id, title}` in `detail`)
+  - attachments: `attachment.uploaded`, `attachment.deleted`, `attachment.restored` (with `space_id` set)
   - from M2: `token.created`, `token.revoked`, `token.client_seen` (written the first time a key connects with an MCP client name it has not used before, so a key named "Claude Code" being used from Cursor shows up)
 - **Screen:** a filterable list (by action, actor, space, date) in Site admin, and the same list scoped to one space in Space settings.
 
