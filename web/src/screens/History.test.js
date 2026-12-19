@@ -99,8 +99,9 @@ describe('History screen', () => {
     render(App)
     expect(await screen.findByRole('heading', { name: 'Deploys: History' })).toBeTruthy()
     expect(await screen.findByText('Added rollback')).toBeTruthy()
-    expect(screen.getByText('via Claude Code')).toBeTruthy()
-    const agentRow = screen.getByText('via Claude Code').closest('li')
+    const agentMarker = screen.getByRole('button', { name: 'Made by Claude Code with your API key.' })
+    expect(agentMarker).toBeTruthy()
+    const agentRow = agentMarker.closest('li')
     expect(agentRow.getAttribute('data-agent')).toBe('true')
     const humanRow = screen.getByText('Added rollback').closest('li')
     expect(humanRow.getAttribute('data-agent')).toBeNull()
@@ -251,7 +252,9 @@ describe('Diff screen', () => {
 
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
     expect(screen.getByText('Edited by Bob')).toBeTruthy()
-    expect(screen.getByText('via Claude Code')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Made by Claude Code with your API key.' }),
+    ).toBeTruthy()
 
     // Rendered mode by default, markup stays text, screen-reader prefixes present.
     const del = document.querySelector('del')

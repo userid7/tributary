@@ -52,6 +52,36 @@ describe('AuditTable', () => {
     ])
   })
 
+  it('renders AgentMarker with client line for API key actors', () => {
+    render(AuditTable, {
+      props: {
+        events: [
+          {
+            id: 3,
+            at: 1734200100,
+            action: 'page.updated',
+            actor: {
+              username: 'alice',
+              display_name: 'Alice Admin',
+              via: 'Claude Code',
+              client: 'claude-code 2.1.4',
+            },
+            space: { key: 'eng', name: 'Engineering' },
+            target: { type: 'page', id: 7, label: 'Runbook' },
+            detail: {},
+            ip: '198.51.100.7',
+          },
+        ],
+        showSpace: true,
+      },
+    })
+    const btn = screen.getByRole('button', {
+      name: "Made by Claude Code with Alice Admin's API key. Agent: claude-code 2.1.4, as it named itself.",
+    })
+    expect(btn).toBeTruthy()
+    expect(btn.nextElementSibling.textContent).toContain('Agent: claude-code 2.1.4, as it named itself.')
+  })
+
   it('expands a row to show before and after values and collapses on second click', async () => {
     render(AuditTable, { props: { events: sampleEvents, showSpace: true } })
 

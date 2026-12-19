@@ -1,8 +1,9 @@
 <script>
   import SearchSnippet from './SearchSnippet.svelte'
   import ActorLine from './ActorLine.svelte'
+  import { session } from '../app/session.svelte.js'
 
-  let { result, createdPrefix, editedPrefix, viaLabel } = $props()
+  let { result, createdPrefix, editedPrefix } = $props()
 
   let href = $derived(`/s/${encodeURIComponent(result.space.key)}/p/${result.id}-${result.slug}`)
 </script>
@@ -22,7 +23,8 @@
   <ActorLine
     prefix={result.version === 1 ? createdPrefix : editedPrefix}
     name={result.updated_by}
-    viaLabel={result.updated_via ? viaLabel(result.updated_via) : undefined}
+    via={result.updated_via ?? undefined}
+    isMe={Boolean(session.user?.display_name && result.updated_by === session.user.display_name)}
     version={result.version}
     at={result.updated_at}
   />

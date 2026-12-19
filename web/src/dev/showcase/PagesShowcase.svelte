@@ -36,7 +36,7 @@
     <ActorLine
       prefix={actor.edited}
       name="Blake (sample)"
-      viaLabel={actor.via('Claude Code')}
+      via="Claude Code"
       version={14}
       versionHref="/_showcase"
       at={now - 7200}

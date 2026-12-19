@@ -21,6 +21,7 @@ const NAMES = [
   'check',
   'close',
   'copy',
+  'key',
 ]
 
 describe('Icon', () => {

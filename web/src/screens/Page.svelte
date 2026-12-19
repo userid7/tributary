@@ -230,7 +230,8 @@
         <ActorLine
           prefix={page.version === 1 ? actor.created : actor.edited}
           name={page.updated_by}
-          viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
+          via={page.updated_via ?? undefined}
+          isMe={Boolean(session.user?.display_name && page.updated_by === session.user.display_name)}
           version={page.version}
           versionHref={`${pagePath}/diff?to=${page.version}`}
           at={page.updated_at}
