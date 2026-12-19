@@ -74,6 +74,8 @@ fn notice_json(n: &Notice) -> Value {
         "via": n.via,
         "created_at": n.created_at,
         "read_at": n.read_at,
+        "edit_count": n.edit_count,
+        "from_version": n.from_version,
     })
 }
 

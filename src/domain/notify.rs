@@ -539,6 +539,8 @@ mod tests {
                 ),
                 (Some(4), "dave", None, 30)
             );
+            // three saves (v2, v3, v4) collapsed: "edited 3 times", compare v2 and v4
+            assert_eq!((n[0].edit_count, n[0].from_version), (3, Some(2)));
             // carol (who edited, so watches) hears about dave's edit; and only the newest one
             let n = inbox(&w.db, &w.carol).await;
             assert_eq!(n.len(), 1);
@@ -555,6 +557,7 @@ mod tests {
             let n = inbox(&w.db, &w.alice).await;
             assert_eq!(n.len(), 2);
             assert_eq!((n[0].version, n[0].read_at), (Some(5), None));
+            assert_eq!((n[0].edit_count, n[0].from_version), (1, Some(5)));
             assert_eq!((n[1].version, n[1].read_at), (Some(4), Some(40)));
         });
     }
