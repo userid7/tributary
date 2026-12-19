@@ -620,4 +620,63 @@ mod tests {
         let (_, v) = send(&w.app, "GET", "/api/me/notifications", &carol, None).await;
         assert_eq!(v["notifications"], json!([]));
     }
+
+    #[tokio::test]
+    async fn page_and_comment_mentions_in_api_return_warnings_and_notify() {
+        let w = world().await;
+        let (alice, bob, carol) = (
+            login(&w.app, "alice").await,
+            login(&w.app, "bob").await,
+            login(&w.app, "carol").await,
+        );
+
+        // Save page mentioning @bob (can see), @nobody (cannot see), @carol (actor), @ghost.
+        let (s, saved) = send(
+            &w.app,
+            "PUT",
+            &format!("/api/spaces/eng/pages/{}", w.page_id),
+            &carol,
+            Some(json!({
+                "markdown": "Ask @Bob @nobody @carol @ghost",
+                "base_version": 1
+            })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(saved["mentions_without_access"], json!(["nobody"]));
+        let html = saved["page"]["html"].as_str().unwrap();
+        assert!(html.contains("<span class=\"mention\" data-username=\"bob\">@bob</span>"));
+        assert!(html.contains("<span class=\"mention\" data-username=\"nobody\">@nobody</span>"));
+        assert!(!html.contains("data-username=\"ghost\""));
+
+        let (_, bob_inbox) = send(&w.app, "GET", "/api/me/notifications", &bob, None).await;
+        let list = bob_inbox["notifications"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["kind"], "mention");
+        assert_eq!(list[0]["version"], 2);
+        assert_eq!(list[0]["comment_id"], Value::Null);
+
+        // Comment mentioning @alice (watcher) and @nobody.
+        let (s, comment_res) = send(
+            &w.app,
+            "POST",
+            &format!("/api/spaces/eng/pages/{}/comments", w.page_id),
+            &w.bob_key,
+            Some(json!({ "markdown": "Ping @alice and @nobody" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        assert_eq!(comment_res["mentions_without_access"], json!(["nobody"]));
+        assert!(
+            comment_res["comment"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("<span class=\"mention\" data-username=\"alice\">@alice</span>")
+        );
+
+        let (_, alice_inbox) = send(&w.app, "GET", "/api/me/notifications", &alice, None).await;
+        let a_list = alice_inbox["notifications"].as_array().unwrap();
+        assert_eq!(a_list[0]["kind"], "mention");
+        assert_eq!(a_list[0]["via"], "Claude Code");
+    }
 }

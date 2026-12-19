@@ -10,10 +10,14 @@
 //!   `NoticeKind::Mention` (on both page saves and comments) with no new store mechanism;
 //!   `FanOut` deduplicates by user keeping the greatest `NoticeKind`.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::domain::auth::Client;
 use crate::domain::spaces::{self, Role};
 use crate::domain::{CommentId, Error, PageId, Result, SpaceId, UserId};
-use crate::store::{FanOut, InboxQuery, Notice, NoticeKind, Page, Tx, User, WatchedPage};
+use crate::store::{
+    FanOut, InboxQuery, MentionTarget, Notice, NoticeKind, Page, Tx, User, WatchedPage,
+};
 
 fn live_page(tx: &mut dyn Tx, space: SpaceId, id: PageId) -> Result<Page> {
     tx.page(id)?
@@ -51,15 +55,20 @@ pub(crate) fn auto_watch(tx: &mut dyn Tx, user: UserId, page: PageId) -> Result<
 /// each mapped to a `NoticeKind`. `NoticeKind`'s order is the precedence
 /// (mention > reply > comment > edit): an event that reaches the same person two ways gives them
 /// only the greatest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// A page was saved as `version`: by hand, by an agent, or by restoring an old version.
-    PageSaved { page: PageId, version: u32 },
+    PageSaved {
+        page: PageId,
+        version: u32,
+        mentions: Vec<UserId>,
+    },
     /// A comment (or reply, when `parent_author` is `Some`) was added to `page`.
     CommentAdded {
         page: PageId,
         comment: CommentId,
         parent_author: Option<UserId>,
+        mentions: Vec<UserId>,
     },
 }
 
@@ -73,21 +82,30 @@ impl Event {
     }
 
     fn fan_out(&self, actor: &User, client: &Client, now: i64) -> FanOut {
-        let (page, version, comment, direct) = match *self {
-            Event::PageSaved { page, version } => (page, Some(version), None, Vec::new()),
+        let (page, version, comment, direct) = match self {
+            Event::PageSaved {
+                page,
+                version,
+                mentions,
+            } => (
+                *page,
+                Some(*version),
+                None,
+                mentions.iter().map(|&u| (u, NoticeKind::Mention)).collect(),
+            ),
             Event::CommentAdded {
                 page,
                 comment,
                 parent_author,
-            } => (
-                page,
-                None,
-                Some(comment),
-                parent_author
+                mentions,
+            } => {
+                let mut direct: Vec<(UserId, NoticeKind)> = parent_author
                     .into_iter()
-                    .map(|u| (u, NoticeKind::Reply))
-                    .collect(),
-            ),
+                    .map(|&u| (u, NoticeKind::Reply))
+                    .collect();
+                direct.extend(mentions.iter().map(|&u| (u, NoticeKind::Mention)));
+                (*page, None, Some(*comment), direct)
+            }
         };
         FanOut {
             kind: self.watcher_kind(),
@@ -100,6 +118,49 @@ impl Event {
             direct,
         }
     }
+}
+
+pub(crate) struct ResolvedMentions {
+    pub notify: Vec<UserId>,
+    pub without_access: Vec<String>,
+}
+
+/// Resolves candidate lowercase usernames in `space_id` with one store query.
+/// Only candidates not in `previous` are included in `notify`, while `without_access` reports
+/// all existing mentioned users in the body who cannot see the space (in document order).
+pub(crate) fn resolve_mentions(
+    tx: &mut dyn Tx,
+    space_id: SpaceId,
+    candidates: &[String],
+    previous: Option<&HashSet<String>>,
+) -> Result<ResolvedMentions> {
+    if candidates.is_empty() {
+        return Ok(ResolvedMentions {
+            notify: Vec::new(),
+            without_access: Vec::new(),
+        });
+    }
+    let targets = tx.space_mention_targets(space_id, candidates)?;
+    let by_name: HashMap<&str, &MentionTarget> =
+        targets.iter().map(|t| (t.username.as_str(), t)).collect();
+    let mut notify = Vec::new();
+    let mut without_access = Vec::new();
+    for name in candidates {
+        let Some(target) = by_name.get(name.as_str()) else {
+            continue;
+        };
+        if target.can_see {
+            if previous.is_none_or(|prev| !prev.contains(name)) {
+                notify.push(target.user_id);
+            }
+        } else {
+            without_access.push(target.username.clone());
+        }
+    }
+    Ok(ResolvedMentions {
+        notify,
+        without_access,
+    })
 }
 
 /// Tells the people who should hear about `event`, inside the caller's transaction. Never the
@@ -554,7 +615,8 @@ mod tests {
         assert_eq!(
             Event::PageSaved {
                 page: PageId(1),
-                version: 2
+                version: 2,
+                mentions: Vec::new(),
             }
             .watcher_kind(),
             NoticeKind::Edit
@@ -564,6 +626,7 @@ mod tests {
                 page: PageId(1),
                 comment: CommentId(7),
                 parent_author: None,
+                mentions: Vec::new(),
             }
             .watcher_kind(),
             NoticeKind::Comment
@@ -890,6 +953,269 @@ mod tests {
             .unwrap();
             assert_eq!(inbox(&w.db, &w.alice).await.len(), 2);
             assert_eq!(inbox(&w.db, &w.dave).await.len(), 0);
+        });
+    }
+
+    #[test]
+    fn page_save_mentions_notify_only_new_mentions_and_beat_watcher_edit() {
+        block_on(async {
+            let w = world().await;
+            let (alice, bob, carol, dave, erin, nobody) = (
+                w.alice.clone(),
+                w.bob.clone(),
+                w.carol.clone(),
+                w.dave.clone(),
+                w.erin.clone(),
+                w.nobody.clone(),
+            );
+            // Deactivate erin so she exists but cannot be notified.
+            w.db.write({
+                let erin_id = erin.id;
+                move |tx| tx.set_deactivated(erin_id, Some(5))
+            })
+            .await
+            .unwrap();
+
+            // Create a page mentioning @bob (accessible), @nobody (no access), @erin (deactivated),
+            // @carol (actor), and @unknown.
+            let created =
+                w.db.write({
+                    let carol = carol.clone();
+                    move |tx| {
+                        create_page(
+                            tx,
+                            &carol,
+                            "eng",
+                            None,
+                            "Mentions",
+                            "Hi @Bob @nobody @erin @carol @unknown",
+                            "",
+                            &Client::web(None),
+                            10,
+                        )
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(created.mentions_without_access, vec!["nobody", "erin"]);
+            assert!(created.html.contains("data-username=\"bob\""));
+            assert!(created.html.contains("data-username=\"erin\""));
+            assert!(!created.html.contains("data-username=\"unknown\""));
+
+            let bob_inbox = inbox(&w.db, &bob).await;
+            assert_eq!(bob_inbox.len(), 1);
+            assert_eq!(bob_inbox[0].kind, NoticeKind::Mention);
+            assert_eq!(bob_inbox[0].version, Some(1));
+            assert_eq!(bob_inbox[0].comment, None);
+            assert!(inbox(&w.db, &carol).await.is_empty());
+            assert!(inbox(&w.db, &nobody).await.is_empty());
+
+            // Bob watches the page, has an unread edit from alice, then dave updates keeping @bob
+            // and adding @dave (self) + @alice (watcher) -> bob gets Edit (not a second Mention),
+            // alice gets Mention (beating Edit, not collapsing), dave (actor) gets nothing.
+            let pid = created.page.id;
+            w.db.write({
+                let bob = bob.clone();
+                move |tx| watch_page(tx, &bob, "eng", pid)
+            })
+            .await
+            .unwrap();
+            save(&w.db, &alice, Client::web(None), pid, "Hi @bob", 1, 20).await;
+            assert_eq!(inbox(&w.db, &bob).await.len(), 2); // v2 Edit + v1 Mention
+
+            save(
+                &w.db,
+                &dave,
+                Client::web(None),
+                pid,
+                "Hi @bob and @alice and @dave",
+                2,
+                30,
+            )
+            .await;
+            let bob_after = inbox(&w.db, &bob).await;
+            assert_eq!(bob_after.len(), 2); // v2 Edit collapsed to v3 Edit
+            assert_eq!(bob_after[0].kind, NoticeKind::Edit);
+            assert_eq!(bob_after[0].version, Some(3));
+
+            let alice_after = inbox(&w.db, &alice).await;
+            assert_eq!(alice_after.len(), 1);
+            assert_eq!(alice_after[0].kind, NoticeKind::Mention);
+            assert_eq!(alice_after[0].version, Some(3));
+            assert!(inbox(&w.db, &dave).await.is_empty());
+        });
+    }
+
+    #[test]
+    fn comment_mentions_beat_reply_and_comment_and_skip_actor_no_access_and_deactivated() {
+        block_on(async {
+            let w = world().await;
+            let page = w.eng_page;
+            let (alice, bob, carol, dave, erin, nobody) = (
+                w.alice.clone(),
+                w.bob.clone(),
+                w.carol.clone(),
+                w.dave.clone(),
+                w.erin.clone(),
+                w.nobody.clone(),
+            );
+            // erin comments first (parent author), bob watches, dave is deactivated.
+            let parent =
+                w.db.write({
+                    let erin = erin.clone();
+                    let bob = bob.clone();
+                    let dave_id = dave.id;
+                    move |tx| {
+                        let c = create_comment(
+                            tx,
+                            &erin,
+                            "eng",
+                            page,
+                            None,
+                            "Parent",
+                            &Client::web(None),
+                            10,
+                        )?;
+                        watch_page(tx, &bob, "eng", page)?;
+                        tx.set_deactivated(dave_id, Some(12))?;
+                        Ok(c)
+                    }
+                })
+                .await
+                .unwrap();
+
+            // carol replies to erin, mentioning @erin (parent author + watcher), @bob (watcher),
+            // @carol (actor), @nobody (no access), @dave (deactivated), @unknown.
+            let reply =
+                w.db.write({
+                    let carol = carol.clone();
+                    move |tx| {
+                        create_comment(
+                            tx,
+                            &carol,
+                            "eng",
+                            page,
+                            Some(parent.id),
+                            "@erin @bob @carol @nobody @dave @unknown",
+                            &Client::key(None, "Claude Code".into()),
+                            20,
+                        )
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(reply.mentions_without_access, vec!["nobody", "dave"]);
+
+            for (u, expected_len, expected_kind) in [
+                (&erin, 1, NoticeKind::Mention),
+                (&bob, 1, NoticeKind::Mention),
+                (&alice, 2, NoticeKind::Comment),
+            ] {
+                let n = inbox(&w.db, u).await;
+                assert_eq!(n.len(), expected_len, "{}", u.username);
+                assert_eq!(n[0].kind, expected_kind, "{}", u.username);
+                assert_eq!(n[0].comment, Some(reply.id));
+                assert_eq!(n[0].version, None);
+                assert_eq!(n[0].via.as_deref(), Some("Claude Code"));
+            }
+            assert!(inbox(&w.db, &carol).await.is_empty());
+            assert!(inbox(&w.db, &nobody).await.is_empty());
+        });
+    }
+
+    #[test]
+    fn restore_version_and_link_mention_follow_new_mentions_rule() {
+        block_on(async {
+            let w = world().await;
+            let (alice, bob, carol) = (w.alice.clone(), w.bob.clone(), w.carol.clone());
+            // Create Target page for link_mention, and Source page v1 with @bob -> v2 without @bob -> restore v1.
+            let (target_id, source_id) =
+                w.db.write({
+                    let alice = alice.clone();
+                    let carol = carol.clone();
+                    move |tx| {
+                        let t = create_page(
+                            tx,
+                            &alice,
+                            "eng",
+                            None,
+                            "Target",
+                            "t",
+                            "",
+                            &Client::web(None),
+                            1,
+                        )?;
+                        let s = create_page(
+                            tx,
+                            &carol,
+                            "eng",
+                            None,
+                            "Source",
+                            "See Target @bob",
+                            "",
+                            &Client::web(None),
+                            2,
+                        )?;
+                        Ok((t.page.id, s.page.id))
+                    }
+                })
+                .await
+                .unwrap();
+            assert_eq!(inbox(&w.db, &bob).await.len(), 1);
+
+            // v2 removes @bob, then restore_version(1) brings @bob back -> new mention for bob!
+            save(
+                &w.db,
+                &carol,
+                Client::web(None),
+                source_id,
+                "See Target",
+                1,
+                10,
+            )
+            .await;
+            assert_eq!(inbox(&w.db, &bob).await.len(), 1);
+
+            w.db.write({
+                let carol = carol.clone();
+                move |tx| {
+                    crate::domain::pages::restore_version(
+                        tx,
+                        &carol,
+                        "eng",
+                        source_id,
+                        1,
+                        &Client::web(None),
+                        20,
+                    )
+                }
+            })
+            .await
+            .unwrap();
+            let bob_inbox = inbox(&w.db, &bob).await;
+            assert_eq!(bob_inbox.len(), 2);
+            assert_eq!(bob_inbox[0].kind, NoticeKind::Mention);
+            assert_eq!(bob_inbox[0].version, Some(3));
+
+            // link_mention updates page keeping @bob: not a new mention, so no extra Mention row.
+            w.db.write({
+                let carol = carol.clone();
+                move |tx| {
+                    crate::domain::pages::link_mention(
+                        tx,
+                        &carol,
+                        "eng",
+                        source_id,
+                        target_id,
+                        3,
+                        &Client::web(None),
+                        30,
+                    )
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(inbox(&w.db, &bob).await.len(), 2);
         });
     }
 }

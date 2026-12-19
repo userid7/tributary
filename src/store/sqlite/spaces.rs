@@ -1,8 +1,10 @@
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::spaces::Role;
-use crate::domain::{GroupId, Result, SpaceId, UserId};
-use crate::store::{DeletedSpace, Member, RestoredSpace, Space, SpaceGroup, SpaceStore, SpaceView};
+use crate::domain::{Error, GroupId, Result, SpaceId, UserId};
+use crate::store::{
+    DeletedSpace, Member, MentionTarget, RestoredSpace, Space, SpaceGroup, SpaceStore, SpaceView,
+};
 
 use super::{SqliteTx, storage_err};
 
@@ -355,6 +357,49 @@ impl SpaceStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
         Ok((n > 0).then_some(restored))
+    }
+
+    fn space_mention_targets(
+        &mut self,
+        space: SpaceId,
+        usernames: &[String],
+    ) -> Result<Vec<MentionTarget>> {
+        if usernames.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = serde_json::to_string(usernames).map_err(|e| Error::Storage(Box::new(e)))?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT u.id, u.username,
+                        (u.deactivated_at IS NULL AND (
+                          u.is_site_admin = 1 OR EXISTS (
+                            SELECT 1 FROM space_roles r
+                            WHERE r.space_id = ?1 AND (
+                              r.user_id = u.id
+                              OR r.group_id IN (
+                                SELECT gm.group_id FROM group_members gm
+                                JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                                WHERE gm.user_id = u.id
+                              )
+                            )
+                          )
+                        )) AS can_see
+                 FROM users u
+                 WHERE u.username IN (SELECT value FROM json_each(?2))",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![space.0, list], |r| {
+                Ok(MentionTarget {
+                    user_id: UserId(r.get(0)?),
+                    username: r.get(1)?,
+                    can_see: r.get::<_, i64>(2)? != 0,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
     }
 }
 

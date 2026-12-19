@@ -1,7 +1,7 @@
 //! Pages: create and read (SPEC sections 6, 7 and 8). Sync and I/O free: the caller passes `now`.
 //! The save steps of SPEC section 7 live here so the web API and MCP share them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
@@ -54,6 +54,8 @@ pub struct PageView {
     pub attachments: Vec<Attachment>,
     /// Active watchers and whether the reader is one (one indexed query).
     pub watch: WatchState,
+    /// Mentioned usernames that exist but cannot see the space (populated on save).
+    pub mentions_without_access: Vec<String>,
 }
 
 /// `eng:12-deploy-guide`'s path: the id is what matters, the slug is for people.
@@ -159,6 +161,21 @@ pub fn create_page(
     tx.set_links(saved.id, &targets)?;
     tx.sync_search_index(saved.id)?;
     notify::auto_watch(tx, actor.id, saved.id)?;
+    let mention_candidates = markdown::mentions(&body);
+    let resolved_mentions = notify::resolve_mentions(tx, space.id, &mention_candidates, None)?;
+    if !resolved_mentions.notify.is_empty() {
+        notify::notify(
+            tx,
+            actor,
+            client,
+            Event::PageSaved {
+                page: saved.id,
+                version: 1,
+                mentions: resolved_mentions.notify,
+            },
+            now,
+        )?;
+    }
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
@@ -171,7 +188,9 @@ pub fn create_page(
         detail: json!({ "title": title, "version": 1 }).to_string(),
         ip: client.ip.clone(),
     })?;
-    get_page(tx, actor, key, saved.id)
+    let mut page_view = get_page(tx, actor, key, saved.id)?;
+    page_view.mentions_without_access = resolved_mentions.without_access;
+    Ok(page_view)
 }
 
 /// Viewers and above: the space whose tree the actor may read. The API checks this on every tree
@@ -244,6 +263,10 @@ pub fn update_page(
     tx.set_links(id, &targets)?;
     tx.sync_search_index(id)?;
     notify::auto_watch(tx, actor.id, id)?;
+    let old_candidates: HashSet<String> = markdown::mentions(&old.body).into_iter().collect();
+    let new_candidates = markdown::mentions(&body);
+    let resolved_mentions =
+        notify::resolve_mentions(tx, space.id, &new_candidates, Some(&old_candidates))?;
     notify::notify(
         tx,
         actor,
@@ -251,6 +274,7 @@ pub fn update_page(
         Event::PageSaved {
             page: id,
             version: saved.version,
+            mentions: resolved_mentions.notify,
         },
         now,
     )?;
@@ -266,7 +290,9 @@ pub fn update_page(
         detail: json!({ "title": title, "version": saved.version }).to_string(),
         ip: client.ip.clone(),
     })?;
-    get_page(tx, actor, key, id)
+    let mut page_view = get_page(tx, actor, key, id)?;
+    page_view.mentions_without_access = resolved_mentions.without_access;
+    Ok(page_view)
 }
 
 /// Editors and above. Saves the text of an old version as a new version on top of the current
@@ -499,11 +525,24 @@ fn get_page_in_view(
 ) -> Result<PageView> {
     let id = page.id;
     let links = resolve_links(tx, actor, &view.space, &page.body)?;
-    let html = markdown::render(&page.body, &|k: Option<&str>, t: &str| {
-        links
-            .get(&(k.map(String::from), t.to_string()))
-            .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
-    });
+    let mention_candidates = markdown::mentions(&page.body);
+    let existing_mentions: HashSet<String> = if mention_candidates.is_empty() {
+        HashSet::new()
+    } else {
+        tx.users_by_names(&mention_candidates)?
+            .into_iter()
+            .map(|u| u.username)
+            .collect()
+    };
+    let html = markdown::render_with_mentions(
+        &page.body,
+        &|k: Option<&str>, t: &str| {
+            links
+                .get(&(k.map(String::from), t.to_string()))
+                .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
+        },
+        &|u: &str| existing_mentions.contains(u),
+    );
     let breadcrumbs = tx.ancestors(id)?;
     let headings = markdown::headings(&page.body);
     let linked_from = tx.backlinks(id, actor.id, actor.is_site_admin)?;
@@ -526,6 +565,7 @@ fn get_page_in_view(
         updated_by_name,
         attachments,
         watch,
+        mentions_without_access: Vec::new(),
     })
 }
 
@@ -633,13 +673,18 @@ pub(crate) fn render_in_space(
     here: &Space,
     md: &str,
     cache: &mut Resolved,
+    existing_mentions: &HashSet<String>,
 ) -> Result<String> {
     resolve_links_into(tx, actor, here, md, cache)?;
-    Ok(markdown::render(md, &|k: Option<&str>, t: &str| {
-        cache
-            .get(&(k.map(String::from), t.to_string()))
-            .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
-    }))
+    Ok(markdown::render_with_mentions(
+        md,
+        &|k: Option<&str>, t: &str| {
+            cache
+                .get(&(k.map(String::from), t.to_string()))
+                .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
+        },
+        &|u: &str| existing_mentions.contains(u),
+    ))
 }
 
 /// Looks every `[[link]]` up as this reader. A page that does not exist and a space the

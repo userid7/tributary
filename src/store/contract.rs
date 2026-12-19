@@ -47,6 +47,7 @@ pub fn run(open: impl Fn() -> Db) {
         watches_are_idempotent_counted_and_filtered_by_visibility(&open).await;
         notifications_fan_out_collapse_inbox_and_visibility(&open).await;
         notifications_direct_recipients_and_precedence(&open).await;
+        users_by_names_and_space_mention_targets(&open).await;
     });
 }
 
@@ -4155,4 +4156,95 @@ async fn notifications_direct_recipients_and_precedence(open: &impl Fn() -> Db) 
     assert_eq!(n, 2);
     assert_eq!(inbox(&db, bob, false).await[0].kind, NoticeKind::Reply);
     assert_eq!(inbox(&db, dave, false).await[0].kind, NoticeKind::Comment);
+}
+
+async fn users_by_names_and_space_mention_targets(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let (alice, bob, carol, dave, erin, eng) = db
+        .write(|tx| {
+            let new_u = |name: &str, admin: bool| NewUser {
+                username: name.into(),
+                display_name: name.to_uppercase(),
+                password_hash: "h".into(),
+                is_site_admin: admin,
+                must_change_password: false,
+                created_at: 100,
+            };
+            let alice = tx.create_user(&new_u("alice", true))?;
+            let bob = tx.create_user(&new_u("bob", false))?;
+            let carol = tx.create_user(&new_u("carol", false))?;
+            let dave = tx.create_user(&new_u("dave", false))?;
+            let erin = tx.create_user(&new_u("erin", false))?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let live_g = tx.create_group(&NewGroup {
+                name: "Team".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(live_g, carol)?;
+            tx.set_group_role(eng, live_g, Role::Editor)?;
+            let dead_g = tx.create_group(&NewGroup {
+                name: "Old".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(dead_g, erin)?;
+            tx.set_group_role(eng, dead_g, Role::Viewer)?;
+            tx.soft_delete_group(dead_g, 110)?;
+            tx.set_user_role(eng, dave, Role::Editor)?;
+            tx.set_deactivated(dave, Some(120))?;
+            Ok((alice, bob, carol, dave, erin, eng))
+        })
+        .await
+        .unwrap();
+
+    // Empty slice is a no-op.
+    assert!(
+        db.read(|tx| tx.users_by_names(&[]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.read(move |tx| tx.space_mention_targets(eng, &[]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let names: Vec<String> = ["alice", "bob", "carol", "dave", "erin", "ghost"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let users = db
+        .read({
+            let names = names.clone();
+            move |tx| tx.users_by_names(&names)
+        })
+        .await
+        .unwrap();
+    let mut got_names: Vec<_> = users.iter().map(|u| u.username.as_str()).collect();
+    got_names.sort();
+    // Includes deactivated dave; excludes unknown ghost.
+    assert_eq!(got_names, ["alice", "bob", "carol", "dave", "erin"]);
+
+    let targets = db
+        .read(move |tx| tx.space_mention_targets(eng, &names))
+        .await
+        .unwrap();
+    let by_id: std::collections::HashMap<_, _> = targets
+        .into_iter()
+        .map(|t| (t.user_id, (t.username, t.can_see)))
+        .collect();
+    assert_eq!(by_id.get(&alice).map(|v| v.1), Some(true)); // site admin
+    assert_eq!(by_id.get(&bob).map(|v| v.1), Some(true)); // direct role
+    assert_eq!(by_id.get(&carol).map(|v| v.1), Some(true)); // live group
+    assert_eq!(by_id.get(&dave).map(|v| v.1), Some(false)); // deactivated
+    assert_eq!(by_id.get(&erin).map(|v| v.1), Some(false)); // deleted group only
 }
