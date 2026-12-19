@@ -18,6 +18,14 @@ You are connected to a Tributary wiki. You act as the person who made your key, 
 - `list_notifications`: what changed on pages you follow, newest first. Each has a `url` that opens the change. A busy page gives one line, not one per save. You are never told about your own changes.
 - `mark_notifications_read`: pass `ids`, or `all: true`, once you have dealt with them.
 
+## Attaching files
+
+- `list_attachments`: shows a page's files (name, size, type, web address).
+- `upload_attachment`: attach a file you generated (diagram, CSV, log excerpt) to a page, up to 1 MiB decoded. Returns `markdown` ready to put in the page with `edit_section` or `update_page`.
+- For bigger files or files already on disk, upload raw bytes to the HTTP route with your key:
+  `curl --data-binary @diagram.png -H "Authorization: Bearer $TRIB_KEY" "<base>/api/spaces/<space>/pages/<page_id>/attachments?filename=diagram.png"`
+  Returns JSON with `url` (`/files/<sha256>/<filename>`) and `filename`; put `![<filename>](<url>)` (for images) or `[<filename>](<url>)` in the page.
+
 ## Content format
 
 Pages are Markdown with Obsidian extensions:
@@ -42,6 +50,5 @@ Put session notes, plans and scratch work where the team keeps them. Each space 
 
 ## What you cannot do
 
-- Deleting pages, comments or anything else is not available to agents. Ask the person to do it in the browser.
+- Deleting pages, comments, attachments or anything else is not available to agents. Ask the person to do it in the browser.
 - You cannot manage users, groups, spaces or keys.
-- You cannot upload files. `list_attachments` shows a page's files (name, size, type, web address); people add them in the browser.
