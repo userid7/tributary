@@ -253,6 +253,7 @@ CREATE TABLE watches (
   page_id INTEGER NOT NULL REFERENCES pages(id),
   PRIMARY KEY (user_id, page_id)
 ) WITHOUT ROWID;
+CREATE INDEX watches_page ON watches(page_id, user_id);               -- 0009: fan-out and watcher count
 
 CREATE TABLE notifications (
   id INTEGER PRIMARY KEY,
@@ -268,6 +269,8 @@ CREATE TABLE notifications (
   emailed_at INTEGER
 );
 CREATE INDEX notifications_inbox ON notifications(user_id, read_at, created_at);
+CREATE INDEX notifications_unread_edit ON notifications(user_id, page_id)   -- 0009: collapsing edits
+  WHERE kind = 'edit' AND read_at IS NULL;
 
 CREATE TABLE sessions (
   id_hash BLOB PRIMARY KEY,                -- sha256 of the cookie value
@@ -416,8 +419,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 ## 11. Notifications, watches and mentions
 
 **Watching:**
-- You auto-watch a page when you create it, edit it or comment on it.
+- You auto-watch a page when you create it, edit it (a save, a restore of an old version, a link-a-mention save) or comment on it. Imports and agents with your key count as you.
 - A **Watch / Unwatch** button sits on every page. MCP has `watch_page` / `unwatch_page`.
+- Any role can watch (viewer and above). Watching and unwatching are personal and are not audited.
 
 **What notifies whom:**
 
@@ -433,6 +437,8 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - **Never notify the actor.** That includes when the actor's own agent did it with their key.
 - One event creates at most one notification per recipient. A mention wins over a comment, and a comment wins over an edit.
 - **Edits are collapsed.** If an unread `edit` notification for the same page and recipient exists, update it instead of inserting a new one. A busy page then gives you one line, not fifty.
+- **Only people who can still see the space are told.** The role check is in the same SQL that writes the rows, and deactivated people are skipped. A reader only ever lists notifications for live pages in live spaces they can see now, so a trashed page or a lost role removes the line (and its share of the unread count) until access returns.
+- Creating a page notifies nobody: it has no watchers yet.
 - Agent actions read "Hanan (via Claude Code) mentioned you in *Deployment Guide*".
 
 **In-app:**
@@ -474,9 +480,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `list_comments` | `page_id` | `{page_id, comments}` (threaded; deleted parents with live replies keep `{deleted: true}` without body or author) |
 | `add_comment` | `page_id`, `markdown`, `parent_id?` | `{comment_id}` |
 | `list_attachments` | `page_id` | filename, size, mime, URL (`TRIB_BASE_URL` + `/files/...`) |
-| `list_notifications` | `unread_only?`, `limit?` | notifications with links |
-| `mark_notifications_read` | `ids?` or `all: true` | count |
-| `watch_page` / `unwatch_page` | `page_id` | ok |
+| `list_notifications` | `unread_only?`, `limit?` (1 to 100, default 30) | `{notifications: [{id, kind, page_id, space, title, version, comment_id, actor: {username, display_name}, via, created_at, read, url}], has_more}`; `url` is `TRIB_BASE_URL` + page path + `#v<version>` (the version diff) or `#comment-<id>` |
+| `mark_notifications_read` | `ids?` or `all: true` | `{count}` (how many changed; ids that are not yours are ignored) |
+| `watch_page` / `unwatch_page` | `page_id` | `{ok, watching}` |
 
 **Not exposed:** delete of anything, uploads (phase 2), user and space admin.
 
@@ -710,6 +716,17 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - `GET /files/{sha256}/{filename}` (session cookie or Bearer; `401` when not signed in) is `200` only when one query finds a live attachment with that hash on a live page in a live space where the caller has a role (site admins: any live space; deactivated users: nothing). Anything else, including a hash that is not 64 lowercase hex digits (checked before the disk is touched), is the same `404` JSON. The filename in the URL is not used for the lookup; the response carries the stored name. Headers: `Content-Type` from the row, `Content-Length`, `Content-Disposition` (`inline` for `image/*` except SVG and for `application/pdf`, `attachment` for everything else, with an ASCII `filename` and a UTF-8 `filename*`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=31536000, immutable`. The file is streamed in 64 KB chunks. No `Range` support yet. A browser may keep a cached copy after the attachment is deleted.
 - MCP `list_attachments` uses the same domain function; an unseen or deleted page is `Not found`. There is no upload tool.
 
+**Watch and inbox (ticket 04):** migration `0009_watch_notify.sql` adds two indexes and no table: `watches_page(page_id, user_id)` (the fan-out and the watcher count read it without touching the table) and the partial `notifications_unread_edit(user_id, page_id) WHERE kind = 'edit' AND read_at IS NULL` (collapsing an edit is one probe per recipient, however many unread lines the person has). Everything below answers `401` when not signed in; `/api/me/*` takes a session or a Bearer key, and only ever touches the caller's own rows.
+- `PUT /api/spaces/{key}/pages/{id}/watch` and `DELETE` on the same path need the viewer role (no role, a deleted page or a page in another space is `404`) and are idempotent. Both answer `200 {watching: true|false}`.
+- The page JSON (every `page` object) gains `watching` (bool) and `watchers: {count, you}`. Both come from one indexed query on `watches_page` (active, non-deactivated watchers, and whether the reader is one), so the page view budget is unaffected. `count` includes watchers who have since lost access to the space: it is a number, not a list.
+- `GET /api/me/watches` answers `{pages: [{id, space_key, title, slug}]}`: your watched pages that you can still see (live page, live space, role or site admin), ordered by title ignoring case.
+- A page save (web, MCP, a restore of an old version, link-a-mention) notifies every watcher except the actor with a `kind: "edit"` notification (the actor's own agent is the actor too, because a key acts as its owner). The save runs `INSERT ... SELECT` from `watches` joined to `users`, `pages`, `spaces` and the role rows (active user, live page and space, a role through a direct row, a live group or the site admin flag), plus one `UPDATE` that moves an existing unread `edit` of that page forward (`version`, `actor_id`, `actor_via`, `created_at`); the insert skips anyone the update just served. That is two statements however many watchers there are, inside the save's own transaction. After a person reads the line, the next save inserts a new one.
+- `GET /api/me/notifications?unread_only=&cursor=&limit=` (limit 1 to 100, default 30; `422` outside that range or for a bad cursor `n1_<created_at>_<id>`) answers `{notifications: [{id, kind, page: {id, space_key, title, slug}, version, comment_id, actor: {username, display_name}, via, created_at, read_at}], next_cursor}`, newest first, only for live pages in live spaces you can see now (filtered in SQL). `via` is the key name when an agent did it, else `null`. `kind` is `edit`, `comment`, `reply` or `mention` (only `edit` is written until tickets 05 and 06).
+- `GET /api/me/notifications/count` answers `{unread}`: one indexed `COUNT` over `notifications_inbox` with the same visibility.
+- `POST /api/me/notifications/read` (`{ids: [..]}` up to 500, or `{all: true}`; neither is `422`) answers `{count}`, the number of your unread rows that changed. An id that belongs to someone else, or does not exist, is ignored and counts 0, so it reveals nothing. `all` also clears lines that are hidden right now, so they do not come back unread when access returns.
+- The "who gets what" rule lives in one domain function, `domain::notify::notify`, which maps an event to a `NoticeKind` and asks the store to write. `NoticeKind` is ordered (edit < comment < reply < mention) so tickets 05 and 06 add their events there and the precedence of section 11 stays in one place.
+- Import by one user (ticket 08) calls the same page-create function: they auto-watch what they import and no notification is created.
+
 **Save conflicts (ticket 21):** no extra endpoint: the `409` of the edit endpoint carries everything the conflict screen needs, so the client makes no second request and a viewer has no new way to read a page. Body: `{code: "conflict", message, current, page, theirs, yours}`. `current` is still the bare version number. `page` is the page as it is now (the same JSON as a `200`: `version`, `title`, `markdown`, `updated_by`, `updated_via`, `updated_at`, `html`). `theirs` is the diff (section 9) from the version the editor started from (`base_version`) to the current one; if that version no longer exists it starts from empty text. `yours` is the diff from the current version to the text that was sent (normalised, as it would be saved). Built in `domain::pages::conflict_view` (editor role, like the save itself), after `update_page` returned `Error::Conflict`; the diff itself is `domain::diff`. The server writes nothing on a conflict. The web editor replaces its body with the conflict screen (DESIGN 5.8): **Keep my text** saves the text again with `base_version` set to `page.version`, which makes a new version on top of theirs (a third save in between gives a fresh conflict screen); **Take their version** (after "Drop your edits?") puts `page.markdown` and `page.title` into the editor and saves nothing; **Copy my text** copies the Markdown. MCP `update_page` keeps the plain conflict error with `current`.
 
 **History and diff (ticket 26):** `GET /api/spaces/{key}/pages/{id}/versions?cursor=&limit=` and `GET /api/spaces/{key}/pages/{id}/diff?from=&to=` need the viewer role (`404` for no role, deleted page, or a page in another space; `401` when unauthenticated). `GET .../versions` lists saved versions newest first with opaque cursor `v1_...` (default limit 50, max 100): `{versions: [{version, title, author, via, summary, created_at}], next_cursor}`. `GET .../diff` compares any two versions using `domain::diff`: `to` defaults to the page's current version when omitted; `from` defaults to `to - 1` when omitted (or `null` with empty base text when `to == 1`). Response: `{from: VersionMeta | null, to: VersionMeta, diff: {inline, lines}}`. Bad version parameters return `422 invalid` only after space visibility passes. Routes: `/s/{key}/p/{id}-{slug}/history` and `/s/{key}/p/{id}-{slug}/diff?from=&to=`.
@@ -726,7 +743,7 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 
 **Comments (ticket 03):** any user with at least the viewer role in a space can read and add comments on live pages (`404` when no role, deleted page or deleted space; `401` when unauthenticated).
 - `GET /api/spaces/{key}/pages/{id}/comments` returns `{comments: [...]}` with top-level comments oldest first, each carrying `replies: [...]` oldest first (one level deep). A soft-deleted top-level comment with live replies remains in place as `{id, parent_id: null, author: null, via: null, html: null, markdown: null, created_at, edited_at: null, deleted: true, replies}`; deleted comments without live replies are omitted.
-- `POST /api/spaces/{key}/pages/{id}/comments` (`{markdown, parent_id?}`) normalises Markdown, renders HTML with the page Markdown renderer (resolving `[[wiki links]]` as the caller), records `via` when an API key acts, calls the no-op auto-watch hook for ticket 04, audits `comment.created`, and returns `201 {comment}`. Empty or whitespace-only `markdown` returns `400` (`bad_request`); bodies over 64 KB (65,536 bytes) return `413` (`payload_too_large`); replying to a reply or to a missing/foreign/deleted parent returns `422` (`invalid`).
+- `POST /api/spaces/{key}/pages/{id}/comments` (`{markdown, parent_id?}`) normalises Markdown, renders HTML with the page Markdown renderer (resolving `[[wiki links]]` as the caller), records `via` when an API key acts, auto-watches the page for the commenter (ticket 04), audits `comment.created`, and returns `201 {comment}`. Empty or whitespace-only `markdown` returns `400` (`bad_request`); bodies over 64 KB (65,536 bytes) return `413` (`payload_too_large`); replying to a reply or to a missing/foreign/deleted parent returns `422` (`invalid`).
 - `PATCH /api/spaces/{key}/pages/{id}/comments/{cid}` (`{markdown}`) allows only the comment author (`403` `forbidden` for everyone else, including space admins, once space visibility passes), sets `edited_at`, audits `comment.updated`, and returns `200 {comment}` (same `400` / `413` validation).
 - `DELETE /api/spaces/{key}/pages/{id}/comments/{cid}` allows the comment author or a space admin (`403` `forbidden` for others), soft-deletes the comment (`deleted_at`), audits `comment.deleted`, and returns `200 {ok: true}`.
 - Comment JSON shape: `{id, parent_id, author: {id, username, display_name} | null, via, html, markdown, created_at, edited_at, deleted}` (plus `replies` on top-level items in `GET`).

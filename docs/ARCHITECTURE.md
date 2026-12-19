@@ -39,6 +39,7 @@ migrations/
   0002_fts.sql         FTS5 virtual table `pages_fts` (title, body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-page backfill
   0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
   0004_space_deleted_by.sql  adds `spaces.deleted_by` REFERENCES users(id) for soft-deleted spaces
+  0009_watch_notify.sql  indexes `watches_page(page_id, user_id)` and partial `notifications_unread_edit` for the edit fan-out and the watcher count
   0008_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
@@ -47,6 +48,7 @@ src/
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH/DELETE /api/spaces/{key}, GET/admin/spaces/deleted, POST /api/admin/spaces/{key}/restore, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
     pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, POST /api/spaces/{key}/pages/{id}/link-mention, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise. Tree: (role check via `pages::tree_space` every time, then a per-space cache of the finished JSON in `AppState.tree_cache`, valid while `Db::tree_gen` is unchanged; `SqliteTx.tree_dirty` is set by every store method that adds, renames, moves, deletes, restores or purges a page, and `Db::write` bumps the generation after commit), POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise.
+    notify.rs          [exists] PUT/DELETE /api/spaces/{key}/pages/{id}/watch, GET /api/me/watches, GET /api/me/notifications, GET /api/me/notifications/count, POST /api/me/notifications/read. Thin handlers calling domain::notify; session or Bearer.
     comments.rs        [exists] GET/POST /api/spaces/{key}/pages/{id}/comments, PATCH/DELETE /api/spaces/{key}/pages/{id}/comments/{cid}. Thin handlers calling domain::comments.
     search.rs          [exists] GET /api/search?q=&space=&limit=&offset=&exact= (adds corrected_query, original_query, partial, comments), GET /api/switch?q=. Thin handlers calling domain::search.
     attachments.rs     [exists] POST/GET /api/spaces/{key}/pages/{id}/attachments, DELETE .../attachments/{aid}, POST .../attachments/{aid}/restore, and GET /files/{sha256}/{filename} (mounted outside `/api`). Upload streams the raw body into `FsBlobs` through `spawn_blocking` writes while hashing, stops at `AppState.max_upload_bytes` (413); serving opens the blob after `domain::attachments::visible_file` and streams it in 64 KB chunks through an `http_body_util` channel body. `attachment_json` is shared with the page JSON.
@@ -62,6 +64,7 @@ src/
     files.rs           `list_attachments` (`page_id`; file name, size, mime, full URL). Same domain function as the API; no upload tool.
     read.rs            `search` (1..50 default 10, plain-text snippet), `page_tree` (O(n) nesting from `pages::get_tree` with `parent_id` and `depth`), `read_page` (by `page_id` or `space` + `title`, reuses `get_page` + `TRIB_BASE_URL` link), `backlinks`, `recent_changes` (`space?`, `since?`, `limit?`), `page_history`, `read_version`
     comments.rs        `list_comments` and `add_comment`: `comments_router`, same domain::comments calls as the JSON API, records `via` and `actor_client`
+    notify.rs          `watch_page`, `unwatch_page`, `list_notifications` (url = `TRIB_BASE_URL` + page path + `#v<n>` or `#comment-<id>`), `mark_notifications_read`: `notify_router`, same domain::notify calls as the JSON API
     tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
     read_tests.rs      [tests only] oneshot tests for the 7 read tools: happy paths, visibility, deleted pages/spaces, invalid inputs
   cli/
@@ -79,7 +82,7 @@ src/
     tokens.rs          [exists] create_token (name rules, unique per person ignoring case, secret `trib_` + 64 hex, only sha256 stored, audited `token.created`), list_tokens, revoke_token (own keys only, `token.revoked`), lookup_token (read-only: refuses revoked keys, deactivated owners and forced password changes), needs_touch (60 s throttle), authenticate_token (lookup plus the throttled `last_used_at` write; the MCP endpoint of ticket 09 uses it). `auth::Client` gained `via` (the key name) and `label()`; every domain function that audits or saves a page reads it from the `Client`, so a key's name becomes the `via` label without any handler passing it. The API's `ClientIp` extractor builds that Client from a Bearer key.
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [exists] list_comments, list_comments_by_id (threaded, oldest first; deleted parents with live replies keep `{deleted: true}` without body or author), create_comment (viewer+, one-level reply check, 64 KB cap, page Markdown renderer, no-op auto_watch_on_comment hook), edit_comment (author only), delete_comment (author or space admin), all writes audited with `space_id` and `via`
-    notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
+    notify.rs          [exists] watch_page, unwatch_page, watched_pages, `auto_watch` (create, edit and comment call it), `Event` (`PageSaved`; tickets 05 and 06 add events) and `notify` (the who-gets-what rule: event to `NoticeKind`, then one `tx.fan_out`), list_notifications (keyset cursor `n1_...`, 1 to 100), unread_count, mark_read (ids or all; others' ids ignored). Writes rows, never sends email.
     diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O
     markdown/          [exists] pure functions over &str, no I/O
       mod.rs           wiki_links(), headings(), shared comrak options; re-exports the interface below
@@ -90,6 +93,7 @@ src/
     mentions.rs        [planned] extract @mentions
   store/
     mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
+    notice.rs          [exists] the NoticeStore port: `NoticeKind` (ordered by precedence), `FanOut`, `InboxQuery`, `Notice`, watch and inbox methods
     contract.rs        [exists] tests every adapter must pass
     sqlite/
       mod.rs           [exists] Db: 1 writer + 1 reader per core (2 to 8, an idle one is taken first), open(), open_in_memory(), migrate(), read()/write()
@@ -99,6 +103,7 @@ src/
       groups.rs        [exists] GroupStore impl
       spaces.rs        [exists] SpaceStore impl
       files.rs         [exists] FileStore impl: attachment rows, newest first, trash flag, `visible_attachment` (role through a direct row or a live group, site admin, live page and space, active user)
+      notice.rs        [exists] NoticeStore impl: watches, `fan_out` (one UPDATE that collapses unread edits, one INSERT ... SELECT from `watches` with the role check in SQL), inbox, unread count, mark read. The shared `VISIBLE` filter and the `WATCHERS` recipient clause live here.
       talk.rs          [exists] TalkStore comment CRUD + FTS5 comment search (`comments_fts`)
     blobs.rs           [exists] `FsBlobs`: `begin()` returns a `BlobWriter` (temp file under `files/tmp/`, sha256 while writing, `finish()` renames it into `<sha[0..2]>/<sha[2..4]>/<sha>` or drops it when the hash is already stored, dropped unfinished it deletes itself) and `open(sha)` (a malformed hash is `None` before any path is built). Sync std I/O.
 ```
@@ -122,7 +127,7 @@ The resolver is a trait (any `Fn(Option<&str>, &str) -> Option<String>` works). 
 
 The port is a few traits grouped by aggregate, not one repository per table. Methods are named for what the domain means, and return domain types. No SQL types, no rows, no `rusqlite::Error` cross it.
 
-Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore + FileStore` (`TalkStore` arrives with its ticket). Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
+Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore + NoticeStore`. Only the methods marked `[implemented]` exist in `src/store/mod.rs`; the rest are `[planned]` for M1 to M3:
 
 ```rust
 // src/store/mod.rs

@@ -12,6 +12,12 @@ You are connected to a Tributary wiki. You act as the person who made your key, 
 - `list_comments`: read threaded comments (`parent_id` and `replies`) on a page you can see.
 - `add_comment`: add a Markdown comment or one-level reply (`parent_id`) on a page you can see.
 
+## Watch and notification tools
+
+- `watch_page` and `unwatch_page`: follow a page you can see. You already follow pages you create, edit or comment on.
+- `list_notifications`: what changed on pages you follow, newest first. Each has a `url` that opens the change. A busy page gives one line, not one per save. You are never told about your own changes.
+- `mark_notifications_read`: pass `ids`, or `all: true`, once you have dealt with them.
+
 ## Content format
 
 Pages are Markdown with Obsidian extensions:
