@@ -6,6 +6,7 @@
 //! `#[tool_router(router = xyz_router, vis = "pub(super)")] impl Wiki { ... }` block and add
 //! `+ Self::xyz_router()` to `Wiki::new`. No other shared file changes.
 
+mod comments;
 mod read;
 mod spaces;
 mod write;
@@ -51,7 +52,10 @@ impl Wiki {
         Self {
             db,
             base_url: base_url.trim_end_matches('/').to_string(),
-            tool_router: Self::spaces_router() + Self::read_router() + Self::write_router(),
+            tool_router: Self::spaces_router()
+                + Self::read_router()
+                + Self::write_router()
+                + Self::comments_router(),
         }
     }
 }

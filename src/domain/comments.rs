@@ -164,7 +164,6 @@ pub fn list_comments(
 }
 
 /// Viewers and above. Resolves a live page by id across visible spaces and lists its threaded comments.
-#[allow(dead_code)]
 pub fn list_comments_by_id(
     tx: &mut dyn Tx,
     actor: &User,

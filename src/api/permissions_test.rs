@@ -861,6 +861,11 @@ async fn mcp_write_tools_match_the_api_rows() {
             json!({ "page_id": 1, "base_version": 1, "markdown": "edited" }),
         ),
         ("move a page", "move_page", json!({ "page_id": 1 })),
+        (
+            "comment and reply",
+            "add_comment",
+            json!({ "page_id": 1, "markdown": "hi" }),
+        ),
     ];
     for (action, tool, args) in cases {
         let row = rows.iter().find(|r| r.action == action).unwrap();
@@ -942,6 +947,7 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         "read the page tree" => vec![("page_tree", json!({ "space": "eng" }))],
         "read page history" => vec![("page_history", json!({ "page_id": 1 }))],
         "read page diff" => vec![("read_version", json!({ "page_id": 1, "version": 1 }))],
+        "read comments" => vec![("list_comments", json!({ "page_id": 1 }))],
         "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
         _ => Vec::new(),
     }
@@ -1057,5 +1063,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 9 * ACTORS.len());
+    assert_eq!(ran, 10 * ACTORS.len());
 }

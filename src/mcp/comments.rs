@@ -1,0 +1,304 @@
+//! `list_comments` and `add_comment`. They call the same domain functions as the JSON API,
+//! as the key's owner, so a comment records "via <key name>" and audits `actor_via` and
+//! `actor_client` with `space_id`.
+
+use rmcp::handler::server::wrapper::{Json, Parameters};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::{ErrorData, schemars, tool, tool_router};
+use serde::{Deserialize, Serialize};
+
+use super::{Wiki, tool_error};
+use crate::api::now;
+use crate::domain::comments::{self, CommentView};
+use crate::domain::pages;
+use crate::domain::spaces::Role;
+use crate::domain::{CommentId, PageId};
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct ListCommentsParams {
+    /// Page id.
+    page_id: i64,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct AddCommentParams {
+    /// Page id.
+    page_id: i64,
+    /// Comment body in Markdown (up to 64 KB).
+    markdown: String,
+    /// Optional top-level comment id to reply to. Replies are one level deep.
+    parent_id: Option<i64>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CommentAuthorItem {
+    id: i64,
+    username: String,
+    display_name: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CommentItem {
+    id: i64,
+    parent_id: Option<i64>,
+    author: Option<CommentAuthorItem>,
+    via: Option<String>,
+    markdown: Option<String>,
+    created_at: i64,
+    edited_at: Option<i64>,
+    deleted: bool,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CommentThreadItem {
+    id: i64,
+    parent_id: Option<i64>,
+    author: Option<CommentAuthorItem>,
+    via: Option<String>,
+    markdown: Option<String>,
+    created_at: i64,
+    edited_at: Option<i64>,
+    deleted: bool,
+    replies: Vec<CommentItem>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct ListCommentsOutput {
+    page_id: i64,
+    comments: Vec<CommentThreadItem>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AddCommentOutput {
+    comment_id: i64,
+}
+
+fn comment_item(c: CommentView) -> CommentItem {
+    CommentItem {
+        id: c.id.0,
+        parent_id: c.parent_id.map(|p| p.0),
+        author: c.author.map(|a| CommentAuthorItem {
+            id: a.id.0,
+            username: a.username,
+            display_name: a.display_name,
+        }),
+        via: c.via,
+        markdown: c.markdown,
+        created_at: c.created_at,
+        edited_at: c.edited_at,
+        deleted: c.deleted,
+    }
+}
+
+#[tool_router(router = comments_router, vis = "pub(super)")]
+impl Wiki {
+    #[tool(
+        description = "List threaded comments on a page you can see, oldest first, with one level of replies.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_comments(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(params): Parameters<ListCommentsParams>,
+    ) -> Result<Json<ListCommentsOutput>, ErrorData> {
+        let (user, _client) = self.acting(&context).await?;
+        let threads = self
+            .db
+            .read(move |tx| comments::list_comments_by_id(tx, &user, PageId(params.page_id)))
+            .await
+            .map_err(tool_error)?;
+        Ok(Json(ListCommentsOutput {
+            page_id: params.page_id,
+            comments: threads
+                .into_iter()
+                .map(|t| {
+                    let c = comment_item(t.comment);
+                    CommentThreadItem {
+                        id: c.id,
+                        parent_id: c.parent_id,
+                        author: c.author,
+                        via: c.via,
+                        markdown: c.markdown,
+                        created_at: c.created_at,
+                        edited_at: c.edited_at,
+                        deleted: c.deleted,
+                        replies: t.replies.into_iter().map(comment_item).collect(),
+                    }
+                })
+                .collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Add a comment or a one-level reply (parent_id) on a page you can see. Any space role including viewer can comment. Returns the new comment_id."
+    )]
+    async fn add_comment(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(params): Parameters<AddCommentParams>,
+    ) -> Result<Json<AddCommentOutput>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let view = self
+            .db
+            .write(move |tx| {
+                let page_id = PageId(params.page_id);
+                let key = pages::page_space_key(tx, &user, page_id, Role::Viewer)?;
+                comments::create_comment(
+                    tx,
+                    &user,
+                    &key,
+                    page_id,
+                    params.parent_id.map(CommentId),
+                    &params.markdown,
+                    &client,
+                    now(),
+                )
+            })
+            .await
+            .map_err(tool_error)?;
+        Ok(Json(AddCommentOutput {
+            comment_id: view.id.0,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+
+    use crate::domain::CommentId;
+    use crate::domain::auth::Client;
+    use crate::domain::comments::{create_comment, delete_comment};
+    use crate::domain::pages::{create_page, delete_page};
+    use crate::domain::spaces::delete_space;
+    use crate::mcp::tests::{Fixture, fixture, mcp};
+
+    async fn call(f: &Fixture, tool: &str, args: Value) -> (StatusCode, Value) {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        });
+        let (s, v, _) = mcp(&f.app, Some(&f.key), &[], body).await;
+        (s, v)
+    }
+
+    #[tokio::test]
+    async fn add_and_list_comments_record_via_thread_replies_and_enforce_visibility() {
+        let f = fixture().await;
+        // Bob is viewer in eng and has no role in ops.
+        let (eng_page, ops_page, deleted_page, archived_page, alice_c) =
+            f.db.write(|tx| {
+                let a = tx.user_by_name("alice")?.unwrap();
+                let c = Client::web(None);
+                let eng_p = create_page(tx, &a, "eng", None, "Runbook", "body", "", &c, 5)?;
+                let ops_p = create_page(tx, &a, "ops", None, "Secret", "body", "", &c, 5)?;
+                let del_p = create_page(tx, &a, "eng", None, "Gone", "body", "", &c, 5)?;
+                delete_page(tx, &a, "eng", del_p.page.id, &c, 6)?;
+                crate::domain::spaces::create_space(tx, &a, "old", "Old", &c, 6)?;
+                let old_p = create_page(tx, &a, "old", None, "Old", "body", "", &c, 7)?;
+                delete_space(tx, &a, "old", &c, 8)?;
+                let ac =
+                    create_comment(tx, &a, "eng", eng_p.page.id, None, "Parent by Alice", &c, 9)?;
+                Ok((
+                    eng_p.page.id,
+                    ops_p.page.id,
+                    del_p.page.id,
+                    old_p.page.id,
+                    ac.id,
+                ))
+            })
+            .await
+            .unwrap();
+
+        // Initialize so actor_client is recorded.
+        mcp(
+            &f.app,
+            Some(&f.key),
+            &[],
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": { "name": "claude-code", "version": "2.1" } },
+            }),
+        )
+        .await;
+
+        // Viewer adds a reply using the API key -> records via = "Claude Code" and space_id.
+        let (s, added) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "Reply via MCP", "parent_id": alice_c.0 }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let reply_id = added["result"]["structuredContent"]["comment_id"]
+            .as_i64()
+            .unwrap();
+
+        // Reply to a reply is rejected.
+        let (_, nested) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "Too deep", "parent_id": reply_id }),
+        )
+        .await;
+        assert_eq!(nested["error"]["code"], -32602);
+
+        // Soft-delete Alice's parent -> stays as {deleted: true} with Bob's live reply.
+        f.db.write(move |tx| {
+            let a = tx.user_by_name("alice")?.unwrap();
+            delete_comment(tx, &a, "eng", eng_page, alice_c, &Client::web(None), 12)
+        })
+        .await
+        .unwrap();
+
+        let (s, listed) = call(&f, "list_comments", json!({ "page_id": eng_page.0 })).await;
+        assert_eq!(s, StatusCode::OK);
+        let comments = listed["result"]["structuredContent"]["comments"]
+            .as_array()
+            .unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0]["id"], alice_c.0);
+        assert_eq!(comments[0]["deleted"], true);
+        assert!(comments[0]["author"].is_null());
+        assert_eq!(comments[0]["replies"].as_array().unwrap().len(), 1);
+        assert_eq!(comments[0]["replies"][0]["id"], reply_id);
+        assert_eq!(comments[0]["replies"][0]["via"], "Claude Code");
+        assert_eq!(comments[0]["replies"][0]["markdown"], "Reply via MCP\n");
+
+        // Audit event carries actor_via, actor_client and space_id.
+        let events = f.db.read(|tx| tx.audit_events(20)).await.unwrap();
+        let created = events
+            .iter()
+            .find(|e| e.event.action == "comment.created" && e.event.target_id == Some(reply_id))
+            .unwrap();
+        assert_eq!(created.event.actor_via.as_deref(), Some("Claude Code"));
+        assert_eq!(created.event.actor_client.as_deref(), Some("claude-code"));
+        assert!(created.event.space_id.is_some());
+
+        // Visibility: no role (ops), deleted page, deleted space and missing page all look identical.
+        let (_, missing) = call(&f, "list_comments", json!({ "page_id": 99999 })).await;
+        for id in [ops_page.0, deleted_page.0, archived_page.0, 99999] {
+            let (_, r1) = call(&f, "list_comments", json!({ "page_id": id })).await;
+            assert_eq!(r1["error"], missing["error"], "list_comments id={id}");
+            let (_, r2) = call(
+                &f,
+                "add_comment",
+                json!({ "page_id": id, "markdown": "hi" }),
+            )
+            .await;
+            assert_eq!(r2["error"], missing["error"], "add_comment id={id}");
+        }
+
+        // Empty comment is rejected.
+        let (_, empty) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "   " }),
+        )
+        .await;
+        assert_eq!(empty["error"]["code"], -32602);
+        let _ = CommentId(reply_id);
+    }
+}
