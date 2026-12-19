@@ -46,6 +46,7 @@ pub fn run(open: impl Fn() -> Db) {
         comments_crud_soft_delete_and_search(&open).await;
         watches_are_idempotent_counted_and_filtered_by_visibility(&open).await;
         notifications_fan_out_collapse_inbox_and_visibility(&open).await;
+        notifications_direct_recipients_and_precedence(&open).await;
     });
 }
 
@@ -3770,6 +3771,7 @@ async fn notifications_fan_out_collapse_inbox_and_visibility(open: &impl Fn() ->
         actor,
         via: via.map(String::from),
         now,
+        direct: Vec::new(),
     };
     let inbox = |db: &Db, user, admin, unread_only, before, limit| {
         let (db, q) = (
@@ -3933,4 +3935,224 @@ async fn notifications_fan_out_collapse_inbox_and_visibility(open: &impl Fn() ->
         .await
         .unwrap();
     assert_eq!(n, 1);
+}
+
+async fn notifications_direct_recipients_and_precedence(open: &impl Fn() -> Db) {
+    use crate::domain::spaces::Role;
+    use crate::store::{FanOut, InboxQuery, NoticeKind};
+    let db = open();
+    let (alice, bob, carol, doc, _hr_doc) = seed_watchers(&db).await;
+    let (dave, cid) = db
+        .write(move |tx| {
+            let dave = tx.create_user(&NewUser {
+                username: "dave".into(),
+                display_name: "Dave".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let gid = tx.create_group(&NewGroup {
+                name: "Writers".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(gid, dave)?;
+            let eng = tx.space_for(alice, true, "eng")?.unwrap().space.id;
+            tx.set_group_role(eng, gid, Role::Editor)?;
+            tx.watch(bob, doc)?;
+            let cid = tx.add_comment(&NewComment {
+                page_id: doc,
+                parent_id: None,
+                author_id: alice,
+                via: None,
+                body: "hi".into(),
+                now: 150,
+            })?;
+            Ok((dave, cid))
+        })
+        .await
+        .unwrap();
+
+    let inbox = |db: &Db, user, admin| {
+        let (db, q) = (
+            db.clone(),
+            InboxQuery {
+                user,
+                site_admin: admin,
+                unread_only: false,
+                before: None,
+                limit: 50,
+            },
+        );
+        async move { db.read(move |tx| tx.notifications(&q)).await.unwrap() }
+    };
+
+    // bob watches (Comment) and is in direct twice (Reply and Comment): gets one Reply.
+    // dave does not watch, has role via live group: gets Reply.
+    // alice (actor) and carol (no role) get nothing.
+    let n = db
+        .write(move |tx| {
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Comment,
+                page: doc,
+                comment: Some(cid),
+                version: None,
+                actor: alice,
+                via: Some("Claude Code".into()),
+                now: 200,
+                direct: vec![
+                    (dave, NoticeKind::Reply),
+                    (bob, NoticeKind::Comment),
+                    (bob, NoticeKind::Reply),
+                    (alice, NoticeKind::Reply),
+                    (carol, NoticeKind::Reply),
+                ],
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+
+    let bob_rows = inbox(&db, bob, false).await;
+    assert_eq!(bob_rows.len(), 1);
+    assert_eq!(
+        (
+            bob_rows[0].kind,
+            bob_rows[0].comment,
+            bob_rows[0].version,
+            bob_rows[0].via.as_deref()
+        ),
+        (NoticeKind::Reply, Some(cid), None, Some("Claude Code"))
+    );
+    let dave_rows = inbox(&db, dave, false).await;
+    assert_eq!(dave_rows.len(), 1);
+    assert_eq!(
+        (dave_rows[0].kind, dave_rows[0].comment),
+        (NoticeKind::Reply, Some(cid))
+    );
+    assert!(inbox(&db, alice, true).await.is_empty());
+    assert!(inbox(&db, carol, false).await.is_empty());
+
+    // Deactivated direct recipient gets nothing.
+    db.write(move |tx| tx.set_deactivated(dave, Some(205)))
+        .await
+        .unwrap();
+    let n = db
+        .write(move |tx| {
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Comment,
+                page: doc,
+                comment: Some(cid),
+                version: None,
+                actor: alice,
+                via: None,
+                now: 206,
+                direct: vec![(dave, NoticeKind::Reply)],
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 1); // bob only (as watcher Comment)
+    db.write(move |tx| tx.set_deactivated(dave, None))
+        .await
+        .unwrap();
+    assert_eq!(inbox(&db, dave, false).await.len(), 1);
+
+    // Edit collapsing still works when comment/reply rows exist, and skips a recipient whose
+    // direct kind on that edit is greater (Mention > Edit).
+    db.write(move |tx| {
+        tx.fan_out(&FanOut {
+            kind: NoticeKind::Edit,
+            page: doc,
+            comment: None,
+            version: Some(2),
+            actor: alice,
+            via: None,
+            now: 210,
+            direct: Vec::new(),
+        })
+    })
+    .await
+    .unwrap();
+    let n = db
+        .write(move |tx| {
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Edit,
+                page: doc,
+                comment: None,
+                version: Some(3),
+                actor: alice,
+                via: None,
+                now: 220,
+                direct: vec![(bob, NoticeKind::Mention)],
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 1); // bob got Mention, did not collapse v2 Edit
+    let bob_rows = inbox(&db, bob, false).await;
+    assert_eq!(
+        bob_rows
+            .iter()
+            .map(|r| (r.kind, r.version))
+            .collect::<Vec<_>>(),
+        [
+            (NoticeKind::Mention, Some(3)),
+            (NoticeKind::Edit, Some(2)),
+            (NoticeKind::Comment, None),
+            (NoticeKind::Reply, None),
+        ]
+    );
+
+    let n = db
+        .write(move |tx| {
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Edit,
+                page: doc,
+                comment: None,
+                version: Some(4),
+                actor: alice,
+                via: None,
+                now: 230,
+                direct: Vec::new(),
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let bob_rows = inbox(&db, bob, false).await;
+    assert_eq!(
+        bob_rows
+            .iter()
+            .map(|r| (r.kind, r.version))
+            .collect::<Vec<_>>(),
+        [
+            (NoticeKind::Edit, Some(4)),
+            (NoticeKind::Mention, Some(3)),
+            (NoticeKind::Comment, None),
+            (NoticeKind::Reply, None),
+        ]
+    );
+
+    // If direct has a lower kind than watcher_kind, a watcher gets watcher_kind (not two rows)
+    // and a non-watcher gets the direct kind.
+    let n = db
+        .write(move |tx| {
+            tx.fan_out(&FanOut {
+                kind: NoticeKind::Reply,
+                page: doc,
+                comment: Some(cid),
+                version: None,
+                actor: alice,
+                via: None,
+                now: 240,
+                direct: vec![(bob, NoticeKind::Comment), (dave, NoticeKind::Comment)],
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(inbox(&db, bob, false).await[0].kind, NoticeKind::Reply);
+    assert_eq!(inbox(&db, dave, false).await[0].kind, NoticeKind::Comment);
 }

@@ -50,7 +50,9 @@ pub struct WatchedPage {
     pub slug: String,
 }
 
-/// One event told to every watcher of `page` except `actor`.
+/// One event told to every watcher of `page` (with `kind`) and any explicit recipients in
+/// `direct`, never `actor`. When a person is reached both as a watcher and via `direct` (or
+/// listed more than once in `direct`), they receive at most one row with the greatest `NoticeKind`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FanOut {
     pub kind: NoticeKind,
@@ -61,6 +63,9 @@ pub struct FanOut {
     /// The key name when an agent acted, `None` for the browser.
     pub via: Option<String>,
     pub now: i64,
+    /// Explicit recipients with their own kind (e.g. parent comment author with `Reply`,
+    /// or mentioned users with `Mention`). Filtered by the same SQL visibility check as watchers.
+    pub direct: Vec<(UserId, NoticeKind)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,11 +106,13 @@ pub trait NoticeStore {
     /// Live pages in live spaces where the user still has a role, by title.
     fn watched_pages(&mut self, user: UserId, site_admin: bool) -> Result<Vec<WatchedPage>>;
 
-    /// Notifies the watchers of `f.page` in two set-based statements, not a loop. Recipients:
-    /// active watchers other than the actor who still have a role in the live space of a live
-    /// page. An `Edit` is collapsed: a recipient with an unread `edit` on the page has that row
-    /// updated (version, actor, via, time) instead of getting a second one. Returns the number
-    /// of rows inserted or updated.
+    /// Notifies the watchers of `f.page` (set-based) plus any explicit recipients in `f.direct`.
+    /// Recipients: active users other than `f.actor` who still have a role in the live space of a
+    /// live page. Each recipient gets at most one row with the greatest `NoticeKind` across
+    /// `f.kind` (for watchers) and `f.direct`. An `Edit` is collapsed: a watcher with an unread
+    /// `edit` on the page (who is not overridden by a greater kind in `f.direct`) has that row
+    /// updated (version, actor, via, time) instead of getting a second one. Returns the number of
+    /// rows inserted or updated.
     fn fan_out(&mut self, f: &FanOut) -> Result<u32>;
     /// The user's notifications, newest first, only for live pages in live spaces they can see.
     fn notifications(&mut self, q: &InboxQuery) -> Result<Vec<Notice>>;

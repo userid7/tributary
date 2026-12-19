@@ -1,5 +1,14 @@
 //! Watches, notifications and the inbox (SPEC sections 8 and 11). Sync and I/O free: the
 //! caller passes `now`. Permission checks live here; the store only does the set-based SQL.
+//!
+//! Each `Event` maps to a watcher `NoticeKind` plus optional explicit recipients in
+//! `FanOut::direct`:
+//! - `PageSaved` notifies watchers with `NoticeKind::Edit`.
+//! - `CommentAdded` notifies watchers with `NoticeKind::Comment` and, when `parent_author` is
+//!   `Some`, puts that author in `direct` with `NoticeKind::Reply`.
+//! - Ticket 06 (`@mentions`) will pass mentioned user ids in `FanOut::direct` with
+//!   `NoticeKind::Mention` (on both page saves and comments) with no new store mechanism;
+//!   `FanOut` deduplicates by user keeping the greatest `NoticeKind`.
 
 use crate::domain::auth::Client;
 use crate::domain::spaces::{self, Role};
@@ -38,13 +47,20 @@ pub(crate) fn auto_watch(tx: &mut dyn Tx, user: UserId, page: PageId) -> Result<
 }
 
 /// Something that happened, which may tell people about it. This is the one place that says who
-/// hears what: tickets 05 (comments, replies) and 06 (mentions) add events here, each mapped to
-/// a `NoticeKind`. `NoticeKind`'s order is the precedence (mention > reply > comment > edit): an
-/// event that reaches the same person two ways gives them only the greatest.
+/// hears what: ticket 05 adds comments and replies here, and ticket 06 adds mentions in `direct`,
+/// each mapped to a `NoticeKind`. `NoticeKind`'s order is the precedence
+/// (mention > reply > comment > edit): an event that reaches the same person two ways gives them
+/// only the greatest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// A page was saved as `version`: by hand, by an agent, or by restoring an old version.
     PageSaved { page: PageId, version: u32 },
+    /// A comment (or reply, when `parent_author` is `Some`) was added to `page`.
+    CommentAdded {
+        page: PageId,
+        comment: CommentId,
+        parent_author: Option<UserId>,
+    },
 }
 
 impl Event {
@@ -52,12 +68,26 @@ impl Event {
     pub fn watcher_kind(&self) -> NoticeKind {
         match self {
             Event::PageSaved { .. } => NoticeKind::Edit,
+            Event::CommentAdded { .. } => NoticeKind::Comment,
         }
     }
 
     fn fan_out(&self, actor: &User, client: &Client, now: i64) -> FanOut {
-        let (page, version, comment): (PageId, Option<u32>, Option<CommentId>) = match *self {
-            Event::PageSaved { page, version } => (page, Some(version), None),
+        let (page, version, comment, direct) = match *self {
+            Event::PageSaved { page, version } => (page, Some(version), None, Vec::new()),
+            Event::CommentAdded {
+                page,
+                comment,
+                parent_author,
+            } => (
+                page,
+                None,
+                Some(comment),
+                parent_author
+                    .into_iter()
+                    .map(|u| (u, NoticeKind::Reply))
+                    .collect(),
+            ),
         };
         FanOut {
             kind: self.watcher_kind(),
@@ -67,6 +97,7 @@ impl Event {
             actor: actor.id,
             via: client.via.clone(),
             now,
+            direct,
         }
     }
 }
@@ -167,9 +198,10 @@ pub fn mark_read(
 mod tests {
     use super::*;
     use crate::domain::auth::{Client, create_user};
-    use crate::domain::comments::create_comment;
+    use crate::domain::comments::{create_comment, delete_comment, edit_comment};
+    use crate::domain::groups::{add_member, create_group};
     use crate::domain::pages::{create_page, delete_page, update_page};
-    use crate::domain::spaces::{create_space, set_member_role};
+    use crate::domain::spaces::{create_space, set_group_role, set_member_role};
     use crate::store::sqlite::Db;
     use crate::store::{InboxQuery, NoticeKind, block_on};
 
@@ -527,5 +559,337 @@ mod tests {
             .watcher_kind(),
             NoticeKind::Edit
         );
+        assert_eq!(
+            Event::CommentAdded {
+                page: PageId(1),
+                comment: CommentId(7),
+                parent_author: None,
+            }
+            .watcher_kind(),
+            NoticeKind::Comment
+        );
+    }
+
+    #[test]
+    fn comment_notifies_watchers_except_actor_and_their_own_agent() {
+        block_on(async {
+            let w = world().await;
+            let page = w.eng_page;
+            // alice (creator) and bob watch; carol, dave, erin, nobody do not.
+            w.db.write({
+                let bob = w.bob.clone();
+                move |tx| watch_page(tx, &bob, "eng", page)
+            })
+            .await
+            .unwrap();
+
+            // carol comments from the browser: alice and bob hear; carol and non-watchers do not.
+            let carol = w.carol.clone();
+            let c1 =
+                w.db.write(move |tx| {
+                    create_comment(
+                        tx,
+                        &carol,
+                        "eng",
+                        page,
+                        None,
+                        "First",
+                        &Client::web(None),
+                        10,
+                    )
+                })
+                .await
+                .unwrap();
+            for u in [&w.alice, &w.bob] {
+                let n = inbox(&w.db, u).await;
+                assert_eq!(n.len(), 1, "{}", u.username);
+                assert_eq!(n[0].kind, NoticeKind::Comment);
+                assert_eq!(n[0].comment, Some(c1.id));
+                assert_eq!(n[0].version, None);
+                assert_eq!(n[0].actor_username, "carol");
+                assert_eq!(n[0].via, None);
+            }
+            assert!(inbox(&w.db, &w.carol).await.is_empty());
+            assert!(inbox(&w.db, &w.erin).await.is_empty());
+            assert!(inbox(&w.db, &w.nobody).await.is_empty());
+
+            // carol's own agent comments next: carol (now watching) still hears nothing;
+            // alice and bob get a second row with via = "Claude Code".
+            let carol = w.carol.clone();
+            let c2 =
+                w.db.write(move |tx| {
+                    create_comment(
+                        tx,
+                        &carol,
+                        "eng",
+                        page,
+                        None,
+                        "From agent",
+                        &Client::key(None, "Claude Code".into()),
+                        20,
+                    )
+                })
+                .await
+                .unwrap();
+            assert!(inbox(&w.db, &w.carol).await.is_empty());
+            let alice_inbox = inbox(&w.db, &w.alice).await;
+            assert_eq!(alice_inbox.len(), 2);
+            assert_eq!(alice_inbox[0].comment, Some(c2.id));
+            assert_eq!(alice_inbox[0].via.as_deref(), Some("Claude Code"));
+            assert_eq!(alice_inbox[1].comment, Some(c1.id));
+        });
+    }
+
+    #[test]
+    fn reply_notifies_parent_author_even_unwatched_and_only_reply_when_watching() {
+        block_on(async {
+            let w = world().await;
+            let page = w.eng_page;
+            // erin comments on the page, then unwatches so she is NOT a watcher.
+            let erin = w.erin.clone();
+            let parent =
+                w.db.write(move |tx| {
+                    let c = create_comment(
+                        tx,
+                        &erin,
+                        "eng",
+                        page,
+                        None,
+                        "Question",
+                        &Client::web(None),
+                        10,
+                    )?;
+                    unwatch_page(tx, &erin, "eng", page)?;
+                    Ok(c)
+                })
+                .await
+                .unwrap();
+            // dave watches the page.
+            let dave = w.dave.clone();
+            w.db.write(move |tx| watch_page(tx, &dave, "eng", page))
+                .await
+                .unwrap();
+
+            // bob replies to erin's comment:
+            // - erin (not watching) gets Reply
+            // - alice, dave (watchers) get Comment
+            // - bob (actor) gets nothing
+            let bob = w.bob.clone();
+            let r1 =
+                w.db.write(move |tx| {
+                    create_comment(
+                        tx,
+                        &bob,
+                        "eng",
+                        page,
+                        Some(parent.id),
+                        "Answer",
+                        &Client::web(None),
+                        20,
+                    )
+                })
+                .await
+                .unwrap();
+            let erin_inbox = inbox(&w.db, &w.erin).await;
+            assert_eq!(erin_inbox.len(), 1);
+            assert_eq!(erin_inbox[0].kind, NoticeKind::Reply);
+            assert_eq!(erin_inbox[0].comment, Some(r1.id));
+            assert_eq!(erin_inbox[0].version, None);
+
+            for (u, expected_len) in [(&w.alice, 2), (&w.dave, 1)] {
+                let n = inbox(&w.db, u).await;
+                assert_eq!(n.len(), expected_len, "{}", u.username);
+                assert_eq!(n[0].kind, NoticeKind::Comment);
+                assert_eq!(n[0].comment, Some(r1.id));
+            }
+            assert!(inbox(&w.db, &w.bob).await.is_empty());
+
+            // Now erin watches the page and carol replies to erin's comment:
+            // erin gets ONLY Reply (not Comment + Reply).
+            let erin = w.erin.clone();
+            w.db.write(move |tx| watch_page(tx, &erin, "eng", page))
+                .await
+                .unwrap();
+            let carol = w.carol.clone();
+            let r2 =
+                w.db.write(move |tx| {
+                    create_comment(
+                        tx,
+                        &carol,
+                        "eng",
+                        page,
+                        Some(parent.id),
+                        "Follow-up",
+                        &Client::web(None),
+                        30,
+                    )
+                })
+                .await
+                .unwrap();
+            let erin_inbox = inbox(&w.db, &w.erin).await;
+            assert_eq!(erin_inbox.len(), 2);
+            assert_eq!(erin_inbox[0].kind, NoticeKind::Reply);
+            assert_eq!(erin_inbox[0].comment, Some(r2.id));
+
+            // Replying to your own comment (even via your own agent) never notifies yourself.
+            let erin = w.erin.clone();
+            w.db.write(move |tx| {
+                create_comment(
+                    tx,
+                    &erin,
+                    "eng",
+                    page,
+                    Some(parent.id),
+                    "Self reply",
+                    &Client::key(None, "Claude Code".into()),
+                    40,
+                )
+            })
+            .await
+            .unwrap();
+            assert_eq!(inbox(&w.db, &w.erin).await.len(), 2);
+        });
+    }
+
+    #[test]
+    fn comment_notifications_respect_access_deactivation_and_group_roles() {
+        block_on(async {
+            let w = world().await;
+            let (page, eng) = (w.eng_page, SpaceId(1));
+
+            // Give nobody access to eng through a group role, and watch the page.
+            // dave (watcher) is deactivated; erin (parent author) loses her role.
+            let (alice, erin, dave, nobody) = (
+                w.alice.clone(),
+                w.erin.clone(),
+                w.dave.clone(),
+                w.nobody.clone(),
+            );
+            let parent =
+                w.db.write(move |tx| {
+                    let c = create_comment(
+                        tx,
+                        &erin,
+                        "eng",
+                        page,
+                        None,
+                        "Parent",
+                        &Client::web(None),
+                        10,
+                    )?;
+                    let g = create_group(tx, &alice, "Readers", "", &Client::web(None), 11)?;
+                    add_member(tx, &alice, g.group.id, "nobody", &Client::web(None), 11)?;
+                    set_group_role(
+                        tx,
+                        &alice,
+                        "eng",
+                        g.group.id,
+                        Role::Viewer,
+                        &Client::web(None),
+                        11,
+                    )?;
+                    watch_page(tx, &nobody, "eng", page)?;
+                    watch_page(tx, &dave, "eng", page)?;
+                    tx.set_deactivated(dave.id, Some(12))?;
+                    tx.remove_user_role(eng, erin.id)?;
+                    Ok(c)
+                })
+                .await
+                .unwrap();
+
+            // carol replies to erin's comment:
+            // - nobody (watching via group role) gets Comment
+            // - dave (deactivated) and erin (lost access) get nothing
+            let carol = w.carol.clone();
+            w.db.write(move |tx| {
+                create_comment(
+                    tx,
+                    &carol,
+                    "eng",
+                    page,
+                    Some(parent.id),
+                    "Reply",
+                    &Client::web(None),
+                    20,
+                )
+            })
+            .await
+            .unwrap();
+
+            let nobody_inbox = inbox(&w.db, &w.nobody).await;
+            assert_eq!(nobody_inbox.len(), 1);
+            assert_eq!(nobody_inbox[0].kind, NoticeKind::Comment);
+
+            // Restore dave and erin: nothing was stored for them while deactivated / without role.
+            let (dave, erin) = (w.dave.clone(), w.erin.clone());
+            w.db.write(move |tx| {
+                tx.set_deactivated(dave.id, None)?;
+                tx.set_user_role(eng, erin.id, Role::Viewer)
+            })
+            .await
+            .unwrap();
+            assert!(inbox(&w.db, &w.dave).await.is_empty());
+            assert!(inbox(&w.db, &w.erin).await.is_empty());
+        });
+    }
+
+    #[test]
+    fn edit_collapsing_still_works_with_comment_rows_and_comment_edit_delete_notify_nobody() {
+        block_on(async {
+            let w = world().await;
+            let page = w.eng_page;
+            save(&w.db, &w.carol, Client::web(None), page, "two", 1, 10).await;
+
+            // carol comments: alice gets a separate comment row (does not overwrite her unread edit).
+            let carol = w.carol.clone();
+            let c1 =
+                w.db.write(move |tx| {
+                    create_comment(
+                        tx,
+                        &carol,
+                        "eng",
+                        page,
+                        None,
+                        "Hello",
+                        &Client::web(None),
+                        20,
+                    )
+                })
+                .await
+                .unwrap();
+
+            // dave edits: collapses into alice's unread edit row; comment row stays untouched.
+            save(&w.db, &w.dave, Client::web(None), page, "three", 2, 30).await;
+            let n = inbox(&w.db, &w.alice).await;
+            assert_eq!(n.len(), 2);
+            assert_eq!(
+                (n[0].kind, n[0].version, n[0].actor_username.as_str()),
+                (NoticeKind::Edit, Some(3), "dave")
+            );
+            assert_eq!(
+                (n[1].kind, n[1].comment, n[1].actor_username.as_str()),
+                (NoticeKind::Comment, Some(c1.id), "carol")
+            );
+
+            // Editing or deleting a comment notifies nobody.
+            let (carol, alice) = (w.carol.clone(), w.alice.clone());
+            w.db.write(move |tx| {
+                edit_comment(
+                    tx,
+                    &carol,
+                    "eng",
+                    page,
+                    c1.id,
+                    "Edited",
+                    &Client::web(None),
+                    40,
+                )?;
+                delete_comment(tx, &alice, "eng", page, c1.id, &Client::web(None), 50)
+            })
+            .await
+            .unwrap();
+            assert_eq!(inbox(&w.db, &w.alice).await.len(), 2);
+            assert_eq!(inbox(&w.db, &w.dave).await.len(), 0);
+        });
     }
 }

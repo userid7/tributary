@@ -387,4 +387,76 @@ mod tests {
         let (_, v) = call(&f, "list_notifications", json!({})).await;
         assert_eq!(v["result"]["structuredContent"]["notifications"], json!([]));
     }
+
+    #[tokio::test]
+    async fn add_comment_notifies_and_list_notifications_links_to_comment_anchor() {
+        use crate::domain::comments::create_comment;
+        use crate::domain::tokens::create_token;
+        let f = fixture().await;
+        // Alice creates a page and a top-level comment, then unwatches so she relies on
+        // reply delivery when Bob replies via MCP. Also mint a key for Alice to read her inbox.
+        let (eng, alice_c, alice_key) =
+            f.db.write(|tx| {
+                let a = tx.user_by_name("alice")?.unwrap();
+                let c = Client::web(None);
+                let p = create_page(tx, &a, "eng", None, "Runbook", "b", "", &c, 5)?;
+                let ac = create_comment(tx, &a, "eng", p.page.id, None, "Question", &c, 6)?;
+                crate::domain::notify::unwatch_page(tx, &a, "eng", p.page.id)?;
+                let (_, key) = create_token(tx, &a, "Alice MCP", &c, 7)?;
+                Ok((p.page.id, ac.id, key))
+            })
+            .await
+            .unwrap();
+
+        // Bob replies via MCP add_comment using his key "Claude Code".
+        let (s, added) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng.0, "markdown": "Answer via MCP", "parent_id": alice_c.0 }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let reply_id = added["result"]["structuredContent"]["comment_id"]
+            .as_i64()
+            .unwrap();
+
+        // Bob (the actor's own agent) gets nothing.
+        let (_, bob_v) = call(&f, "list_notifications", json!({})).await;
+        assert_eq!(
+            bob_v["result"]["structuredContent"]["notifications"],
+            json!([])
+        );
+
+        // Alice gets a "reply" notification with comment_id, via "Claude Code", and url ending in #comment-<id>.
+        let (s, alice_v, _) = mcp(
+            &f.app,
+            Some(&alice_key),
+            &[],
+            json!({
+                "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                "params": { "name": "list_notifications", "arguments": {} },
+            }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let list = alice_v["result"]["structuredContent"]["notifications"]
+            .as_array()
+            .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["kind"], "reply");
+        assert_eq!(list[0]["comment_id"], reply_id);
+        assert_eq!(list[0]["version"], Value::Null);
+        assert_eq!(list[0]["via"], "Claude Code");
+        assert_eq!(
+            list[0]["actor"],
+            json!({ "username": "bob", "display_name": "Bob" })
+        );
+        assert_eq!(
+            list[0]["url"],
+            format!(
+                "https://wiki.example.com/s/eng/p/{}-runbook#comment-{}",
+                eng.0, reply_id
+            )
+        );
+    }
 }
