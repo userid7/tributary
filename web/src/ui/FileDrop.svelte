@@ -51,13 +51,15 @@
     active = false
     if (files.length === 0) return
     if (disabled) {
-      ondisabledrop?.(files)
+      ondisabledrop?.(files, event)
       return
     }
-    onfiles?.(files)
+    onfiles?.(files, event)
   }
 
   function handlePaste(event) {
+    // The editor takes pasted files itself (it knows the cursor); do not ask twice.
+    if (event.defaultPrevented) return
     const dt = event.clipboardData
     if (!dt) return
     let files = Array.from(dt.files ?? [])
@@ -71,10 +73,10 @@
     event.preventDefault()
     event.stopPropagation()
     if (disabled) {
-      ondisabledrop?.(files)
+      ondisabledrop?.(files, event)
       return
     }
-    onfiles?.(files)
+    onfiles?.(files, event)
   }
 </script>
 

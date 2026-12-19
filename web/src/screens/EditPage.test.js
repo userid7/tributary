@@ -59,6 +59,15 @@ describe('Edit button', () => {
 describe('Edit page', () => {
   beforeEach(() => visit('/s/eng/p/7-deploys/edit'))
 
+  it('hands the page files to the editor: Insert in page and Attach file are on', async () => {
+    const file = { id: 3, filename: 'plan.pdf', mime: 'application/pdf', size: 4096, url: '/files/b/plan.pdf', uploaded_by: { display_name: 'Bayu' } }
+    as(() => json(200, { page: page({ attachments: [file] }) }))
+    render(App)
+    await waitForEditor()
+    expect(screen.getByRole('button', { name: 'Insert plan.pdf in the page' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Attach file' }).disabled).toBe(false)
+  })
+
   it('viewers cannot edit: no editor, no save', async () => {
     as(() => json(200, { page: page({ role: 'viewer' }) }))
     render(App)

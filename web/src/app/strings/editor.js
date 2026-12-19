@@ -38,6 +38,7 @@ export const toolbar = {
   taskList: 'Task list',
   table: 'Insert table',
   codeBlock: 'Code block',
+  attachFile: 'Attach file',
 }
 
 export const mermaidEditor = {

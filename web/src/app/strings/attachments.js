@@ -51,6 +51,7 @@ export const attachments = {
     `Files can be up to ${mb} MB on this wiki. Share a link to it instead.`,
   remove: 'Remove',
   insertInPage: 'Insert in page',
+  insertInPageFor: (name) => `Insert ${name} in the page`,
   insertedImageToast: (name) => `Inserted ${name} at your cursor.`,
   insertedLinkToast: (name) => `Linked ${name} at your cursor.`,
   insertHint:

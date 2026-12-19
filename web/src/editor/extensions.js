@@ -6,6 +6,8 @@ import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { obsidianExtensions } from './obsidian.js'
 import { MermaidPreviewExtension } from './mermaidNodeView.js'
+import { ImageNode } from './imageNode.js'
+import { UploadPlaceholderNode } from './uploadNodeView.js'
 
 export const extensions = (options = {}) => [
   StarterKit.configure({ link: { openOnClick: false } }),
@@ -15,4 +17,6 @@ export const extensions = (options = {}) => [
   Markdown,
   ...obsidianExtensions(),
   MermaidPreviewExtension.configure({ labels: options.mermaidLabels }),
+  ImageNode,
+  UploadPlaceholderNode.configure({ maxMb: options.maxMb ?? 25 }),
 ]

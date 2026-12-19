@@ -27,7 +27,7 @@ describe('FileDrop', () => {
     expect(region.getAttribute('data-active')).toBe('true')
 
     await fireEvent.drop(region, { dataTransfer: fileEventData([file]) })
-    expect(onfiles).toHaveBeenCalledWith([file])
+    expect(onfiles).toHaveBeenCalledWith([file], expect.anything())
     expect(screen.queryByText('Drop to attach to Release checklist')).toBeNull()
   })
 
@@ -41,7 +41,7 @@ describe('FileDrop', () => {
     const region = container.querySelector('.drop-region')
     const img = new File(['png'], 'shot.png', { type: 'image/png' })
     await fireEvent.paste(region, { clipboardData: { files: [img] } })
-    expect(onfiles).toHaveBeenCalledWith([img])
+    expect(onfiles).toHaveBeenCalledWith([img], expect.anything())
   })
 
   it('shows no drop look when disabled and forwards disabled drops', async () => {
@@ -62,6 +62,6 @@ describe('FileDrop', () => {
 
     await fireEvent.drop(region, { dataTransfer: fileEventData([file]) })
     expect(onfiles).not.toHaveBeenCalled()
-    expect(ondisabledrop).toHaveBeenCalledWith([file])
+    expect(ondisabledrop).toHaveBeenCalledWith([file], expect.anything())
   })
 })

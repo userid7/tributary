@@ -38,6 +38,7 @@
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
   let viewHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
+  let attach = $derived(page ? { spaceKey: params.key, pageId: page.id, title: page.title, files: page.attachments ?? [] } : undefined)
 
   async function load(key, pageId) {
     if (!Number.isInteger(pageId)) {
@@ -169,7 +170,7 @@
           ontake={takeTheirs}
         />
       {:else if EditorPart}
-        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} />
+        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} {attach} />
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
       {:else}
