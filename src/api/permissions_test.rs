@@ -52,6 +52,7 @@ fn live(
     }
 }
 
+#[allow(dead_code)] // every row is live today; kept for the next action that is specified before it is built
 fn pending(action: &'static str, min: &'static str) -> Row {
     Row {
         action,
@@ -301,7 +302,54 @@ fn table() -> Vec<Row> {
             None,
             see,
         ),
-        pending("watch", "viewer"),
+        live(
+            "watch",
+            "viewer",
+            "PUT",
+            "/api/spaces/eng/pages/1/watch",
+            None,
+            see,
+        ),
+        live(
+            "unwatch",
+            "viewer",
+            "DELETE",
+            "/api/spaces/eng/pages/1/watch",
+            None,
+            see,
+        ),
+        live(
+            "list my watched pages",
+            "any user",
+            "GET",
+            "/api/me/watches",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
+            "list my notifications",
+            "any user",
+            "GET",
+            "/api/me/notifications",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
+            "count my unread notifications",
+            "any user",
+            "GET",
+            "/api/me/notifications/count",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
+            "mark my notifications read",
+            "any user",
+            "POST",
+            "/api/me/notifications/read",
+            Some(json!({ "all": true })),
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
         live(
             "create a page",
             "editor",
@@ -670,7 +718,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 47 * ACTORS.len());
+    assert_eq!(ran, 53 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -727,6 +775,8 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 Some(json!({ "markdown": "hi" })),
             ),
             ("DELETE", "/pages/1/comments/1", None),
+            ("PUT", "/pages/1/watch", None),
+            ("DELETE", "/pages/1/watch", None),
         ] {
             let req = Request::builder()
                 .method(m)
@@ -902,6 +952,8 @@ async fn mcp_write_tools_match_the_api_rows() {
             "add_comment",
             json!({ "page_id": 1, "markdown": "hi" }),
         ),
+        ("watch", "watch_page", json!({ "page_id": 1 })),
+        ("unwatch", "unwatch_page", json!({ "page_id": 1 })),
     ];
     for (action, tool, args) in cases {
         let row = rows.iter().find(|r| r.action == action).unwrap();

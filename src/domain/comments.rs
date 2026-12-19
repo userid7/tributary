@@ -7,6 +7,7 @@ use serde_json::json;
 
 use crate::domain::auth::Client;
 use crate::domain::markdown;
+use crate::domain::notify;
 use crate::domain::pages::{self, Resolved};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{CommentId, Error, PageId, Result, SpaceId, UserId};
@@ -173,11 +174,6 @@ pub fn list_comments_by_id(
     list_in_view(tx, actor, &view, page_id)
 }
 
-/// No-op hook for ticket 04 (watches): commenting auto-watches the page once watches exist.
-fn auto_watch_on_comment(_tx: &mut dyn Tx, _user: UserId, _page: PageId) -> Result<()> {
-    Ok(())
-}
-
 /// Viewers and above. Creates a comment or one-level reply on a live page.
 #[allow(clippy::too_many_arguments)]
 pub fn create_comment(
@@ -213,7 +209,7 @@ pub fn create_comment(
         now,
     })?;
 
-    auto_watch_on_comment(tx, actor.id, page_id)?;
+    notify::auto_watch(tx, actor.id, page_id)?;
 
     tx.audit(&NewAuditEvent {
         at: now,

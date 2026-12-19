@@ -7,6 +7,7 @@ pub mod auth;
 pub mod comments;
 pub mod diff;
 pub mod groups;
+pub mod notify;
 pub mod pages;
 pub mod search;
 #[cfg(test)]

@@ -67,6 +67,8 @@ fn page_json(v: &PageView) -> Value {
             .map(|p| json!({ "id": p.id.0, "space_key": p.space_key, "title": p.title, "slug": p.slug }))
             .collect::<Vec<_>>(),
         "attachments": v.attachments.iter().map(attachment_json).collect::<Vec<_>>(),
+        "watching": v.watch.you,
+        "watchers": { "count": v.watch.count, "you": v.watch.you },
         "updated_by": v.updated_by_name,
         "updated_via": p.updated_via,
         "updated_at": p.updated_at,
