@@ -3,14 +3,22 @@
 //! `FsBlobs`, and writes pages and attachment rows only through `domain` functions.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::domain::PageId;
-use crate::domain::attachments::{clean_filename, file_url, mime_for};
-use crate::domain::markdown;
-use crate::domain::pages::TITLE_MAX_CHARS;
-use crate::store::TreeNode;
+use crate::domain::attachments::{self, clean_filename, file_url, mime_for};
+use crate::domain::auth::Client;
+use crate::domain::pages::{self, TITLE_MAX_CHARS};
+use crate::domain::spaces::{self, Role};
+use crate::domain::{Error, PageId, SpaceId, markdown};
+use crate::store::blobs::FsBlobs;
+use crate::store::sqlite::Db;
+use crate::store::{TreeNode, Tx, User, UserQuery, UserStatusFilter, UserSummary};
+
+const IMPORT_VIA: &str = "Obsidian import";
+const IMPORT_SUMMARY: &str = "Imported from Obsidian";
+const IO_CHUNK: usize = 64 * 1024;
 
 /// One non-Markdown file found in the vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1157,6 +1165,421 @@ fn mock_stored_files(plan: &VaultPlan) -> HashMap<usize, StoredFile> {
         .collect()
 }
 
+pub struct ImportConfig<'a> {
+    pub vault_dir: &'a Path,
+    pub space_key: &'a str,
+    pub as_user: Option<&'a str>,
+    pub max_upload_bytes: u64,
+    pub now: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportReport {
+    pub space_key: String,
+    pub actor_username: String,
+    pub pages_created: usize,
+    pub already_imported: Vec<String>,
+    pub renamed: Vec<RenamedPage>,
+    pub unresolved_links: Vec<(String, String)>,
+    pub note_embeds: Vec<(String, String, String)>,
+    pub kept_files: Vec<String>,
+    pub skipped_large_files: Vec<(String, u64)>,
+    pub dropped_html_notes: Vec<String>,
+}
+
+impl ImportReport {
+    pub fn format(&self) -> String {
+        let mut out = format!(
+            "Obsidian import into space \"{}\" (as {}):\n",
+            self.space_key, self.actor_username
+        );
+        out.push_str(&format!("Pages created: {}\n", self.pages_created));
+        push_list_section(&mut out, "Already imported", &self.already_imported);
+        let renamed_lines: Vec<String> = self
+            .renamed
+            .iter()
+            .map(|r| format!("{} -> {}", r.old, r.new))
+            .collect();
+        push_list_section(&mut out, "Renamed pages", &renamed_lines);
+        let unresolved_lines: Vec<String> = self
+            .unresolved_links
+            .iter()
+            .map(|(note, link)| format!("{note}: {link}"))
+            .collect();
+        push_list_section(&mut out, "Unresolved links", &unresolved_lines);
+        let embed_lines: Vec<String> = self
+            .note_embeds
+            .iter()
+            .map(|(note, raw, rewritten)| format!("{note}: {raw} -> {rewritten}"))
+            .collect();
+        push_list_section(&mut out, "Note embeds turned into links", &embed_lines);
+        push_list_section(&mut out, "Kept files", &self.kept_files);
+        let large_lines: Vec<String> = self
+            .skipped_large_files
+            .iter()
+            .map(|(path, size)| format!("{path} ({size} bytes)"))
+            .collect();
+        push_list_section(&mut out, "Skipped large files", &large_lines);
+        push_list_section(
+            &mut out,
+            "Notes with dropped HTML",
+            &self.dropped_html_notes,
+        );
+        out
+    }
+}
+
+fn push_list_section(out: &mut String, heading: &str, items: &[String]) {
+    if items.is_empty() {
+        out.push_str(&format!("{heading}: 0\n"));
+        return;
+    }
+    out.push_str(&format!("{heading} ({}):\n", items.len()));
+    for item in items {
+        out.push_str(&format!("  - {item}\n"));
+    }
+}
+
+/// Imports an Obsidian vault into an existing Tributary space.
+pub async fn import_vault(
+    db: &Db,
+    blobs: &FsBlobs,
+    cfg: ImportConfig<'_>,
+) -> Result<ImportReport, String> {
+    let space_key = cfg.space_key.trim().to_string();
+    let as_user = cfg.as_user.map(|u| u.trim().to_string());
+
+    let (actor, _space_id, existing_tree) = db
+        .read(move |tx| {
+            let actor = resolve_actor(tx, as_user.as_deref())?;
+            if tx.space_for(actor.id, true, &space_key)?.is_none() {
+                return Err(Error::Storage(
+                    format!("Create the space first: space '{space_key}' does not exist.").into(),
+                ));
+            }
+            let view =
+                spaces::require_role(tx, &actor, &space_key, Role::Editor).map_err(
+                    |e| match e {
+                        Error::RoleTooLow => Error::Storage(
+                            format!(
+                                "User '{}' does not have editor permission in space '{space_key}'.",
+                                actor.username
+                            )
+                            .into(),
+                        ),
+                        Error::NotFound => Error::Storage(
+                            format!(
+                                "User '{}' has no access to space '{space_key}'.",
+                                actor.username
+                            )
+                            .into(),
+                        ),
+                        other => other,
+                    },
+                )?;
+            let tree = tx.tree(view.space.id)?;
+            Ok((actor, view.space.id, tree))
+        })
+        .await
+        .map_err(format_domain_err)?;
+
+    let mut plan = scan_vault(cfg.vault_dir)?;
+    let renamed = assign_titles(&mut plan, &existing_tree);
+
+    let (stored_files, skipped_large_files) =
+        store_vault_files(&plan.files, blobs, cfg.max_upload_bytes)?;
+
+    let mut report = ImportReport {
+        space_key: cfg.space_key.trim().to_string(),
+        actor_username: actor.username.clone(),
+        renamed,
+        skipped_large_files,
+        ..Default::default()
+    };
+
+    let mut rewritten_bodies = Vec::with_capacity(plan.pages.len());
+    let mut first_ref_page: HashMap<usize, usize> = HashMap::new();
+
+    for page in &plan.pages {
+        let outcome = rewrite_note_body(&page.raw_body, &page.source_folder, &plan, &stored_files);
+        for file_idx in &outcome.referenced_files {
+            first_ref_page.entry(*file_idx).or_insert(page.plan_id);
+        }
+        if matches!(page.state, PagePlanState::Create) {
+            report.pages_created += 1;
+            for link in outcome.unresolved_links {
+                report
+                    .unresolved_links
+                    .push((page.final_title.clone(), link));
+            }
+            for (raw, rewritten) in outcome.note_embeds {
+                report
+                    .note_embeds
+                    .push((page.final_title.clone(), raw, rewritten));
+            }
+            if page.has_dropped_html {
+                report.dropped_html_notes.push(page.final_title.clone());
+            }
+        } else {
+            report.already_imported.push(page.final_title.clone());
+        }
+        rewritten_bodies.push(outcome.body);
+    }
+
+    let fallback_root_page_id: Option<PageId> = existing_tree
+        .iter()
+        .find(|n| n.parent_id.is_none())
+        .map(|n| n.id);
+
+    enum AttachTarget {
+        PlanPage(usize),
+        ExistingPage(PageId),
+    }
+
+    struct PlannedAttachment {
+        file_idx: usize,
+        target: AttachTarget,
+        kept: bool,
+    }
+
+    let mut planned_attachments = Vec::new();
+    for (file_idx, file) in plan.files.iter().enumerate() {
+        if !stored_files.contains_key(&file_idx) {
+            continue;
+        }
+        let referenced_plan = first_ref_page.get(&file_idx).copied();
+        let target = match referenced_plan {
+            Some(pid) => Some(AttachTarget::PlanPage(pid)),
+            None => plan
+                .folder_plan_ids
+                .get(&file.folder_rel)
+                .copied()
+                .or(plan.top_imported_plan_id)
+                .map(AttachTarget::PlanPage)
+                .or_else(|| fallback_root_page_id.map(AttachTarget::ExistingPage)),
+        };
+        if let Some(target) = target {
+            planned_attachments.push(PlannedAttachment {
+                file_idx,
+                target,
+                kept: file.is_canvas || referenced_plan.is_none(),
+            });
+        }
+    }
+
+    let space_key = cfg.space_key.trim().to_string();
+    let now = cfg.now;
+    let client = Client {
+        web: false,
+        ip: None,
+        via: Some(IMPORT_VIA.into()),
+        agent: None,
+    };
+
+    let kept_indices: Vec<usize> = db
+        .write(move |tx| {
+            let mut resolved_ids: Vec<Option<PageId>> = vec![None; plan.pages.len()];
+            let mut created_ids: Vec<PageId> = Vec::new();
+
+            for (i, page) in plan.pages.iter().enumerate() {
+                match page.state {
+                    PagePlanState::AlreadyImported { existing_id } => {
+                        resolved_ids[i] = Some(existing_id);
+                    }
+                    PagePlanState::Create => {
+                        let parent_id = page.parent_plan_id.and_then(|p| resolved_ids[p]);
+                        let view = pages::create_page(
+                            tx,
+                            &actor,
+                            &space_key,
+                            parent_id,
+                            &page.final_title,
+                            &rewritten_bodies[i],
+                            IMPORT_SUMMARY,
+                            &client,
+                            now,
+                        )?;
+                        resolved_ids[i] = Some(view.page.id);
+                        created_ids.push(view.page.id);
+                    }
+                }
+            }
+
+            let mut existing_att_cache: HashMap<PageId, HashSet<(String, String)>> = HashMap::new();
+            let mut kept_added = Vec::new();
+            for item in planned_attachments {
+                let page_id = match item.target {
+                    AttachTarget::PlanPage(pid) => match resolved_ids[pid] {
+                        Some(id) => id,
+                        None => continue,
+                    },
+                    AttachTarget::ExistingPage(id) => id,
+                };
+                let stored = &stored_files[&item.file_idx];
+                let existing = match existing_att_cache.entry(page_id) {
+                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        let list = tx
+                            .attachments(page_id, false)?
+                            .into_iter()
+                            .map(|a| (a.filename, a.sha256))
+                            .collect();
+                        e.insert(list)
+                    }
+                };
+                let key = (stored.filename.clone(), stored.sha256.clone());
+                if existing.contains(&key) {
+                    continue;
+                }
+                attachments::attach(
+                    tx,
+                    &actor,
+                    &space_key,
+                    page_id,
+                    &stored.filename,
+                    &stored.sha256,
+                    stored.size,
+                    &client,
+                    now,
+                )?;
+                existing.insert(key);
+                if item.kept {
+                    kept_added.push(item.file_idx);
+                }
+            }
+
+            for pid in &created_ids {
+                pages::rebuild_page_links(tx, &actor, &space_key, *pid)?;
+            }
+
+            Ok(kept_added)
+        })
+        .await
+        .map_err(format_domain_err)?;
+
+    for idx in kept_indices {
+        report.kept_files.push(plan.files[idx].rel_path.clone());
+    }
+
+    Ok(report)
+}
+
+fn format_domain_err(err: Error) -> String {
+    match err {
+        Error::Storage(inner) => inner.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn resolve_actor(tx: &mut dyn Tx, as_user: Option<&str>) -> crate::domain::Result<User> {
+    if let Some(username) = as_user {
+        let user = tx
+            .user_by_name(username)?
+            .ok_or_else(|| Error::Storage(format!("User '{username}' does not exist.").into()))?;
+        if user.deactivated_at.is_some() {
+            return Err(Error::Storage(
+                format!("User '{username}' is deactivated.").into(),
+            ));
+        }
+        return Ok(user);
+    }
+
+    let mut after_username: Option<String> = None;
+    let mut oldest: Option<UserSummary> = None;
+    loop {
+        let batch = tx.list_users(&UserQuery {
+            search: None,
+            status: UserStatusFilter::Active,
+            after_username: after_username.clone(),
+            limit: 100,
+        })?;
+        if batch.is_empty() {
+            break;
+        }
+        for u in &batch {
+            if u.is_site_admin
+                && oldest
+                    .as_ref()
+                    .is_none_or(|cur| (u.created_at, u.id.0) < (cur.created_at, cur.id.0))
+            {
+                oldest = Some(u.clone());
+            }
+        }
+        after_username = batch.last().map(|u| u.username.clone());
+        if batch.len() < 100 {
+            break;
+        }
+    }
+
+    let best = oldest.ok_or_else(|| {
+        Error::Storage(
+            "No active site admin found. Create one first with: trib user create --site-admin <username>"
+                .into(),
+        )
+    })?;
+    tx.user(best.id)?.ok_or(Error::NotFound)
+}
+
+fn store_vault_files(
+    files: &[VaultFile],
+    blobs: &FsBlobs,
+    max_upload_bytes: u64,
+) -> Result<(HashMap<usize, StoredFile>, Vec<(String, u64)>), String> {
+    let mut stored = HashMap::new();
+    let mut skipped_large = Vec::new();
+    let mut buf = vec![0u8; IO_CHUNK];
+
+    for (idx, file) in files.iter().enumerate() {
+        if file.size > max_upload_bytes {
+            skipped_large.push((file.rel_path.clone(), file.size));
+            continue;
+        }
+        let filename = clean_filename(&file.filename)
+            .map_err(|e| format!("Invalid filename '{}': {e}", file.rel_path))?;
+        let mut src = File::open(&file.abs_path)
+            .map_err(|e| format!("Cannot read file {}: {e}", file.abs_path.display()))?;
+        let mut writer = blobs
+            .begin()
+            .map_err(|e| format!("Cannot start blob write for {}: {e}", file.rel_path))?;
+        let mut exceeded = false;
+        loop {
+            let n = src
+                .read(&mut buf)
+                .map_err(|e| format!("Cannot read {}: {e}", file.abs_path.display()))?;
+            if n == 0 {
+                break;
+            }
+            if writer.size() + n as u64 > max_upload_bytes {
+                exceeded = true;
+                break;
+            }
+            writer
+                .write(&buf[..n])
+                .map_err(|e| format!("Cannot write blob for {}: {e}", file.rel_path))?;
+        }
+        if exceeded {
+            skipped_large.push((file.rel_path.clone(), writer.size()));
+            continue;
+        }
+        let (sha256, size) = writer
+            .finish()
+            .map_err(|e| format!("Cannot finish blob for {}: {e}", file.rel_path))?;
+        let url = file_url(&sha256, &filename);
+        stored.insert(
+            idx,
+            StoredFile {
+                sha256,
+                size,
+                filename,
+                url,
+                is_image: file.is_image,
+            },
+        );
+    }
+
+    Ok((stored, skipped_large))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1370,5 +1793,404 @@ mod tests {
 
         // Referenced files deduplicated in first-appearance order.
         assert_eq!(res.referenced_files, vec![img_idx, pdf_idx]);
+    }
+
+    fn temp_blobs(name: &str) -> (PathBuf, FsBlobs) {
+        let dir =
+            std::env::temp_dir().join(format!("trib-import-blobs-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let blobs = FsBlobs::new(&dir);
+        (dir, blobs)
+    }
+
+    async fn setup_db_with_space() -> (Db, User, SpaceId) {
+        let db = Db::open_in_memory().unwrap();
+        let (admin, space_id) = db
+            .write(|tx| {
+                let uid = crate::domain::auth::create_user(
+                    tx,
+                    "admin1",
+                    "Admin One",
+                    "correct horse battery",
+                    true,
+                    10,
+                )?;
+                let admin = tx.user(uid)?.unwrap();
+                let sp =
+                    spaces::create_space(tx, &admin, "eng", "Engineering", &Client::default(), 10)?;
+                Ok((admin, sp.space.id))
+            })
+            .await
+            .unwrap();
+        (db, admin, space_id)
+    }
+
+    #[test]
+    fn import_vault_creates_tree_rewrites_links_stores_attachments_and_is_safe_to_rerun() {
+        crate::store::block_on(async {
+            let (db, admin, space_id) = setup_db_with_space().await;
+            let (blob_dir, blobs) = temp_blobs("full");
+
+            let report = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &fixture_vault(),
+                    space_key: "eng",
+                    as_user: None,
+                    max_upload_bytes: 25 * 1024 * 1024,
+                    now: 100,
+                },
+            )
+            .await
+            .expect("import succeeds");
+
+            assert_eq!(report.actor_username, "admin1");
+            assert_eq!(report.pages_created, 9);
+            assert!(report.already_imported.is_empty());
+            assert_eq!(
+                report.renamed,
+                vec![RenamedPage {
+                    old: "Meeting".into(),
+                    new: "Meeting (2)".into(),
+                }]
+            );
+            assert_eq!(
+                report.unresolved_links,
+                vec![("Guide".into(), "[[Missing Page]]".into())]
+            );
+            assert_eq!(
+                report.note_embeds,
+                vec![(
+                    "Guide".into(),
+                    "![[Projects/Roadmap]]".into(),
+                    "[[Roadmap]]".into()
+                )]
+            );
+            assert_eq!(
+                report.kept_files,
+                vec!["Board.canvas".to_string(), "Media/unused.txt".to_string()]
+            );
+            assert!(report.skipped_large_files.is_empty());
+            assert_eq!(report.dropped_html_notes, vec!["Roadmap".to_string()]);
+
+            // Verify DB state: tree, links, attachments, versions, via, audit.
+            let admin_c = admin.clone();
+            let (tree, guide, media, retro, roadmap, att_count, audit_count) = db
+                .read(move |tx| {
+                    let tree = tx.tree(space_id)?;
+                    let g_id = tx.page_by_title(space_id, "Guide")?.unwrap().id;
+                    let m_id = tx.page_by_title(space_id, "Media")?.unwrap().id;
+                    let r_id = tx.page_by_title(space_id, "Retro")?.unwrap().id;
+                    let rm_id = tx.page_by_title(space_id, "Roadmap")?.unwrap().id;
+                    let guide = pages::get_page(tx, &admin_c, "eng", g_id)?;
+                    let media = pages::get_page(tx, &admin_c, "eng", m_id)?;
+                    let retro = pages::get_page(tx, &admin_c, "eng", r_id)?;
+                    let roadmap = pages::get_page(tx, &admin_c, "eng", rm_id)?;
+                    let v1 = tx.page_version(g_id, 1)?.unwrap();
+                    assert_eq!(v1.via.as_deref(), Some("Obsidian import"));
+                    assert_eq!(v1.summary, "Imported from Obsidian");
+
+                    let mut total_atts = 0usize;
+                    for n in &tree {
+                        total_atts += tx.attachments(n.id, false)?.len();
+                    }
+                    let audits = tx.audit_events(100)?.len();
+                    Ok((tree, guide, media, retro, roadmap, total_atts, audits))
+                })
+                .await
+                .unwrap();
+
+            assert_eq!(tree.len(), 9);
+            assert_eq!(att_count, 4); // diagram.png (on Guide), spec.pdf (on Guide), Board.canvas (on Guide), unused.txt (on Media)
+
+            // Guide has front matter kept, callout kept, rewritten links & attachments, and untouched code.
+            assert!(
+                guide
+                    .page
+                    .body
+                    .starts_with("---\ntitle: Guide\ntags: [docs, onboarding]\n---")
+            );
+            assert!(guide.page.body.contains("> [!warning]- Before starting"));
+            assert!(guide.page.body.contains("[[Other Note]], [[Roadmap]], [[Other Note|read more]], [[Other Note#Details]], and [[Other Note#^key-point]]."));
+            assert!(
+                guide
+                    .page
+                    .body
+                    .contains("Markdown link: [[Other Note|see other]].")
+            );
+            assert!(
+                guide
+                    .page
+                    .body
+                    .contains("[[Meeting]] and [[Meeting (2)|team sync]]")
+            );
+            assert!(guide.page.body.contains("Note embed: [[Roadmap]]"));
+            assert!(guide.page.body.contains("Inline `[[Missing Code]]`"));
+            assert!(
+                guide
+                    .page
+                    .body
+                    .contains("```md\n[[Other Note]]\n![[diagram.png]]")
+            );
+            assert_eq!(guide.page.updated_via.as_deref(), Some("Obsidian import"));
+
+            // Guide holds diagram.png, spec.pdf, and Board.canvas; Retro has 0 attachments even though it embeds diagram.png.
+            let guide_files: Vec<&str> = guide
+                .attachments
+                .iter()
+                .map(|a| a.filename.as_str())
+                .collect();
+            assert!(guide_files.contains(&"diagram.png"));
+            assert!(guide_files.contains(&"spec.pdf"));
+            assert!(guide_files.contains(&"Board.canvas"));
+            assert!(
+                guide
+                    .attachments
+                    .iter()
+                    .all(|a| a.uploaded_via.as_deref() == Some("Obsidian import"))
+            );
+            assert!(retro.attachments.is_empty());
+
+            // diagram.png blob exists once in FsBlobs and matches URL in both Guide and Retro.
+            let diag = guide
+                .attachments
+                .iter()
+                .find(|a| a.filename == "diagram.png")
+                .unwrap();
+            let diag_url = file_url(&diag.sha256, &diag.filename);
+            assert!(
+                guide
+                    .page
+                    .body
+                    .contains(&format!("![diagram.png]({diag_url})"))
+            );
+            assert!(
+                retro
+                    .page
+                    .body
+                    .contains(&format!("![diagram.png]({diag_url})"))
+            );
+            assert!(blobs.open(&diag.sha256).unwrap().is_some());
+
+            // Media folder page holds unused.txt.
+            let media_files: Vec<&str> = media
+                .attachments
+                .iter()
+                .map(|a| a.filename.as_str())
+                .collect();
+            assert_eq!(media_files, vec!["unused.txt"]);
+
+            // Forward/mutual page_links were populated (Guide -> Roadmap, Projects -> Roadmap).
+            let backlinks: Vec<&str> = roadmap
+                .linked_from
+                .iter()
+                .map(|r| r.title.as_str())
+                .collect();
+            assert!(backlinks.contains(&"Guide"));
+            assert!(backlinks.contains(&"Projects"));
+
+            // Second run creates nothing new and reports "already imported".
+            let rerun = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &fixture_vault(),
+                    space_key: "eng",
+                    as_user: None,
+                    max_upload_bytes: 25 * 1024 * 1024,
+                    now: 200,
+                },
+            )
+            .await
+            .expect("rerun succeeds");
+
+            assert_eq!(rerun.pages_created, 0);
+            assert_eq!(rerun.already_imported.len(), 9);
+            assert!(rerun.renamed.is_empty());
+            assert!(rerun.kept_files.is_empty());
+
+            let (tree_after, att_after, audit_after) = db
+                .read(move |tx| {
+                    let tree = tx.tree(space_id)?;
+                    let mut total_atts = 0usize;
+                    for n in &tree {
+                        total_atts += tx.attachments(n.id, false)?.len();
+                    }
+                    let audits = tx.audit_events(100)?.len();
+                    Ok((tree.len(), total_atts, audits))
+                })
+                .await
+                .unwrap();
+            assert_eq!(tree_after, 9);
+            assert_eq!(att_after, att_count);
+            assert_eq!(audit_after, audit_count);
+
+            let _ = fs::remove_dir_all(&blob_dir);
+        });
+    }
+
+    #[test]
+    fn import_requires_existing_space_and_respects_as_and_oldest_admin() {
+        crate::store::block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            db.write(|tx| {
+                // Deactivated older admin should be skipped.
+                let old_dead = crate::domain::auth::create_user(
+                    tx,
+                    "old-dead",
+                    "Old Dead",
+                    "correct horse battery",
+                    true,
+                    1,
+                )?;
+                tx.set_deactivated(old_dead, Some(2))?;
+                // Oldest active site admin: first-admin (created_at = 5).
+                let first_id = crate::domain::auth::create_user(
+                    tx,
+                    "first-admin",
+                    "First Admin",
+                    "correct horse battery",
+                    true,
+                    5,
+                )?;
+                let _newer = crate::domain::auth::create_user(
+                    tx,
+                    "second-admin",
+                    "Second Admin",
+                    "correct horse battery",
+                    true,
+                    20,
+                )?;
+                let editor_id = crate::domain::auth::create_user(
+                    tx,
+                    "alice",
+                    "Alice",
+                    "correct horse battery",
+                    false,
+                    15,
+                )?;
+                let first_admin = tx.user(first_id)?.unwrap();
+                let sp =
+                    spaces::create_space(tx, &first_admin, "docs", "Docs", &Client::default(), 5)?;
+                tx.set_user_role(sp.space.id, editor_id, Role::Editor)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+            let (blob_dir, blobs) = temp_blobs("actor");
+
+            // Missing space produces "Create the space first: ...".
+            let err = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &fixture_vault(),
+                    space_key: "missing",
+                    as_user: None,
+                    max_upload_bytes: 25 * 1024 * 1024,
+                    now: 50,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(err.starts_with("Create the space first:"), "{err}");
+
+            // Tiny vault to test default oldest active site admin vs --as alice.
+            let vdir =
+                std::env::temp_dir().join(format!("trib-vault-actor-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&vdir);
+            fs::create_dir_all(&vdir).unwrap();
+            fs::write(vdir.join("One.md"), "hello").unwrap();
+
+            let r1 = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &vdir,
+                    space_key: "docs",
+                    as_user: None,
+                    max_upload_bytes: 25 * 1024 * 1024,
+                    now: 50,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(r1.actor_username, "first-admin");
+
+            fs::write(vdir.join("Two.md"), "world").unwrap();
+            let r2 = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &vdir,
+                    space_key: "docs",
+                    as_user: Some("alice"),
+                    max_upload_bytes: 25 * 1024 * 1024,
+                    now: 60,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(r2.actor_username, "alice");
+
+            let _ = fs::remove_dir_all(&vdir);
+            let _ = fs::remove_dir_all(&blob_dir);
+        });
+    }
+
+    #[test]
+    fn import_skips_files_over_max_upload_limit() {
+        crate::store::block_on(async {
+            let (db, _admin, space_id) = setup_db_with_space().await;
+            let (blob_dir, blobs) = temp_blobs("limit");
+            let vdir =
+                std::env::temp_dir().join(format!("trib-vault-limit-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&vdir);
+            fs::create_dir_all(&vdir).unwrap();
+            fs::write(
+                vdir.join("Note.md"),
+                "Big: ![[big.bin]]\nSmall: ![[small.txt]]\n",
+            )
+            .unwrap();
+            fs::write(vdir.join("big.bin"), vec![b'x'; 200]).unwrap();
+            fs::write(vdir.join("small.txt"), b"ok").unwrap();
+
+            let report = import_vault(
+                &db,
+                &blobs,
+                ImportConfig {
+                    vault_dir: &vdir,
+                    space_key: "eng",
+                    as_user: None,
+                    max_upload_bytes: 50,
+                    now: 100,
+                },
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(report.skipped_large_files, vec![("big.bin".into(), 200)]);
+
+            let note = db
+                .read(move |tx| {
+                    let id = tx.page_by_title(space_id, "Note")?.unwrap().id;
+                    let page = tx.page(id)?.unwrap();
+                    let atts = tx.attachments(id, false)?;
+                    Ok((page.body, atts))
+                })
+                .await
+                .unwrap();
+
+            // Skipped large file embed stays as written; small file was uploaded and linked.
+            assert!(note.0.contains("![[big.bin]]"));
+            assert!(note.0.contains("[small.txt](/files/"));
+            assert_eq!(note.1.len(), 1);
+            assert_eq!(note.1[0].filename, "small.txt");
+
+            let _ = fs::remove_dir_all(&vdir);
+            let _ = fs::remove_dir_all(&blob_dir);
+        });
     }
 }

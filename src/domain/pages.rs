@@ -986,6 +986,19 @@ pub fn purge_page(
     })
 }
 
+/// Recomputes `page_links` for an existing live page without creating a new version.
+/// Used by multi-page importers after every page in a batch exists.
+pub fn rebuild_page_links(tx: &mut dyn Tx, actor: &User, key: &str, id: PageId) -> Result<()> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let page = tx
+        .page(id)?
+        .filter(|p| p.space_id == view.space.id)
+        .ok_or(Error::NotFound)?;
+    let links = resolve_links(tx, actor, &view.space, &page.body)?;
+    let targets: Vec<PageId> = links.values().flatten().map(|(pid, _)| *pid).collect();
+    tx.set_links(id, &targets)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
