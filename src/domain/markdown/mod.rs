@@ -7,6 +7,7 @@ mod mentions;
 mod normalise;
 mod plain_mention;
 mod render;
+mod sections;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ pub use mentions::mentions;
 pub use normalise::normalise;
 pub use plain_mention::{has_plain_mention, link_first_mention};
 pub use render::{LinkResolver, MentionResolver, render, render_with_mentions};
+pub use sections::{Section, find_section, sections};
 
 /// A `[[...]]` link as written. `title` and `space_key` identify the target page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,21 +68,7 @@ pub fn has_raw_html(md: &str) -> bool {
 }
 
 fn collect_headings(root: Node<'_>) -> Vec<Heading> {
-    let mut anchorizer = Anchorizer::new();
-    root.descendants()
-        .filter_map(|n| match &n.data().value {
-            NodeValue::Heading(h) => {
-                let text = n.collect_text().trim().to_string();
-                let anchor = anchorizer.anchorize(&text);
-                Some(Heading {
-                    level: h.level,
-                    text,
-                    anchor,
-                })
-            }
-            _ => None,
-        })
-        .collect()
+    sections::collect_headings_from_root(root)
 }
 
 /// Anchor for `[[Page#Heading]]`: the same slug `render` gives an unduplicated heading.

@@ -53,14 +53,14 @@ fn live_page(tx: &mut dyn Tx, space_id: SpaceId, page_id: PageId) -> Result<Page
 
 fn check_and_normalise_body(markdown: &str) -> Result<String> {
     if markdown.trim().is_empty() {
-        return Err(Error::BadRequest(EMPTY_BODY));
+        return Err(Error::BadRequest(EMPTY_BODY.into()));
     }
     if markdown.len() > MAX_BODY_BYTES {
         return Err(Error::PayloadTooLarge(BODY_TOO_LARGE));
     }
     let body = markdown::normalise(markdown);
     if body.trim().is_empty() {
-        return Err(Error::BadRequest(EMPTY_BODY));
+        return Err(Error::BadRequest(EMPTY_BODY.into()));
     }
     if body.len() > MAX_BODY_BYTES {
         return Err(Error::PayloadTooLarge(BODY_TOO_LARGE));

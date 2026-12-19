@@ -1,4 +1,5 @@
 pub mod markdown;
+use std::borrow::Cow;
 use std::fmt;
 
 pub mod attachments;
@@ -12,6 +13,7 @@ pub mod pages;
 pub mod search;
 #[cfg(test)]
 mod search_bench;
+pub mod sections;
 pub mod spaces;
 pub mod tokens;
 pub mod users;
@@ -47,7 +49,7 @@ pub enum Error {
         current: u32,
     },
     /// Malformed or empty request payload: 400.
-    BadRequest(&'static str),
+    BadRequest(Cow<'static, str>),
     /// Request payload exceeds size limit: 413.
     PayloadTooLarge(&'static str),
     Invalid(&'static str),

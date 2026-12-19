@@ -258,6 +258,7 @@ async fn skill_md_is_public_markdown() {
     for needle in [
         "Search before you create",
         "base_version",
+        "edit_section",
         "summary",
         "@mentions",
         "not available",

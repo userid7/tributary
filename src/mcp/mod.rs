@@ -179,9 +179,8 @@ fn tool_error(e: Error) -> ErrorData {
             "Your role in this space does not allow that. Ask a space admin for the editor role.",
             None,
         ),
-        Error::BadRequest(m) | Error::PayloadTooLarge(m) | Error::Invalid(m) => {
-            ErrorData::invalid_params(m, None)
-        }
+        Error::BadRequest(m) => ErrorData::invalid_params(m, None),
+        Error::PayloadTooLarge(m) | Error::Invalid(m) => ErrorData::invalid_params(m, None),
         Error::Conflict { current } => ErrorData::invalid_params(
             format!(
                 "Conflict: the page is at version {current}. Read it again, merge your change and save with base_version {current}."

@@ -9,7 +9,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
 use super::{Wiki, tool_error};
-use crate::domain::{Error, PageId, pages, search};
+use crate::domain::{Error, PageId, pages, search, sections};
 use crate::store::{PageRef, TreeNode};
 
 const MCP_SEARCH_DEFAULT_LIMIT: u32 = 10;
@@ -81,6 +81,16 @@ pub struct ReadPageParams {
     space: Option<String>,
     /// Exact page title in `space` (required when reading by space and title).
     title: Option<String>,
+    /// Optional heading anchor (from `headings`) to return only that section (heading included).
+    section: Option<String>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct HeadingItem {
+    #[schemars(with = "i64")]
+    level: u8,
+    text: String,
+    anchor: String,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -101,6 +111,7 @@ pub struct ReadPageOutput {
     #[schemars(with = "i64")]
     version: u32,
     markdown: String,
+    headings: Vec<HeadingItem>,
     author: String,
     via: Option<String>,
     updated_at: i64,
@@ -314,7 +325,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Read a page's current Markdown, version, author, via label, backlinks and web URL. Pass either page_id, or both space and title. Use the returned version as base_version when calling update_page.",
+        description = "Read a page's current Markdown, headings, version, author, via label, backlinks and web URL. Pass either page_id, or both space and title, and optionally section (a heading anchor from headings) to read only that section. Use the returned version as base_version when calling update_page or edit_section.",
         annotations(read_only_hint = true)
     )]
     async fn read_page(
@@ -345,6 +356,19 @@ impl Wiki {
                 )));
             }
         };
+        let markdown = match params.section.as_deref() {
+            Some(anchor) => sections::read_section(&view.page.body, anchor).map_err(tool_error)?,
+            None => view.page.body,
+        };
+        let headings = view
+            .headings
+            .into_iter()
+            .map(|h| HeadingItem {
+                level: h.level,
+                text: h.text,
+                anchor: h.anchor,
+            })
+            .collect();
         let url = format!(
             "{}{}",
             self.base_url,
@@ -357,7 +381,8 @@ impl Wiki {
             title: view.page.title,
             slug: view.page.slug,
             version: view.page.version,
-            markdown: view.page.body,
+            markdown,
+            headings,
             author: view.updated_by_name,
             via: view.page.updated_via,
             updated_at: view.page.updated_at,
