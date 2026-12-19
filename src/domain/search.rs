@@ -1,8 +1,6 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
 
-use std::time::{Duration, Instant};
-
 use crate::domain::{CommentId, PageId, Result};
 use crate::store::{CommentSearchQuery, RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
@@ -12,7 +10,6 @@ pub const SWITCH_LIMIT: u32 = 8;
 pub const COMMENT_SEARCH_LIMIT: u32 = 20;
 /// Maximum elapsed time spent on page search before skipping the comment query so the
 /// 100 ms p95 search budget (SPEC section 2) is preserved.
-pub const COMMENT_SEARCH_BUDGET: Duration = Duration::from_millis(80);
 const MAX_QUERY_TERMS: usize = 32;
 
 pub const MARK_START: char = '\u{E000}';
@@ -252,8 +249,8 @@ pub fn search_with(
     Ok(page)
 }
 
-/// Runs `search_with` for pages and, on the first page (`offset == 0`) while within
-/// `COMMENT_SEARCH_BUDGET`, also queries live comments on live pages in visible spaces.
+/// Runs `search_with` for pages and, on the first page (`offset == 0`), also queries live
+/// comments on live pages in visible spaces (one indexed FTS query, at most 20 rows).
 pub fn search_with_comments(
     tx: &mut dyn Tx,
     actor: &User,
@@ -263,32 +260,8 @@ pub fn search_with_comments(
     offset: Option<u32>,
     exact: bool,
 ) -> Result<SearchWithComments> {
-    search_with_comments_budget(
-        tx,
-        actor,
-        query,
-        space_key,
-        limit,
-        offset,
-        exact,
-        COMMENT_SEARCH_BUDGET,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn search_with_comments_budget(
-    tx: &mut dyn Tx,
-    actor: &User,
-    query: &str,
-    space_key: Option<&str>,
-    limit: Option<u32>,
-    offset: Option<u32>,
-    exact: bool,
-    budget: Duration,
-) -> Result<SearchWithComments> {
-    let started = Instant::now();
     let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
-    if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() || started.elapsed() > budget {
+    if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() {
         return Ok(SearchWithComments {
             pages,
             comments: Vec::new(),
@@ -1261,26 +1234,6 @@ mod tests {
                 .await
                 .unwrap();
             assert!(paged.comments.is_empty());
-
-            // Budget exceeded skips comments without changing page results.
-            let b = bob.clone();
-            let skipped = db
-                .read(move |tx| {
-                    search_with_comments_budget(
-                        tx,
-                        &b,
-                        "deployment",
-                        None,
-                        None,
-                        None,
-                        false,
-                        Duration::ZERO,
-                    )
-                })
-                .await
-                .unwrap();
-            assert!(!skipped.pages.results.is_empty());
-            assert!(skipped.comments.is_empty());
 
             // Site admin sees both eng and hr comments.
             let a = alice.clone();
