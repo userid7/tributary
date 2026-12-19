@@ -8,11 +8,12 @@ use serde_json::json;
 use crate::domain::auth::Client;
 use crate::domain::diff::{self, Diff};
 use crate::domain::markdown::{self, Heading, wiki_links};
+use crate::domain::notify::{self, Event};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
     Attachment, NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery,
-    Space, SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta,
+    Space, SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta, WatchState,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -51,6 +52,8 @@ pub struct PageView {
     pub updated_by_name: String,
     /// Live attachments, newest first (one indexed query).
     pub attachments: Vec<Attachment>,
+    /// Active watchers and whether the reader is one (one indexed query).
+    pub watch: WatchState,
 }
 
 /// `eng:12-deploy-guide`'s path: the id is what matters, the slug is for people.
@@ -155,6 +158,7 @@ pub fn create_page(
     let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
     tx.set_links(saved.id, &targets)?;
     tx.sync_search_index(saved.id)?;
+    notify::auto_watch(tx, actor.id, saved.id)?;
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
@@ -239,6 +243,17 @@ pub fn update_page(
     let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
     tx.set_links(id, &targets)?;
     tx.sync_search_index(id)?;
+    notify::auto_watch(tx, actor.id, id)?;
+    notify::notify(
+        tx,
+        actor,
+        client,
+        Event::PageSaved {
+            page: id,
+            version: saved.version,
+        },
+        now,
+    )?;
     tx.audit(&NewAuditEvent {
         at: now,
         actor_id: Some(actor.id),
@@ -494,6 +509,7 @@ fn get_page_in_view(
     let linked_from = tx.backlinks(id, actor.id, actor.is_site_admin)?;
     let mentioned_in = tx.mentioned_in(id, &page.title, actor.id, actor.is_site_admin)?;
     let attachments = tx.attachments(id, false)?;
+    let watch = tx.watch_state(id, actor.id)?;
     let updated_by_name = tx
         .user(page.updated_by)?
         .map(|u| u.display_name)
@@ -509,6 +525,7 @@ fn get_page_in_view(
         mentioned_in,
         updated_by_name,
         attachments,
+        watch,
     })
 }
 

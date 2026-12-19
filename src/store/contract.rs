@@ -44,6 +44,8 @@ pub fn run(open: impl Fn() -> Db) {
         find_titles_respects_visibility_ordering_and_parent_path(&open).await;
         attachments_rows_trash_and_visibility(&open).await;
         comments_crud_soft_delete_and_search(&open).await;
+        watches_are_idempotent_counted_and_filtered_by_visibility(&open).await;
+        notifications_fan_out_collapse_inbox_and_visibility(&open).await;
     });
 }
 
@@ -3619,4 +3621,316 @@ async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
     );
 
     let _ = (hr_page, gone_page, c3);
+}
+
+/// Alice (site admin, from `seed_user_and_space`), plus bob (viewer in eng), carol (no role)
+/// and a second space `hr` with one page. Returns (alice, bob, carol, eng page, hr page).
+async fn seed_watchers(
+    db: &Db,
+) -> (
+    UserId,
+    UserId,
+    UserId,
+    crate::domain::PageId,
+    crate::domain::PageId,
+) {
+    use crate::domain::spaces::Role;
+    let (alice, eng) = seed_user_and_space(db).await;
+    db.write(move |tx| {
+        let mut ids = Vec::new();
+        for name in ["bob", "carol"] {
+            ids.push(tx.create_user(&NewUser {
+                username: name.into(),
+                display_name: name.to_uppercase(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?);
+        }
+        let hr = tx.create_space(&NewSpace {
+            key: "hr".into(),
+            name: "HR".into(),
+            created_at: 100,
+        })?;
+        tx.set_user_role(eng, ids[0], Role::Viewer)?;
+        let page = tx.save_page(&new_page(eng, alice, "Doc", "d"))?.id;
+        let other = tx.save_page(&new_page(hr, alice, "HR Doc", "h"))?.id;
+        Ok((alice, ids[0], ids[1], page, other))
+    })
+    .await
+    .unwrap()
+}
+
+async fn watches_are_idempotent_counted_and_filtered_by_visibility(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, bob, carol, page, hr_page) = seed_watchers(&db).await;
+
+    // Watching twice is one row; unwatching a page you do not watch is fine.
+    db.write(move |tx| {
+        tx.watch(bob, page)?;
+        tx.watch(bob, page)?;
+        tx.watch(alice, page)?;
+        tx.unwatch(carol, page)
+    })
+    .await
+    .unwrap();
+    let state = db.read(move |tx| tx.watch_state(page, bob)).await.unwrap();
+    assert_eq!((state.count, state.you), (2, true));
+    let state = db
+        .read(move |tx| tx.watch_state(page, carol))
+        .await
+        .unwrap();
+    assert_eq!((state.count, state.you), (2, false));
+
+    // A deactivated watcher is not counted.
+    db.write(move |tx| tx.set_deactivated(alice, Some(200)))
+        .await
+        .unwrap();
+    let state = db.read(move |tx| tx.watch_state(page, bob)).await.unwrap();
+    assert_eq!(state.count, 1);
+    db.write(move |tx| tx.set_deactivated(alice, None))
+        .await
+        .unwrap();
+
+    // Watched pages: by title, only where the user still has a role.
+    db.write(move |tx| {
+        tx.watch(alice, hr_page)?;
+        tx.watch(bob, hr_page)?; // bob has no role in hr: never listed
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let titles = |v: Vec<crate::store::WatchedPage>| {
+        v.into_iter()
+            .map(|w| (w.title, w.space_key))
+            .collect::<Vec<_>>()
+    };
+    let admin = db
+        .read(move |tx| tx.watched_pages(alice, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        titles(admin),
+        [("Doc".into(), "eng".into()), ("HR Doc".into(), "hr".into())]
+    );
+    let viewer = db
+        .read(move |tx| tx.watched_pages(bob, false))
+        .await
+        .unwrap();
+    assert_eq!(titles(viewer), [("Doc".into(), "eng".into())]);
+
+    // A trashed page and a deleted space drop out; the row stays.
+    db.write(move |tx| tx.set_deleted(page, Some(alice), 300))
+        .await
+        .unwrap();
+    let viewer = db
+        .read(move |tx| tx.watched_pages(bob, false))
+        .await
+        .unwrap();
+    assert!(viewer.is_empty());
+    let admin = db
+        .read(move |tx| tx.watched_pages(alice, true))
+        .await
+        .unwrap();
+    assert_eq!(titles(admin), [("HR Doc".into(), "hr".into())]);
+    db.write(move |tx| {
+        let hr = tx.space_for(alice, true, "hr")?.unwrap().space.id;
+        tx.soft_delete_space(hr, alice, 400)
+    })
+    .await
+    .unwrap();
+    assert!(
+        db.read(move |tx| tx.watched_pages(alice, true))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Unwatch removes the row.
+    db.write(move |tx| tx.unwatch(alice, hr_page))
+        .await
+        .unwrap();
+    let state = db
+        .read(move |tx| tx.watch_state(hr_page, alice))
+        .await
+        .unwrap();
+    assert_eq!((state.count, state.you), (1, false));
+}
+
+async fn notifications_fan_out_collapse_inbox_and_visibility(open: &impl Fn() -> Db) {
+    use crate::store::{FanOut, InboxQuery, NoticeKind};
+    let db = open();
+    let (alice, bob, carol, doc, hr_doc) = seed_watchers(&db).await;
+    let edit = move |page, actor, version, via: Option<&str>, now| FanOut {
+        kind: NoticeKind::Edit,
+        page,
+        comment: None,
+        version: Some(version),
+        actor,
+        via: via.map(String::from),
+        now,
+    };
+    let inbox = |db: &Db, user, admin, unread_only, before, limit| {
+        let (db, q) = (
+            db.clone(),
+            InboxQuery {
+                user,
+                site_admin: admin,
+                unread_only,
+                before,
+                limit,
+            },
+        );
+        async move { db.read(move |tx| tx.notifications(&q)).await.unwrap() }
+    };
+
+    // bob (viewer), carol (no role) and alice (the actor) watch the doc; bob also watches an
+    // hr page he cannot see.
+    db.write(move |tx| {
+        for (u, p) in [(bob, doc), (carol, doc), (alice, doc), (bob, hr_doc)] {
+            tx.watch(u, p)?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // One recipient: bob. Not the actor, not carol (no role), nothing for the hr page.
+    let n = db
+        .write(move |tx| tx.fan_out(&edit(doc, alice, 2, Some("Claude Code"), 200)))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let rows = inbox(&db, bob, false, false, None, 50).await;
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(
+        (r.kind, r.version, r.comment),
+        (NoticeKind::Edit, Some(2), None)
+    );
+    assert_eq!(
+        (r.title.as_str(), r.space_key.as_str(), r.slug.as_str()),
+        ("Doc", "eng", "doc")
+    );
+    assert_eq!(
+        (
+            r.actor_username.as_str(),
+            r.actor_display_name.as_str(),
+            r.via.as_deref()
+        ),
+        ("alice", "Alice", Some("Claude Code"))
+    );
+    assert_eq!((r.created_at, r.read_at), (200, None));
+    assert!(inbox(&db, carol, false, false, None, 50).await.is_empty());
+    assert!(inbox(&db, alice, true, false, None, 50).await.is_empty());
+
+    // The second edit collapses into the same unread row.
+    let n = db
+        .write(move |tx| tx.fan_out(&edit(doc, alice, 3, None, 210)))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let rows = inbox(&db, bob, false, false, None, 50).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, r.id);
+    assert_eq!(
+        (rows[0].version, rows[0].via.clone(), rows[0].created_at),
+        (Some(3), None, 210)
+    );
+    assert_eq!(
+        db.read(move |tx| tx.unread_count(bob, false))
+            .await
+            .unwrap(),
+        1
+    );
+
+    // Marking read: someone else's id and an unknown id change nothing; the owner's id does.
+    let id = r.id;
+    let changed = db
+        .write(move |tx| {
+            Ok((
+                tx.mark_read(carol, Some(&[id]), 220)?,
+                tx.mark_read(bob, Some(&[id + 1000]), 220)?,
+                tx.mark_read(bob, Some(&[]), 220)?,
+                tx.mark_read(bob, Some(&[id]), 220)?,
+                tx.mark_read(bob, Some(&[id]), 221)?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed, (0, 0, 0, 1, 0));
+    assert_eq!(
+        db.read(move |tx| tx.unread_count(bob, false))
+            .await
+            .unwrap(),
+        0
+    );
+
+    // After it is read, the next edit inserts a new row. Newest first, unread filter, cursor.
+    db.write(move |tx| tx.fan_out(&edit(doc, alice, 4, None, 230)))
+        .await
+        .unwrap();
+    let rows = inbox(&db, bob, false, false, None, 50).await;
+    assert_eq!(
+        rows.iter().map(|n| n.version).collect::<Vec<_>>(),
+        [Some(4), Some(3)]
+    );
+    assert_eq!(rows[1].read_at, Some(220));
+    assert_eq!(inbox(&db, bob, false, true, None, 50).await.len(), 1);
+    let first = inbox(&db, bob, false, false, None, 1).await;
+    assert_eq!(first[0].version, Some(4));
+    let older = inbox(
+        &db,
+        bob,
+        false,
+        false,
+        Some((first[0].created_at, first[0].id)),
+        1,
+    )
+    .await;
+    assert_eq!(
+        older.iter().map(|n| n.version).collect::<Vec<_>>(),
+        [Some(3)]
+    );
+
+    // Visibility is read on every call: a lost role, a trashed page and a deleted space all
+    // empty the inbox and the count, and nothing comes back as unread by itself.
+    db.write(move |tx| {
+        let eng = tx.space_for(alice, true, "eng")?.unwrap().space.id;
+        tx.remove_user_role(eng, bob)
+    })
+    .await
+    .unwrap();
+    assert!(inbox(&db, bob, false, false, None, 50).await.is_empty());
+    assert_eq!(
+        db.read(move |tx| tx.unread_count(bob, false))
+            .await
+            .unwrap(),
+        0
+    );
+    db.write(move |tx| {
+        let eng = tx.space_for(alice, true, "eng")?.unwrap().space.id;
+        tx.set_user_role(eng, bob, crate::domain::spaces::Role::Viewer)
+    })
+    .await
+    .unwrap();
+    assert_eq!(inbox(&db, bob, false, false, None, 50).await.len(), 2);
+    db.write(move |tx| tx.set_deleted(doc, Some(alice), 300))
+        .await
+        .unwrap();
+    assert!(inbox(&db, bob, false, false, None, 50).await.is_empty());
+    assert_eq!(
+        db.read(move |tx| tx.unread_count(bob, false))
+            .await
+            .unwrap(),
+        0
+    );
+
+    // Mark all read, including rows that are hidden right now.
+    let n = db
+        .write(move |tx| tx.mark_read(bob, None, 310))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
 }

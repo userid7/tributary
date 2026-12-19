@@ -1,4 +1,6 @@
 pub mod blobs;
+mod notice;
+pub use notice::{FanOut, InboxQuery, Notice, NoticeKind, NoticeStore, WatchState, WatchedPage};
 #[cfg(test)]
 pub mod contract;
 pub mod sqlite;
@@ -17,7 +19,10 @@ use crate::domain::spaces::Role;
 use crate::domain::{CommentId, GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
-pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore {}
+pub trait Tx:
+    PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore + NoticeStore
+{
+}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -339,7 +339,11 @@ fn scan_dir(
 fn read_note_utf8(path: &Path) -> Result<String, String> {
     let raw = fs::read_to_string(path)
         .map_err(|e| format!("Cannot read note {}: {e}", path.display()))?;
-    Ok(raw.strip_prefix('\u{feff}').unwrap_or(&raw).to_string())
+    // Vaults written on Windows use CRLF; pages store LF.
+    Ok(raw
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&raw)
+        .replace("\r\n", "\n"))
 }
 
 fn join_rel(dir: &str, name: &str) -> String {

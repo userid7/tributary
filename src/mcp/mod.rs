@@ -8,6 +8,7 @@
 
 mod comments;
 mod files;
+mod notify;
 mod read;
 mod spaces;
 mod write;
@@ -57,7 +58,8 @@ impl Wiki {
                 + Self::read_router()
                 + Self::write_router()
                 + Self::comments_router()
-                + Self::files_router(),
+                + Self::files_router()
+                + Self::notify_router(),
         }
     }
 }

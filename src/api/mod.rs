@@ -3,6 +3,7 @@ mod audit;
 mod auth;
 mod comments;
 mod groups;
+mod notify;
 mod pages;
 mod search;
 mod spaces;
@@ -178,6 +179,14 @@ pub fn router_with_files(
         .route("/me/password", post(auth::change_password))
         .route("/me/tokens", get(tokens::list).post(tokens::create))
         .route("/me/tokens/{id}", axum::routing::delete(tokens::revoke))
+        .route("/me/watches", get(notify::my_watches))
+        .route("/me/notifications", get(notify::inbox))
+        .route("/me/notifications/count", get(notify::unread_count))
+        .route("/me/notifications/read", post(notify::mark_read))
+        .route(
+            "/spaces/{key}/pages/{id}/watch",
+            put(notify::watch).delete(notify::unwatch),
+        )
         .route("/spaces", get(spaces::list).post(spaces::create))
         .route("/recent", get(pages::recent))
         .route(
