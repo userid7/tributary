@@ -81,7 +81,7 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 | **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Svelte + Tiptap 3 + Mermaid | Measured RSS idle and under load. Tiptap round-trips `> [!NOTE]`, `[[Page]]` and footnotes with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
 | **M1: Foundation** | Login page, home after login, user management and site admin pages, groups, spaces with roles and permission checks everywhere (§8), audit log (§13), profile, space settings, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash. Spec: `.scratch/m1-foundation/spec.md` | The full §8 permission table passes in tests. The owner and one test user (viewer in one space, editor in another) use it daily for one week. |
 | **M2: Agents** | API keys, MCP server, SKILL.md, Connect an agent page, unlinked mentions ("Mentioned in"), quick switcher (Ctrl+K), search quality (§10) and the speed budgets (§2). Recent changes, `[[links]]` and backlinks landed early, in M1. Spec: `.scratch/m2-agents/` | Claude Code creates, edits and finds pages through MCP. Search meets its quality target (§10). The load test meets every speed budget (§2). |
-| **M3: Team trial** | Attachments, comments, @mentions, watch, in-app notifications, `trib import obsidian`, section edits for agents (`edit_section`). Spec: `.scratch/m3-team-trial/` | 3 to 5 colleagues use it for two weeks |
+| **M3: Team trial** | Attachments, comments, @mentions, watch, in-app notifications, `trib import obsidian`, section edits and file uploads for agents (`edit_section`, `upload_attachment`). Spec: `.scratch/m3-team-trial/` | 3 to 5 colleagues use it for two weeks |
 | **M4: Release** | `trib backup`, `trib export obsidian`, install docs, CI, hardening review | Proposed to the company. First public release on GitHub. |
 
 ## 5. Architecture
@@ -490,6 +490,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `list_comments` | `page_id` | `{page_id, comments}` (threaded; deleted parents with live replies keep `{deleted: true}` without body or author) |
 | `add_comment` | `page_id`, `markdown`, `parent_id?` | `{comment_id, mentions_without_access}` |
 | `list_attachments` | `page_id` | filename, size, mime, URL (`TRIB_BASE_URL` + `/files/...`) |
+| `upload_attachment` | `page_id`, `filename`, `content_base64` (at most 1 MiB once decoded) | attachment id, filename, size, mime, URL, `markdown` (a ready link: `![name](url)` for images, `[name](url)` otherwise) |
 | `list_notifications` | `unread_only?`, `limit?` (1 to 100, default 30) | `{notifications: [{id, kind, page_id, space, title, version, comment_id, actor: {username, display_name}, via, created_at, read, url, edit_count, from_version}], has_more}`; `url` is `TRIB_BASE_URL` + page path + `#v<version>` (the version diff) or `#comment-<id>` |
 | `mark_notifications_read` | `ids?` or `all: true` | `{count}` (how many changed; ids that are not yours are ignored) |
 | `watch_page` / `unwatch_page` | `page_id` | `{ok, watching}` |
@@ -500,13 +501,20 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - `replace` needs `base_version`. When the page has moved on, the edit is still saved if the section's text at `base_version` equals its text now (someone changed another part); otherwise it is the usual conflict error. `append` never drops text, so it needs no `base_version` and never conflicts.
 - The result is an ordinary save through the same domain function as `update_page`: a new version, history, diff, via label, audit, @mentions and watcher notifications. With no `summary`, history shows "Edited section: <heading>" or "Appended to: <heading>".
 
-**Not exposed:** delete of anything, uploads (phase 2), user and space admin.
+**Agent uploads** (owner decision 2026-12-19, M3 ticket 11): agents attach files to pages, as editors can.
+- `upload_attachment` is for files the agent makes itself (a generated diagram, a CSV, a log excerpt). The content travels base64 inside the tool call, so it is capped at 1 MiB decoded; a bigger one is an error that points to the HTTP route.
+- Files already on disk go through the same JSON route the browser uses, with the agent's key: `POST /api/spaces/{key}/pages/{id}/attachments?filename=<name>`, raw bytes in the body, `Authorization: Bearer trib_...`, up to `TRIB_MAX_UPLOAD`. SKILL.md shows the `curl --data-binary @file` line.
+- Both run the same domain checks and store (editor role, file name rules, `attachment.uploaded` audit with the agent client), and the attachment keeps the key name as `uploaded_via`, so it shows the key mark.
+- To show the file in a page, the agent puts the returned `markdown` into the text with `edit_section` or `update_page`.
+
+**Not exposed:** delete of anything (attachments included), user and space admin.
 
 **Guide:** `SKILL.md` (repo root, embedded in the binary) is sent as the server's `instructions`, and served at `GET /SKILL.md`. It covers:
 - the content format (§7)
 - "search before you create"
 - always pass `base_version`
 - prefer `edit_section` for a change inside one section of a long page
+- attach files with `upload_attachment`, or the HTTP route for files on disk
 - write a `summary` on every update
 - use `@mentions` only when a human must act
 - where to put agent session notes (a convention the team sets per space)
