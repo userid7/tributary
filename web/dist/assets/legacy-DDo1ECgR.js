@@ -1,1 +1,0 @@
-import{pt as e}from"./index-DXBiEBSa.js";e();
