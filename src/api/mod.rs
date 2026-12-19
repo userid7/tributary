@@ -1,5 +1,6 @@
 mod audit;
 mod auth;
+mod comments;
 mod groups;
 mod pages;
 mod search;
@@ -196,6 +197,14 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
         .route(
             "/spaces/{key}/pages/{id}/link-mention",
             post(pages::link_mention),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/comments",
+            get(comments::list).post(comments::create),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/comments/{cid}",
+            axum::routing::patch(comments::edit).delete(comments::delete),
         )
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
@@ -761,6 +770,18 @@ mod tests {
         assert_eq!(body["code"], "conflict");
         assert_eq!(body["current"], 7);
         assert!(body["message"].is_string());
+
+        let res = error_response(Error::BadRequest("empty"));
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = json_body(res).await;
+        assert_eq!(body["code"], "bad_request");
+        assert_eq!(body["message"], "empty");
+
+        let res = error_response(Error::PayloadTooLarge("too big"));
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let body = json_body(res).await;
+        assert_eq!(body["code"], "payload_too_large");
+        assert_eq!(body["message"], "too big");
 
         let res = error_response(Error::Invalid("title taken"));
         assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);

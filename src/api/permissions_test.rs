@@ -278,7 +278,23 @@ fn table() -> Vec<Row> {
             None,
             [200, 200, 200, 200, 200, 401, 200, 200, 200],
         ),
-        pending("comment, reply, watch", "viewer"),
+        live(
+            "comment and reply",
+            "viewer",
+            "POST",
+            "/api/spaces/eng/pages/1/comments",
+            Some(json!({ "markdown": "hi" })),
+            [404, 201, 201, 201, 201, 401, 201, 201, 201],
+        ),
+        live(
+            "read comments",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/comments",
+            None,
+            see,
+        ),
+        pending("watch", "viewer"),
         live(
             "create a page",
             "editor",
@@ -329,7 +345,14 @@ fn table() -> Vec<Row> {
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         pending("delete attachments (to trash)", "editor"),
-        pending("delete any comment", "admin"),
+        live(
+            "delete any comment",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/pages/1/comments/1",
+            None,
+            admin_only,
+        ),
         live(
             "list space trash",
             "admin",
@@ -564,6 +587,14 @@ async fn world() -> (Router, Db) {
             summary: String::new(),
             now: 1,
         })?;
+        tx.add_comment(&crate::store::NewComment {
+            page_id: crate::domain::PageId(1),
+            parent_id: None,
+            author_id: owner,
+            via: None,
+            body: "Seed comment".into(),
+            now: 1,
+        })?;
         Ok(())
     })
     .await
@@ -603,7 +634,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 41 * ACTORS.len());
+    assert_eq!(ran, 44 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -648,6 +679,18 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("POST", "/trash/2/restore", None),
             ("DELETE", "/trash/2", None),
             ("POST", "/pages/1/versions/1/restore", None),
+            ("GET", "/pages/1/comments", None),
+            (
+                "POST",
+                "/pages/1/comments",
+                Some(json!({ "markdown": "hi" })),
+            ),
+            (
+                "PATCH",
+                "/pages/1/comments/1",
+                Some(json!({ "markdown": "hi" })),
+            ),
+            ("DELETE", "/pages/1/comments/1", None),
         ] {
             let req = Request::builder()
                 .method(m)
