@@ -39,6 +39,7 @@ migrations/
   0002_fts.sql         FTS5 virtual table `pages_fts` (title, body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-page backfill
   0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
   0004_space_deleted_by.sql  adds `spaces.deleted_by` REFERENCES users(id) for soft-deleted spaces
+  0008_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill
 src/
   main.rs              entry point, module wiring, delegates to cli::run()
   api/
@@ -46,7 +47,8 @@ src/
     auth.rs            [exists] /api/login, /api/logout, /api/me, ClientIp and AuthUser extractors
     spaces.rs          [exists] GET/POST /api/spaces, GET/PATCH/DELETE /api/spaces/{key}, GET/admin/spaces/deleted, POST /api/admin/spaces/{key}/restore, GET /api/spaces/{key}/members, PUT/DELETE /api/spaces/{key}/members/{username}, GET /api/spaces/{key}/groups, PUT/DELETE /api/spaces/{key}/groups/{group_id}. Parse, call domain::spaces, serialise.
     pages.rs           [exists] GET /api/spaces/{key}/tree, POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, POST /api/spaces/{key}/pages/{id}/link-mention, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise. Tree: (role check via `pages::tree_space` every time, then a per-space cache of the finished JSON in `AppState.tree_cache`, valid while `Db::tree_gen` is unchanged; `SqliteTx.tree_dirty` is set by every store method that adds, renames, moves, deletes, restores or purges a page, and `Db::write` bumps the generation after commit), POST /api/spaces/{key}/pages, GET/PUT/DELETE /api/spaces/{key}/pages/{id}, POST /api/spaces/{key}/pages/{id}/move, GET /api/spaces/{key}/trash, POST /api/spaces/{key}/trash/{id}/restore, DELETE /api/spaces/{key}/trash/{id}, GET /api/spaces/{key}/pages/{id}/versions, GET /api/spaces/{key}/pages/{id}/diff, POST /api/spaces/{key}/pages/{id}/versions/{n}/restore, GET /api/recent. Parse, call domain::pages, serialise.
-    search.rs          [exists] GET /api/search?q=&space=&limit=&offset=&exact= (adds corrected_query, original_query, partial), GET /api/switch?q=. Thin handlers calling domain::search.
+    comments.rs        [exists] GET/POST /api/spaces/{key}/pages/{id}/comments, PATCH/DELETE /api/spaces/{key}/pages/{id}/comments/{cid}. Thin handlers calling domain::comments.
+    search.rs          [exists] GET /api/search?q=&space=&limit=&offset=&exact= (adds corrected_query, original_query, partial, comments), GET /api/switch?q=. Thin handlers calling domain::search.
     attachments.rs     [exists] POST/GET /api/spaces/{key}/pages/{id}/attachments, DELETE .../attachments/{aid}, POST .../attachments/{aid}/restore, and GET /files/{sha256}/{filename} (mounted outside `/api`). Upload streams the raw body into `FsBlobs` through `spawn_blocking` writes while hashing, stops at `AppState.max_upload_bytes` (413); serving opens the blob after `domain::attachments::visible_file` and streams it in 64 KB chunks through an `http_body_util` channel body. `attachment_json` is shared with the page JSON.
     audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise (falls back to `detail.title` when a page was purged).
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only.
@@ -59,6 +61,7 @@ src/
     spaces.rs          `list_spaces`. A tool file is one `#[tool_router(router = x_router, vis = "pub(super)")] impl Wiki` block; tickets 10 and 11 add their files and one `+ Self::x_router()` in `Wiki::new`.
     files.rs           `list_attachments` (`page_id`; file name, size, mime, full URL). Same domain function as the API; no upload tool.
     read.rs            `search` (1..50 default 10, plain-text snippet), `page_tree` (O(n) nesting from `pages::get_tree` with `parent_id` and `depth`), `read_page` (by `page_id` or `space` + `title`, reuses `get_page` + `TRIB_BASE_URL` link), `backlinks`, `recent_changes` (`space?`, `since?`, `limit?`), `page_history`, `read_version`
+    comments.rs        `list_comments` and `add_comment`: `comments_router`, same domain::comments calls as the JSON API, records `via` and `actor_client`
     tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
     read_tests.rs      [tests only] oneshot tests for the 7 read tools: happy paths, visibility, deleted pages/spaces, invalid inputs
   cli/
@@ -70,12 +73,12 @@ src/
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).
     pages.rs           [exists: create_page, get_page, get_page_by_id, get_page_by_title, visible_page (breadcrumbs, rendered html, headings, SQL-filtered visible linked_from and mentioned_in, caller's role), backlinks, get_tree (all live pages via spaces::get_space + tx.tree), update_page (editor role, `base_version` checked by the store so a stale save is `Conflict` and writes nothing, then normalise, `page_links`, audit `page.updated`), link_mention (editor role on mentioning page, checks target visibility and `base_version`, replaces first plain mention with `[[Title]]` or `[[Title|as written]]`, saves via `update_page` with summary `"Linked to <Title>"`), move_page (editor role, validates live parent in same space and blocks self/descendant cycles, renumbers old and new siblings 0..n without creating a page version, audits `page.moved` with before/after `{parent_id, position}`), delete_page (editor role, soft-deletes live subtree with one `trash_root_id`, renumbers siblings, syncs FTS, audits `page.deleted`), list_trash (space admin), restore_page (space admin, restores subtree under live parent or top level at end of siblings, enforces title uniqueness, syncs FTS, audits `page.restored`), purge_page (space admin, deletes subtree, versions and links while preserving audit rows, audits `page.purged`), conflict_view, list_versions, list_versions_by_id (viewer role, newest first, opaque cursor `v1_...`), read_version, version_diff (viewer role, `domain::diff`), restore_version (editor role, `update_page` with an old version's text), recent_changes, recent_changes_filtered (newest version of each live page across spaces the actor can see, optional `space_key` and `since`, `r1_` keyset cursor)]
-    search.rs          [exists] search_with(tx, actor, query, space_key, limit, offset, exact) with the spelling and partial-match fallbacks, find_titles(tx, actor, query, limit), fts_query sanitisation (quoted alphanumeric terms, trailing `*` on last term), extract_highlights (U+E000/U+E001 markers to UTF-16 ranges)
+    search.rs          [exists] search_with(tx, actor, query, space_key, limit, offset, exact) with the spelling and partial-match fallbacks, search_with_comments (adds comment hits on the first page), find_titles(tx, actor, query, limit), fts_query sanitisation (quoted alphanumeric terms, trailing `*` on last term), extract_highlights (U+E000/U+E001 markers to UTF-16 ranges)
     spaces.rs          [exists] Role, create_space (site admins only, key rules, creator becomes admin, audited as space.created), list_spaces, get_space (the effective role, read on every call; a hidden or deleted space or a deactivated user is NotFound, never Forbidden), require_role (NotFound without a role, `RoleTooLow` below the minimum), update_space, delete_space (space admins, soft delete keeping key/pages/roles/trash, audited as space.deleted), list_deleted_spaces & restore_space (site admins only, audited as space.restored), list_members, set_member_role, remove_member, list_space_groups, set_group_role, remove_group_role (space admins; audited with before and after and space_id set; the last-admin rule counts direct and live-group admins and rolls back on error)
     users.rs           [exists] list_users (search, status, opaque cursor), create_user_as_admin (one-time temp password, must_change_password, audited as user.created), user_detail (profile, spaces with role, live groups), Actor (User or Cli), reset_password, deactivate, reactivate, set_site_admin (self and last-admin guards, before/after audits)
     tokens.rs          [exists] create_token (name rules, unique per person ignoring case, secret `trib_` + 64 hex, only sha256 stored, audited `token.created`), list_tokens, revoke_token (own keys only, `token.revoked`), lookup_token (read-only: refuses revoked keys, deactivated owners and forced password changes), needs_touch (60 s throttle), authenticate_token (lookup plus the throttled `last_used_at` write; the MCP endpoint of ticket 09 uses it). `auth::Client` gained `via` (the key name) and `label()`; every domain function that audits or saves a page reads it from the `Client`, so a key's name becomes the `via` label without any handler passing it. The API's `ClientIp` extractor builds that Client from a Bearer key.
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
-    comments.rs        [planned]
+    comments.rs        [exists] list_comments, list_comments_by_id (threaded, oldest first; deleted parents with live replies keep `{deleted: true}` without body or author), create_comment (viewer+, one-level reply check, 64 KB cap, page Markdown renderer, no-op auto_watch_on_comment hook), edit_comment (author only), delete_comment (author or space admin), all writes audited with `space_id` and `via`
     notify.rs          [planned] who gets told, what kind. Writes rows, never sends email.
     diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O
     markdown/          [exists] pure functions over &str, no I/O
@@ -96,7 +99,7 @@ src/
       groups.rs        [exists] GroupStore impl
       spaces.rs        [exists] SpaceStore impl
       files.rs         [exists] FileStore impl: attachment rows, newest first, trash flag, `visible_attachment` (role through a direct row or a live group, site admin, live page and space, active user)
-      talk.rs          [planned]
+      talk.rs          [exists] TalkStore comment CRUD + FTS5 comment search (`comments_fts`)
     blobs.rs           [exists] `FsBlobs`: `begin()` returns a `BlobWriter` (temp file under `files/tmp/`, sha256 while writing, `finish()` renames it into `<sha[0..2]>/<sha[2..4]>/<sha>` or drops it when the hash is already stored, dropped unfinished it deletes itself) and `open(sha)` (a malformed hash is `None` before any path is built). Sync std I/O.
 ```
 
@@ -123,7 +126,7 @@ Today `Tx` requires `PageStore + PeopleStore + SpaceStore + GroupStore + FileSto
 
 ```rust
 // src/store/mod.rs
-pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + FileStore {} // + TalkStore [planned]
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore {}
 
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;                          // [implemented]
@@ -217,15 +220,18 @@ pub trait PeopleStore {
     fn space_id_by_key(&mut self, key: &str) -> Result<Option<SpaceId>>;           // [implemented] includes deleted spaces for audit filtering
 }
 
-// [planned]
 pub trait TalkStore {
-    fn comments(&mut self, page: PageId) -> Result<Vec<Comment>>;
-    fn add_comment(&mut self, c: &NewComment) -> Result<CommentId>;
-    fn watchers(&mut self, page: PageId) -> Result<Vec<UserId>>;
-    fn set_watch(&mut self, user: UserId, page: PageId, on: bool) -> Result<()>;
-    fn notify(&mut self, n: &[NewNotification]) -> Result<()>;
-    fn notifications(&mut self, user: UserId, unread_only: bool) -> Result<Vec<Notification>>;
-    fn mark_read(&mut self, user: UserId, ids: &[NotificationId], at: i64) -> Result<()>;
+    fn comments(&mut self, page: PageId) -> Result<Vec<Comment>>;                     // [implemented]
+    fn comment(&mut self, id: CommentId) -> Result<Option<Comment>>;                  // [implemented]
+    fn add_comment(&mut self, c: &NewComment) -> Result<CommentId>;                   // [implemented]
+    fn update_comment(&mut self, id: CommentId, body: &str, edited_at: i64) -> Result<bool>; // [implemented]
+    fn delete_comment(&mut self, id: CommentId, deleted_at: i64) -> Result<bool>;     // [implemented]
+    fn search_comments(&mut self, q: &CommentSearchQuery) -> Result<Vec<CommentSearchHit>>; // [implemented]
+    fn watchers(&mut self, page: PageId) -> Result<Vec<UserId>>;                      // [planned]
+    fn set_watch(&mut self, user: UserId, page: PageId, on: bool) -> Result<()>;      // [planned]
+    fn notify(&mut self, n: &[NewNotification]) -> Result<()>;                        // [planned]
+    fn notifications(&mut self, user: UserId, unread_only: bool) -> Result<Vec<Notification>>; // [planned]
+    fn mark_read(&mut self, user: UserId, ids: &[NotificationId], at: i64) -> Result<()>; // [planned]
 }
 
 pub trait FileStore {                                                         // [implemented]

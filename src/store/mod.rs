@@ -14,10 +14,10 @@ pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 use crate::domain::spaces::Role;
-use crate::domain::{GroupId, PageId, Result, SpaceId, UserId};
+use crate::domain::{CommentId, GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
-pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + FileStore {}
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore {}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -659,6 +659,68 @@ pub trait GroupStore {
     fn group_members(&mut self, group: GroupId) -> Result<Vec<GroupMember>>;
     /// Live spaces where this group has a role, ordered by space name.
     fn group_spaces(&mut self, group: GroupId) -> Result<Vec<SpaceView>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub id: CommentId,
+    pub page_id: PageId,
+    pub parent_id: Option<CommentId>,
+    pub author_id: UserId,
+    pub author_username: String,
+    pub author_display_name: String,
+    pub via: Option<String>,
+    pub body: String,
+    pub created_at: i64,
+    pub edited_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewComment {
+    pub page_id: PageId,
+    pub parent_id: Option<CommentId>,
+    pub author_id: UserId,
+    pub via: Option<String>,
+    pub body: String,
+    pub now: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentSearchQuery {
+    pub user_id: UserId,
+    pub site_admin: bool,
+    /// Sanitised FTS5 MATCH expression.
+    pub fts_expr: String,
+    pub space_key: Option<String>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentSearchHit {
+    pub comment_id: CommentId,
+    pub page_id: PageId,
+    pub space_key: String,
+    pub page_title: String,
+    pub slug: String,
+    /// Body snippet with `\u{E000}` / `\u{E001}` match markers.
+    pub snippet: String,
+}
+
+pub trait TalkStore {
+    /// All comments on a page (including soft-deleted rows so parents of live replies remain),
+    /// ordered oldest first (`created_at ASC, id ASC`).
+    fn comments(&mut self, page: PageId) -> Result<Vec<Comment>>;
+    /// A single live comment by id (`deleted_at IS NULL`).
+    fn comment(&mut self, id: CommentId) -> Result<Option<Comment>>;
+    /// Inserts a new comment and returns its id.
+    fn add_comment(&mut self, c: &NewComment) -> Result<CommentId>;
+    /// Updates a live comment's body and sets `edited_at`. Returns false when missing or deleted.
+    fn update_comment(&mut self, id: CommentId, body: &str, edited_at: i64) -> Result<bool>;
+    /// Soft-deletes a live comment by setting `deleted_at`. Returns false when missing or deleted.
+    fn delete_comment(&mut self, id: CommentId, deleted_at: i64) -> Result<bool>;
+    /// Full-text search across live comments on live pages in live spaces visible to `q.user_id`.
+    fn search_comments(&mut self, q: &CommentSearchQuery) -> Result<Vec<CommentSearchHit>>;
 }
 
 /// A file attached to a page. The bytes live in `blobs` under `sha256`; rows may share one blob.

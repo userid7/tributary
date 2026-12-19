@@ -6,6 +6,7 @@
 //! `#[tool_router(router = xyz_router, vis = "pub(super)")] impl Wiki { ... }` block and add
 //! `+ Self::xyz_router()` to `Wiki::new`. No other shared file changes.
 
+mod comments;
 mod files;
 mod read;
 mod spaces;
@@ -55,6 +56,7 @@ impl Wiki {
             tool_router: Self::spaces_router()
                 + Self::read_router()
                 + Self::write_router()
+                + Self::comments_router()
                 + Self::files_router(),
         }
     }
@@ -175,7 +177,9 @@ fn tool_error(e: Error) -> ErrorData {
             "Your role in this space does not allow that. Ask a space admin for the editor role.",
             None,
         ),
-        Error::Invalid(m) => ErrorData::invalid_params(m, None),
+        Error::BadRequest(m) | Error::PayloadTooLarge(m) | Error::Invalid(m) => {
+            ErrorData::invalid_params(m, None)
+        }
         Error::Conflict { current } => ErrorData::invalid_params(
             format!(
                 "Conflict: the page is at version {current}. Read it again, merge your change and save with base_version {current}."

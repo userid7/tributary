@@ -5,7 +5,12 @@ You are connected to a Tributary wiki. You act as the person who made your key, 
 ## Find your way
 
 - Call `list_spaces` first. It lists each space you can use, with its key and your role: viewer, editor or admin.
-- A viewer can read only. If a write is refused with a role error, do not retry. Tell the person to ask a space admin for the editor role.
+- A viewer can read and comment, but cannot edit pages. If an edit is refused with a role error, do not retry. Tell the person to ask a space admin for the editor role.
+
+## Comment tools
+
+- `list_comments`: read threaded comments (`parent_id` and `replies`) on a page you can see.
+- `add_comment`: add a Markdown comment or one-level reply (`parent_id`) on a page you can see.
 
 ## Content format
 

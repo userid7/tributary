@@ -608,12 +608,38 @@ pub fn link_mention(
     )
 }
 
-type Resolved = HashMap<(Option<String>, String), Option<(PageId, String)>>;
+pub(crate) type Resolved = HashMap<(Option<String>, String), Option<(PageId, String)>>;
+
+pub(crate) fn render_in_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    here: &Space,
+    md: &str,
+    cache: &mut Resolved,
+) -> Result<String> {
+    resolve_links_into(tx, actor, here, md, cache)?;
+    Ok(markdown::render(md, &|k: Option<&str>, t: &str| {
+        cache
+            .get(&(k.map(String::from), t.to_string()))
+            .and_then(|v| v.as_ref().map(|(_, url)| url.clone()))
+    }))
+}
 
 /// Looks every `[[link]]` up as this reader. A page that does not exist and a space the
 /// reader cannot see both come back `None`, so they render the same (SPEC section 8).
 fn resolve_links(tx: &mut dyn Tx, actor: &User, here: &Space, md: &str) -> Result<Resolved> {
     let mut out = Resolved::new();
+    resolve_links_into(tx, actor, here, md, &mut out)?;
+    Ok(out)
+}
+
+fn resolve_links_into(
+    tx: &mut dyn Tx,
+    actor: &User,
+    here: &Space,
+    md: &str,
+    out: &mut Resolved,
+) -> Result<()> {
     for l in wiki_links(md) {
         if l.title.is_empty() {
             continue;
@@ -638,7 +664,7 @@ fn resolve_links(tx: &mut dyn Tx, actor: &User, here: &Space, md: &str) -> Resul
         };
         out.insert(k, hit);
     }
-    Ok(out)
+    Ok(())
 }
 
 fn encode_recent_cursor(at: i64, page_id: PageId) -> String {

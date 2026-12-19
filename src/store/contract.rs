@@ -1,8 +1,9 @@
 use crate::domain::{Error, PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    AuditQuery, NewAttachment, NewAuditEvent, NewGroup, NewSpace, NewUser, PageWrite, RecentQuery,
-    Saved, SearchQuery, Session, TitleQuery, Tx, UserQuery, UserStatusFilter,
+    AuditQuery, CommentSearchQuery, NewAttachment, NewAuditEvent, NewComment, NewGroup, NewSpace,
+    NewUser, PageWrite, RecentQuery, Saved, SearchQuery, Session, TitleQuery, Tx, UserQuery,
+    UserStatusFilter,
 };
 
 pub fn run(open: impl Fn() -> Db) {
@@ -42,6 +43,7 @@ pub fn run(open: impl Fn() -> Db) {
         api_tokens_store_only_the_hash_and_track_use(&open).await;
         find_titles_respects_visibility_ordering_and_parent_path(&open).await;
         attachments_rows_trash_and_visibility(&open).await;
+        comments_crud_soft_delete_and_search(&open).await;
     });
 }
 
@@ -3379,4 +3381,242 @@ async fn attachments_rows_trash_and_visibility(open: &impl Fn() -> Db) {
         .await
         .unwrap();
     assert_eq!(rest, (true, true, true));
+}
+
+async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
+    use crate::domain::CommentId;
+    use crate::domain::spaces::Role;
+
+    let db = open();
+    let (alice, eng) = seed_user_and_space(&db).await;
+    let (bob, carol, hr_page, eng_page, gone_page, c1, c2, c3, hr_c) = db
+        .write(move |tx| {
+            let bob = tx.create_user(&NewUser {
+                username: "bob".into(),
+                display_name: "Bob".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let carol = tx.create_user(&NewUser {
+                username: "carol".into(),
+                display_name: "Carol".into(),
+                password_hash: "hash".into(),
+                is_site_admin: false,
+                must_change_password: false,
+                created_at: 100,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "HR".into(),
+                created_at: 100,
+            })?;
+            let g_hr = tx.create_group(&NewGroup {
+                name: "HR Group".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g_hr, carol)?;
+            tx.set_group_role(hr, g_hr, Role::Viewer)?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+
+            let eng_page = tx.save_page(&new_page(eng, alice, "Runbook", "steps"))?.id;
+            let gone_page = tx.save_page(&new_page(eng, alice, "Gone", "old steps"))?.id;
+            let hr_page = tx.save_page(&new_page(hr, alice, "Payroll", "secret"))?.id;
+
+            let c1 = tx.add_comment(&NewComment {
+                page_id: eng_page,
+                parent_id: None,
+                author_id: alice,
+                via: Some("Claude Code".into()),
+                body: "first deploy note".into(),
+                now: 200,
+            })?;
+            let c2 = tx.add_comment(&NewComment {
+                page_id: eng_page,
+                parent_id: Some(c1),
+                author_id: bob,
+                via: None,
+                body: "reply deploy check".into(),
+                now: 210,
+            })?;
+            let c3 = tx.add_comment(&NewComment {
+                page_id: gone_page,
+                parent_id: None,
+                author_id: alice,
+                via: None,
+                body: "comment on deleted deploy page".into(),
+                now: 220,
+            })?;
+            tx.set_deleted(gone_page, Some(alice), 225)?;
+            let hr_c = tx.add_comment(&NewComment {
+                page_id: hr_page,
+                parent_id: None,
+                author_id: alice,
+                via: None,
+                body: "private deploy payroll".into(),
+                now: 230,
+            })?;
+            Ok((bob, carol, hr_page, eng_page, gone_page, c1, c2, c3, hr_c))
+        })
+        .await
+        .unwrap();
+
+    // comments() returns rows oldest first, with author details and via.
+    let list = db.read(move |tx| tx.comments(eng_page)).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, c1);
+    assert_eq!(list[0].via.as_deref(), Some("Claude Code"));
+    assert_eq!(list[0].author_username, "alice");
+    assert_eq!(list[1].id, c2);
+    assert_eq!(list[1].parent_id, Some(c1));
+
+    // update_comment updates body + edited_at and updates comments_fts.
+    let updated = db
+        .write(move |tx| tx.update_comment(c2, "updated rollback reply", 240))
+        .await
+        .unwrap();
+    assert!(updated);
+    let got_c2 = db
+        .read(move |tx| tx.comment(c2))
+        .await
+        .unwrap()
+        .expect("live comment");
+    assert_eq!(got_c2.body, "updated rollback reply");
+    assert_eq!(got_c2.edited_at, Some(240));
+
+    // search_comments respects visibility, excludes deleted pages and missing spaces.
+    let bob_deploy = db
+        .read(move |tx| {
+            tx.search_comments(&CommentSearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_deploy
+            .iter()
+            .map(|h| h.comment_id)
+            .collect::<Vec<CommentId>>(),
+        vec![c1]
+    );
+    assert_eq!(bob_deploy[0].page_id, eng_page);
+    assert_eq!(bob_deploy[0].space_key, "eng");
+    assert_eq!(bob_deploy[0].page_title, "Runbook");
+    assert_eq!(bob_deploy[0].slug, "runbook");
+    assert!(bob_deploy[0].snippet.contains('\u{E000}'));
+
+    let bob_rollback = db
+        .read(move |tx| {
+            tx.search_comments(&CommentSearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"rollback\"*".into(),
+                space_key: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        bob_rollback
+            .iter()
+            .map(|h| h.comment_id)
+            .collect::<Vec<_>>(),
+        vec![c2]
+    );
+
+    // Carol sees hr via group only.
+    let carol_hits = db
+        .read(move |tx| {
+            tx.search_comments(&CommentSearchQuery {
+                user_id: carol,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        carol_hits.iter().map(|h| h.comment_id).collect::<Vec<_>>(),
+        vec![hr_c]
+    );
+
+    // Soft-deleting c1 hides it from comment() and search_comments(), keeps it in comments().
+    assert!(
+        db.write(move |tx| tx.delete_comment(c1, 250))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.delete_comment(c1, 251))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.write(move |tx| tx.update_comment(c1, "nope", 252))
+            .await
+            .unwrap()
+    );
+    assert!(db.read(move |tx| tx.comment(c1)).await.unwrap().is_none());
+    let list_after = db.read(move |tx| tx.comments(eng_page)).await.unwrap();
+    assert_eq!(list_after.len(), 2);
+    assert_eq!(list_after[0].deleted_at, Some(250));
+
+    let bob_after_del = db
+        .read(move |tx| {
+            tx.search_comments(&CommentSearchQuery {
+                user_id: bob,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(bob_after_del.is_empty());
+
+    // Deactivated users see nothing.
+    db.write(move |tx| tx.set_deactivated(carol, Some(260)))
+        .await
+        .unwrap();
+    let carol_deact = db
+        .read(move |tx| {
+            tx.search_comments(&CommentSearchQuery {
+                user_id: carol,
+                site_admin: false,
+                fts_expr: "\"deploy\"*".into(),
+                space_key: None,
+                limit: 10,
+            })
+        })
+        .await
+        .unwrap();
+    assert!(carol_deact.is_empty());
+
+    // Purging a page with threaded comments clears parent_id and cleans comments + comments_fts.
+    db.write(move |tx| {
+        tx.set_deleted(eng_page, Some(alice), 270)?;
+        tx.purge_subtree(eng, eng_page)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert!(
+        db.read(move |tx| tx.comments(eng_page))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let _ = (hr_page, gone_page, c3);
 }

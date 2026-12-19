@@ -1,6 +1,7 @@
 mod attachments;
 mod audit;
 mod auth;
+mod comments;
 mod groups;
 mod pages;
 mod search;
@@ -91,6 +92,16 @@ pub fn error_response(err: Error) -> Response {
         Error::Conflict { current } => (
             StatusCode::CONFLICT,
             Json(json!({ "code": "conflict", "message": "conflict", "current": current })),
+        )
+            .into_response(),
+        Error::BadRequest(message) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "code": "bad_request", "message": message })),
+        )
+            .into_response(),
+        Error::PayloadTooLarge(message) => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "code": "payload_too_large", "message": message })),
         )
             .into_response(),
         Error::Invalid(message) => (
@@ -219,6 +230,14 @@ pub fn router_with_files(
         .route(
             "/spaces/{key}/pages/{id}/link-mention",
             post(pages::link_mention),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/comments",
+            get(comments::list).post(comments::create),
+        )
+        .route(
+            "/spaces/{key}/pages/{id}/comments/{cid}",
+            axum::routing::patch(comments::edit).delete(comments::delete),
         )
         .route(
             "/spaces/{key}/pages/{id}/attachments",
@@ -800,6 +819,18 @@ mod tests {
         assert_eq!(body["code"], "conflict");
         assert_eq!(body["current"], 7);
         assert!(body["message"].is_string());
+
+        let res = error_response(Error::BadRequest("empty"));
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = json_body(res).await;
+        assert_eq!(body["code"], "bad_request");
+        assert_eq!(body["message"], "empty");
+
+        let res = error_response(Error::PayloadTooLarge("too big"));
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let body = json_body(res).await;
+        assert_eq!(body["code"], "payload_too_large");
+        assert_eq!(body["message"], "too big");
 
         let res = error_response(Error::Invalid("title taken"));
         assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);

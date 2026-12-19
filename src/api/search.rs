@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::auth::AuthUser;
 use super::{AppState, error_response};
-use crate::domain::search::{self, HighlightRange, SearchResult};
+use crate::domain::search::{self, CommentSearchResult, HighlightRange, SearchResult};
 use crate::store::TitleHit;
 
 #[derive(Deserialize)]
@@ -50,6 +50,20 @@ fn result_json(r: &SearchResult) -> Value {
     })
 }
 
+fn comment_result_json(c: &CommentSearchResult) -> Value {
+    json!({
+        "comment_id": c.comment_id.0,
+        "page_id": c.page_id.0,
+        "space_key": c.space_key,
+        "page_title": c.page_title,
+        "slug": c.slug,
+        "snippet": {
+            "text": c.snippet.text,
+            "ranges": ranges_json(&c.snippet.ranges),
+        },
+    })
+}
+
 pub async fn query(
     State(st): State<AppState>,
     AuthUser(user): AuthUser,
@@ -62,7 +76,7 @@ pub async fn query(
                 .exact
                 .as_deref()
                 .is_some_and(|v| !matches!(v, "" | "0" | "false"));
-            search::search_with(
+            search::search_with_comments(
                 tx,
                 &user,
                 &params.q,
@@ -74,12 +88,13 @@ pub async fn query(
         })
         .await
     {
-        Ok(page) => Json(json!({
-            "results": page.results.iter().map(result_json).collect::<Vec<_>>(),
-            "has_more": page.has_more,
-            "corrected_query": page.corrected_query,
-            "original_query": page.original_query,
-            "partial": page.partial,
+        Ok(res) => Json(json!({
+            "results": res.pages.results.iter().map(result_json).collect::<Vec<_>>(),
+            "has_more": res.pages.has_more,
+            "corrected_query": res.pages.corrected_query,
+            "original_query": res.pages.original_query,
+            "partial": res.pages.partial,
+            "comments": res.comments.iter().map(comment_result_json).collect::<Vec<_>>(),
         }))
         .into_response(),
         Err(e) => error_response(e),
@@ -637,5 +652,120 @@ mod tests {
         )
         .await;
         assert_eq!(punct["pages"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn search_api_returns_visible_comments_excludes_hidden_and_escapes_xss() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let alice = crate::domain::auth::create_user(tx, "alice", "Alice", PW, true, 1)?;
+            let bob = crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            crate::domain::auth::create_user(tx, "nobody", "Nobody", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            let hr = tx.create_space(&NewSpace {
+                key: "hr".into(),
+                name: "Human Resources".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let _ = (alice, hr);
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let app = router(
+            db,
+            ApiConfig {
+                base_url: "https://wiki.example.com".into(),
+                trust_proxy: false,
+            },
+        )
+        .unwrap();
+        let alice = login(&app, "alice").await;
+        let bob = login(&app, "bob").await;
+        let nobody = login(&app, "nobody").await;
+
+        let eng_page = json_body(
+            app.clone()
+                .oneshot(create_page(&alice, "eng", "Runbook", "overview"))
+                .await
+                .unwrap(),
+        )
+        .await["page"]["id"]
+            .as_i64()
+            .unwrap();
+        let hr_page = json_body(
+            app.clone()
+                .oneshot(create_page(&alice, "hr", "Payroll", "overview"))
+                .await
+                .unwrap(),
+        )
+        .await["page"]["id"]
+            .as_i64()
+            .unwrap();
+
+        let add_comment = |cookie: &str, space: &str, pid: i64, md: &str| {
+            Request::post(format!("/api/spaces/{space}/pages/{pid}/comments"))
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(json!({ "markdown": md }).to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(add_comment(
+                    &bob,
+                    "eng",
+                    eng_page,
+                    "canary <script>alert(1)</script> check"
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(add_comment(
+                    &alice,
+                    "hr",
+                    hr_page,
+                    "canary confidential bonus"
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+
+        let nobody_res = get_json(&app, &nobody, "/api/search?q=canary").await;
+        assert_eq!(nobody_res["comments"], json!([]));
+
+        let bob_res = get_json(&app, &bob, "/api/search?q=canary").await;
+        let comments = bob_res["comments"].as_array().unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0]["page_id"], eng_page);
+        assert_eq!(comments[0]["space_key"], "eng");
+        assert_eq!(comments[0]["page_title"], "Runbook");
+        assert_eq!(comments[0]["slug"], "runbook");
+        let snip = comments[0]["snippet"]["text"].as_str().unwrap();
+        assert!(snip.contains("<script>alert(1)</script>"));
+        assert!(!snip.contains("<mark>"));
+        assert!(
+            !comments[0]["snippet"]["ranges"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+
+        let alice_res = get_json(&app, &alice, "/api/search?q=canary").await;
+        assert_eq!(alice_res["comments"].as_array().unwrap().len(), 2);
     }
 }

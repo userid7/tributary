@@ -285,7 +285,23 @@ fn table() -> Vec<Row> {
             None,
             [200, 200, 200, 200, 200, 401, 200, 200, 200],
         ),
-        pending("comment, reply, watch", "viewer"),
+        live(
+            "comment and reply",
+            "viewer",
+            "POST",
+            "/api/spaces/eng/pages/1/comments",
+            Some(json!({ "markdown": "hi" })),
+            [404, 201, 201, 201, 201, 401, 201, 201, 201],
+        ),
+        live(
+            "read comments",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/comments",
+            None,
+            see,
+        ),
+        pending("watch", "viewer"),
         live(
             "create a page",
             "editor",
@@ -350,7 +366,14 @@ fn table() -> Vec<Row> {
             None,
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
-        pending("delete any comment", "admin"),
+        live(
+            "delete any comment",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/pages/1/comments/1",
+            None,
+            admin_only,
+        ),
         live(
             "list space trash",
             "admin",
@@ -585,6 +608,14 @@ async fn world() -> (Router, Db) {
             summary: String::new(),
             now: 1,
         })?;
+        tx.add_comment(&crate::store::NewComment {
+            page_id: crate::domain::PageId(1),
+            parent_id: None,
+            author_id: owner,
+            via: None,
+            body: "Seed comment".into(),
+            now: 1,
+        })?;
         // Attachment 1 on the seed page, for the delete row.
         tx.add_attachment(&crate::store::NewAttachment {
             page_id: crate::domain::PageId(1),
@@ -639,7 +670,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 44 * ACTORS.len());
+    assert_eq!(ran, 47 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -684,6 +715,18 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("POST", "/trash/2/restore", None),
             ("DELETE", "/trash/2", None),
             ("POST", "/pages/1/versions/1/restore", None),
+            ("GET", "/pages/1/comments", None),
+            (
+                "POST",
+                "/pages/1/comments",
+                Some(json!({ "markdown": "hi" })),
+            ),
+            (
+                "PATCH",
+                "/pages/1/comments/1",
+                Some(json!({ "markdown": "hi" })),
+            ),
+            ("DELETE", "/pages/1/comments/1", None),
         ] {
             let req = Request::builder()
                 .method(m)
@@ -854,6 +897,11 @@ async fn mcp_write_tools_match_the_api_rows() {
             json!({ "page_id": 1, "base_version": 1, "markdown": "edited" }),
         ),
         ("move a page", "move_page", json!({ "page_id": 1 })),
+        (
+            "comment and reply",
+            "add_comment",
+            json!({ "page_id": 1, "markdown": "hi" }),
+        ),
     ];
     for (action, tool, args) in cases {
         let row = rows.iter().find(|r| r.action == action).unwrap();
@@ -935,6 +983,7 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         "read the page tree" => vec![("page_tree", json!({ "space": "eng" }))],
         "read page history" => vec![("page_history", json!({ "page_id": 1 }))],
         "read page diff" => vec![("read_version", json!({ "page_id": 1, "version": 1 }))],
+        "read comments" => vec![("list_comments", json!({ "page_id": 1 }))],
         "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
         "attachments" => vec![("list_attachments", json!({ "page_id": 1 }))],
         _ => Vec::new(),
@@ -1051,5 +1100,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 10 * ACTORS.len());
+    assert_eq!(ran, 11 * ACTORS.len());
 }

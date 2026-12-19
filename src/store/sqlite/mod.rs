@@ -4,6 +4,7 @@ pub mod migrate;
 mod pages;
 mod people;
 mod spaces;
+mod talk;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -273,7 +274,7 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
     }
 
     #[test]
@@ -312,7 +313,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let fts_sql: String = conn
             .query_row(
@@ -388,6 +389,126 @@ mod tests {
             })
             .unwrap();
         assert_eq!(trash_root, Some(2));
+    }
+
+    #[test]
+    fn migration_0008_backfills_live_comments_only_and_tracks_updates_and_deletes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        conn.execute_batch(include_str!("../../../migrations/0001_initial.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../../../migrations/0002_fts.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../../../migrations/0003_trash_root.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!(
+            "../../../migrations/0004_space_deleted_by.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../../migrations/0005_covering_indexes.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../../migrations/0006_api_token_client.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!("../../../migrations/0007_fts_vocab.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 7).unwrap();
+
+        conn.execute(
+            "INSERT INTO users (username, display_name, password_hash, created_at)
+             VALUES ('alice', 'Alice', 'hash', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO spaces (key, name, created_at) VALUES ('eng', 'Engineering', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pages (space_id, position, slug, title, body, version, created_by, created_at, updated_by, updated_at)
+             VALUES (1, 0, 'doc', 'Doc', 'body', 1, 1, 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO comments (page_id, author_id, body, created_at, deleted_at)
+             VALUES (1, 1, 'alpha live comment', 10, NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO comments (page_id, author_id, body, created_at, deleted_at)
+             VALUES (1, 1, 'ghost deleted comment', 11, 50)",
+            [],
+        )
+        .unwrap();
+
+        migrate::apply(&mut conn).unwrap();
+        let version: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 8);
+
+        let live_hits: Vec<i64> = conn
+            .prepare("SELECT rowid FROM comments_fts WHERE comments_fts MATCH '\"alpha\"'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(live_hits, vec![1]);
+
+        let deleted_hits: Vec<i64> = conn
+            .prepare("SELECT rowid FROM comments_fts WHERE comments_fts MATCH '\"ghost\"'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert!(deleted_hits.is_empty());
+
+        conn.execute(
+            "UPDATE comments SET body = 'beta edited comment', edited_at = 20 WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        let old_hits: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM comments_fts WHERE comments_fts MATCH '\"alpha\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_hits, 0);
+        let new_hits: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM comments_fts WHERE comments_fts MATCH '\"beta\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(new_hits, 1);
+
+        conn.execute("UPDATE comments SET deleted_at = 99 WHERE id = 1", [])
+            .unwrap();
+        let after_delete: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM comments_fts WHERE comments_fts MATCH '\"beta\"'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(after_delete, 0);
+
+        conn.execute(
+            "INSERT INTO comments_fts(comments_fts) VALUES('integrity-check')",
+            [],
+        )
+        .unwrap();
     }
 
     #[test]
