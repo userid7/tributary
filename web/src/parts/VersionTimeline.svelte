@@ -1,5 +1,6 @@
 <script>
   import ActorLine from './ActorLine.svelte'
+  import { session } from '../app/session.svelte.js'
   import { actor } from '../app/strings/pages.js'
   import { history as t } from '../app/strings/history.js'
 
@@ -48,7 +49,8 @@
         <ActorLine
           prefix={v.version === 1 ? actor.created : actor.edited}
           name={v.author}
-          viaLabel={v.via ? actor.via(v.via) : undefined}
+          via={v.via ?? undefined}
+          isMe={Boolean(session.user?.display_name && v.author === session.user.display_name)}
           version={v.version}
           versionHref={`${diffBase}?to=${v.version}`}
           at={v.created_at}

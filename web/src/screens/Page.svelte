@@ -28,11 +28,12 @@
   let deleteOpen = $state(false)
   let linkingId = $state(null)
   let linkError = $state('')
+  // Watch and Attach file: fetched alongside the page data, so they are there when the title row renders.
+  let PageActions = $state(null)
+  import('../parts/PageActions.svelte').then((m) => (PageActions = m.default))
   let AttachmentsPanel = $state(null)
-  let fileInput = $state(null)
   let pageDragActive = $state(false)
   let pendingFiles = $state([])
-  let dragDepth = 0
 
   // The URL is `/s/:key/p/:id-:slug`; only the id counts. A stale slug is replaced once the page loads.
   let id = $derived(Number.parseInt(params.page, 10))
@@ -41,16 +42,13 @@
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let isSpaceAdmin = $derived(page?.role === 'admin')
   let tree = $derived(treeState(params.key))
-  let showRail = $derived(
-    Boolean(
-      page &&
-        ((page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-          (page.linked_from ?? []).length > 0 ||
-          (page.mentioned_in ?? []).length > 0 ||
-          (page.attachments ?? []).length > 0 ||
-          linkError),
-    ),
-  )
+  const railHas = (p) =>
+    (p.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
+    (p.linked_from ?? []).length > 0 ||
+    (p.mentioned_in ?? []).length > 0 ||
+    (p.watchers?.count ?? 0) > 0 ||
+    (p.attachments ?? []).length > 0
+  let showRail = $derived(Boolean(page && (railHas(page) || linkError)))
   let crumbs = $derived(
     page
       ? [
@@ -68,7 +66,6 @@
     linkError = ''
     pageDragActive = false
     pendingFiles = []
-    dragDepth = 0
     if (!Number.isInteger(pageId)) {
       status = 'missing'
       return
@@ -81,12 +78,7 @@
       if (page.html.includes('<pre') && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
-      const hasRail =
-        (page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-        (page.linked_from ?? []).length > 0 ||
-        (page.mentioned_in ?? []).length > 0 ||
-        (page.attachments ?? []).length > 0
-      if (hasRail && !RightRail) {
+      if (railHas(page) && !RightRail) {
         import('../parts/RightRail.svelte').then((m) => (RightRail = m.default))
       }
       if (((page.attachments ?? []).length > 0 || page.role === 'admin') && !AttachmentsPanel) {
@@ -103,6 +95,7 @@
       status = res.status === 404 ? 'missing' : 'error'
     }
   }
+
 
   function openMove() {
     moveOpen = true
@@ -209,17 +202,7 @@
     pendingFiles = [...pendingFiles, ...files]
   }
 
-  function pickFiles() {
-    if (!canEdit) return
-    loadAttachments()
-    fileInput?.click()
-  }
 
-  function handleFilePick(event) {
-    const files = Array.from(event.currentTarget?.files ?? [])
-    if (event.currentTarget) event.currentTarget.value = ''
-    if (files.length > 0) queueFiles(files)
-  }
 
   function updatePageAttachments(next) {
     if (!page) return
@@ -235,47 +218,21 @@
 
   $effect(() => {
     if (status !== 'ready' || !canEdit) return
-    const hasFiles = (e) => {
-      const dt = e.dataTransfer
-      if (!dt) return false
-      return (dt.files && dt.files.length > 0) || Array.from(dt.types ?? []).includes('Files')
-    }
-    const onEnter = (e) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      dragDepth += 1
-      pageDragActive = true
-      loadAttachments()
-    }
-    const onOver = (e) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
-      pageDragActive = true
-    }
-    const onLeave = (e) => {
-      if (!hasFiles(e) && !pageDragActive) return
-      dragDepth = Math.max(0, dragDepth - 1)
-      if (dragDepth === 0) pageDragActive = false
-    }
-    const onDrop = (e) => {
-      const files = Array.from(e.dataTransfer?.files ?? [])
-      if (!hasFiles(e) && files.length === 0) return
-      dragDepth = 0
-      pageDragActive = false
-      if (e.defaultPrevented) return
-      e.preventDefault()
-      if (files.length > 0) queueFiles(files)
-    }
-    window.addEventListener('dragenter', onEnter)
-    window.addEventListener('dragover', onOver)
-    window.addEventListener('dragleave', onLeave)
-    window.addEventListener('drop', onDrop)
+    let stop
+    let gone = false
+    import('../app/pageDrop.js').then((m) => {
+      if (gone) return
+      stop = m.watchPageDrop({
+        onactive: (on) => {
+          pageDragActive = on
+          if (on) loadAttachments()
+        },
+        onfiles: queueFiles,
+      })
+    })
     return () => {
-      window.removeEventListener('dragenter', onEnter)
-      window.removeEventListener('dragover', onOver)
-      window.removeEventListener('dragleave', onLeave)
-      window.removeEventListener('drop', onDrop)
+      gone = true
+      stop?.()
     }
   })
 </script>
@@ -310,13 +267,17 @@
         <div class="title-row">
           <h1 class="title">{page.title}</h1>
           <div class="title-actions">
-            {#if canEdit}
-              <Button variant="ghost" onclick={pickFiles}>
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                  <path d="M13.5 7 L8 12.5 A3.18 3.18 0 0 1 3.5 8 L9.5 2 A2.12 2.12 0 0 1 12.5 5 L6.5 11 A1.06 1.06 0 0 1 5 9.5 L10.5 4" />
-                </svg>
-                {t.attachFile}
-              </Button>
+            {#if PageActions}
+              <PageActions
+                {page}
+                spaceKey={params.key}
+                {canEdit}
+                watchLabel={t.watch}
+                attachLabel={t.attachFile}
+                onwatch={(next) => Object.assign(page, next)}
+                onattach={loadAttachments}
+                onfiles={queueFiles}
+              />
             {/if}
             <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
             {#if canEdit}
@@ -330,7 +291,8 @@
         <ActorLine
           prefix={page.version === 1 ? actor.created : actor.edited}
           name={page.updated_by}
-          viaLabel={page.updated_via ? actor.via(page.updated_via) : undefined}
+          via={page.updated_via ?? undefined}
+          isMe={Boolean(session.user?.display_name && page.updated_by === session.user.display_name)}
           version={page.version}
           versionHref={`${pagePath}/diff?to=${page.version}`}
           at={page.updated_at}
@@ -348,9 +310,6 @@
           />
         {:else}
           <div class="content">{@html page.html}</div>
-        {/if}
-        {#if canEdit}
-          <input bind:this={fileInput} type="file" multiple class="sr-file" onchange={handleFilePick} aria-hidden="true" tabindex="-1" />
         {/if}
         {#if AttachmentsPanel}
           <AttachmentsPanel
@@ -374,6 +333,7 @@
             headings={page.headings}
             linkedFrom={page.linked_from}
             mentionedIn={page.mentioned_in}
+            watchers={page.watchers}
             attachments={page.attachments ?? []}
             currentSpaceKey={page.space_key}
             {canEdit}
@@ -461,13 +421,6 @@
     gap: var(--s-2);
   }
 
-  .sr-file {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 
   .title {
     margin: 0;

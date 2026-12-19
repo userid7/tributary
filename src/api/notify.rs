@@ -76,6 +76,8 @@ fn notice_json(n: &Notice) -> Value {
         "read_at": n.read_at,
         "edit_count": n.edit_count,
         "from_version": n.from_version,
+        "others_count": n.others_count,
+        "snippet": n.snippet,
     })
 }
 
@@ -384,6 +386,10 @@ mod tests {
         );
         assert_eq!(n["via"], Value::Null);
         assert_eq!(n["read_at"], Value::Null);
+        assert_eq!(n["edit_count"], 2);
+        assert_eq!(n["from_version"], 2);
+        assert_eq!(n["others_count"], 0);
+        assert_eq!(n["snippet"], Value::Null);
         assert!(n["created_at"].is_i64() && n["id"].is_i64());
         assert_eq!(v["next_cursor"], Value::Null);
         let (_, v) = send(&w.app, "GET", "/api/me/notifications/count", &bob, None).await;
@@ -587,6 +593,8 @@ mod tests {
         assert_eq!(list[0]["comment_id"], c1_id);
         assert_eq!(list[0]["version"], Value::Null);
         assert_eq!(list[0]["via"], "Claude Code");
+        assert_eq!(list[0]["others_count"], 0);
+        assert_eq!(list[0]["snippet"], "Looks good");
         assert_eq!(list[0]["actor"]["username"], "bob");
         let (_, v) = send(&w.app, "GET", "/api/me/notifications", &bob, None).await;
         assert_eq!(v["notifications"], json!([]));
@@ -657,6 +665,8 @@ mod tests {
         assert_eq!(list[0]["kind"], "mention");
         assert_eq!(list[0]["version"], 2);
         assert_eq!(list[0]["comment_id"], Value::Null);
+        assert_eq!(list[0]["others_count"], 0);
+        assert_eq!(list[0]["snippet"], Value::Null);
 
         // Comment mentioning @alice (watcher) and @nobody.
         let (s, comment_res) = send(

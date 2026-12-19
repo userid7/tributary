@@ -2,6 +2,7 @@
   import OnThisPage from './OnThisPage.svelte'
   import LinkedFrom from './LinkedFrom.svelte'
   import MentionedIn from './MentionedIn.svelte'
+  import Watchers from './Watchers.svelte'
   import { formatSize, fileName, fileHref } from '../app/attachments.js'
   import { rail as t } from '../app/strings/rail.js'
 
@@ -9,6 +10,7 @@
     headings = [],
     linkedFrom = [],
     mentionedIn = [],
+    watchers = null,
     attachments = [],
     currentSpaceKey = '',
     activeId = '',
@@ -26,11 +28,12 @@
   )
   let hasBacklinks = $derived((linkedFrom ?? []).length > 0)
   let hasMentions = $derived((mentionedIn ?? []).length > 0 || Boolean(linkError))
+  let hasWatchers = $derived((watchers?.count ?? 0) > 0)
   let hasAttachments = $derived((attachments ?? []).length > 0)
-  let onlyAttachments = $derived(hasAttachments && !hasHeadings && !hasBacklinks && !hasMentions)
+  let onlyAttachments = $derived(hasAttachments && !hasHeadings && !hasBacklinks && !hasMentions && !hasWatchers)
 </script>
 
-{#if hasHeadings || hasBacklinks || hasMentions || hasAttachments}
+{#if hasHeadings || hasBacklinks || hasMentions || hasAttachments || hasWatchers}
   <aside class="rail" class:only-attachments={onlyAttachments} aria-label={t.label}>
     <OnThisPage {headings} {activeId} label={t.onThisPage} {onselect} />
     <LinkedFrom
@@ -67,6 +70,9 @@
           {/each}
         </ul>
       </nav>
+    {/if}
+    {#if hasWatchers}
+      <Watchers label={t.watchers} text={t.watchersText(watchers.count, watchers.you)} />
     {/if}
   </aside>
 {/if}

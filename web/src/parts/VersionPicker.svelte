@@ -1,6 +1,7 @@
 <script>
   import Select from '../ui/Select.svelte'
   import ActorLine from './ActorLine.svelte'
+  import { session } from '../app/session.svelte.js'
   import { actor } from '../app/strings/pages.js'
 
   let { label, options = [], value = '', meta = null, initialLabel = undefined, onchange = undefined } = $props()
@@ -17,7 +18,8 @@
     <ActorLine
       prefix={meta.version === 1 ? actor.created : actor.edited}
       name={meta.author}
-      viaLabel={meta.via ? actor.via(meta.via) : undefined}
+      via={meta.via ?? undefined}
+      isMe={Boolean(session.user?.display_name && meta.author === session.user.display_name)}
       version={meta.version}
       at={meta.created_at}
     />

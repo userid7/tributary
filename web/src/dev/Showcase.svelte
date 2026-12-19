@@ -36,6 +36,10 @@
   import ConnectAgentShowcase from './showcase/ConnectAgentShowcase.svelte'
   import MentionedInShowcase from './showcase/MentionedInShowcase.svelte'
   import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
+  import AgentMarkerShowcase from './showcase/AgentMarkerShowcase.svelte'
+  import WatchShowcase from './showcase/WatchShowcase.svelte'
+  import InboxShowcase from './showcase/InboxShowcase.svelte'
+  import WatchedPagesShowcase from './showcase/WatchedPagesShowcase.svelte'
   import AttachmentsShowcase from './showcase/AttachmentsShowcase.svelte'
   import EditorAttachmentsShowcase from './showcase/EditorAttachmentsShowcase.svelte'
 
@@ -227,6 +231,10 @@
   <ConnectAgentShowcase />
   <MentionedInShowcase />
   <QuickSwitcherShowcase />
+  <AgentMarkerShowcase />
+  <WatchShowcase />
+  <InboxShowcase />
+  <WatchedPagesShowcase />
   <AttachmentsShowcase />
   <EditorAttachmentsShowcase />
   <section class="panel">

@@ -64,7 +64,9 @@ describe('Page view', () => {
     expect(within(nav).getByRole('link', { name: 'Runbooks' }).getAttribute('href')).toBe('/s/eng/p/3-runbooks')
     expect(within(nav).getByText('Deploys').getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
-    expect(screen.getByText('via Claude Code')).toBeTruthy()
+    expect(
+      await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+    ).toBeTruthy()
     expect(screen.getByText('v4')).toBeTruthy()
     expect(screen.getByText('2 hours ago')).toBeTruthy()
     expect(screen.getByText('Hello world')).toBeTruthy()
@@ -572,5 +574,52 @@ describe('New page', () => {
     const updatedTree = await screen.findByRole('tree', { name: 'Pages' })
     expect(within(updatedTree).getByRole('link', { name: 'Fresh' }).getAttribute('aria-current')).toBe('page')
     expect(treeCalls).toBe(2)
+  })
+})
+
+describe('Watch button on the page view', () => {
+  beforeEach(() => {
+    clearTreeCache()
+    clearToasts()
+    visit('/s/eng/p/7-deploys')
+  })
+
+  it('watches with PUT, toasts, and updates the Watchers line; unwatches with DELETE', async () => {
+    const calls = []
+    as((url, init) => {
+      if (url === '/api/spaces/eng/pages/7/watch') {
+        calls.push(init.method)
+        return new Response(null, { status: 204 })
+      }
+      return json(200, { page: page({ watching: false, watchers: { count: 2, you: false } }) })
+    })
+    render(App)
+    const btn = await screen.findByRole('button', { name: 'Watch' })
+    expect(btn.getAttribute('aria-pressed')).toBe('false')
+    await fireEvent.click(btn)
+    expect(await screen.findByText("Watching. You'll get a notification when someone else edits or comments.")).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('true'))
+    expect(calls).toEqual(['PUT'])
+    await fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(await screen.findByText("Stopped watching. You won't get notifications for this page.")).toBeTruthy()
+    expect(calls).toEqual(['PUT', 'DELETE'])
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('false'))
+  })
+
+  it('shows "You and 2 others" in the rail when watching', async () => {
+    as(() => json(200, { page: page({ watching: true, watchers: { count: 3, you: true } }) }))
+    render(App)
+    expect(await screen.findByText('You and 2 others')).toBeTruthy()
+  })
+
+  it('keeps the old state and toasts the failure', async () => {
+    as((url) => {
+      if (url === '/api/spaces/eng/pages/7/watch') return json(500, { code: 'x', message: 'x' })
+      return json(200, { page: page({ watching: false, watchers: { count: 0, you: false } }) })
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Watch' }))
+    expect(await screen.findByText("Couldn't change watching. Check your connection and try again.")).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('false')
   })
 })

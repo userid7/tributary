@@ -11,6 +11,15 @@ fn storage_err_any(e: impl std::error::Error + Send + Sync + 'static) -> Error {
     Error::Storage(Box::new(e))
 }
 
+fn comment_snippet(body: &str) -> String {
+    let single_line = body.trim().replace("\r\n", " ");
+    single_line
+        .chars()
+        .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
+        .take(140)
+        .collect()
+}
+
 /// Shared role check for user `u` on space `s`: site admin, direct role, or live group role.
 const HAS_SPACE_ROLE: &str = "(u.is_site_admin = 1 OR EXISTS (
   SELECT 1 FROM space_roles r
@@ -235,11 +244,20 @@ impl NoticeStore for SqliteTx<'_> {
             .prepare(&format!(
                 "SELECT n.id, n.kind, n.page_id, s.key, p.title, p.slug, n.version, n.comment_id,
                         au.username, au.display_name, n.actor_via, n.created_at, n.read_at,
-                        n.edit_count, COALESCE(n.from_version, n.version)
+                        n.edit_count, COALESCE(n.from_version, n.version),
+                        CASE WHEN n.kind = 'edit' AND n.version IS NOT NULL THEN (
+                          SELECT COUNT(DISTINCT pv.author_id)
+                          FROM page_versions pv
+                          WHERE pv.page_id = n.page_id
+                            AND pv.version BETWEEN COALESCE(n.from_version, n.version) AND n.version
+                            AND pv.author_id != n.actor_id
+                        ) ELSE 0 END,
+                        c.body
                  FROM notifications n
                  JOIN pages p ON p.id = n.page_id
                  JOIN spaces s ON s.id = p.space_id
                  JOIN users au ON au.id = n.actor_id
+                 LEFT JOIN comments c ON c.id = n.comment_id AND c.deleted_at IS NULL
                  WHERE n.user_id = :uid
                    AND (NOT :unread OR n.read_at IS NULL)
                    AND (:before_at IS NULL OR (n.created_at, n.id) < (:before_at, :before_id))
@@ -256,10 +274,17 @@ impl NoticeStore for SqliteTx<'_> {
                     ":before_at": before_at, ":before_id": before_id, ":limit": q.limit,
                 },
                 |r| {
-                    let kind: String = r.get(1)?;
+                    let kind_raw: String = r.get(1)?;
+                    let kind = NoticeKind::parse(&kind_raw).unwrap_or(NoticeKind::Edit);
+                    let body: Option<String> = r.get(16)?;
+                    let snippet = if kind == NoticeKind::Edit {
+                        None
+                    } else {
+                        body.as_deref().map(comment_snippet)
+                    };
                     Ok(Notice {
                         id: r.get(0)?,
-                        kind: NoticeKind::parse(&kind).unwrap_or(NoticeKind::Edit),
+                        kind,
                         page: PageId(r.get(2)?),
                         space_key: r.get(3)?,
                         title: r.get(4)?,
@@ -273,6 +298,8 @@ impl NoticeStore for SqliteTx<'_> {
                         read_at: r.get(12)?,
                         edit_count: r.get(13)?,
                         from_version: r.get(14)?,
+                        others_count: r.get(15)?,
+                        snippet,
                     })
                 },
             )

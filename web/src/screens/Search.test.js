@@ -124,7 +124,9 @@ describe('Search screen (/search)', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText('2 matching pages.')).toBeTruthy()
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
-    expect(screen.getByText('via Claude Code')).toBeTruthy()
+    expect(
+      await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+    ).toBeTruthy()
 
     const marks = container.querySelectorAll('mark')
     expect(marks.length).toBeGreaterThanOrEqual(2)

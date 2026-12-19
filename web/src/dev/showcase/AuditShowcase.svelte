@@ -33,7 +33,7 @@
       id: 3,
       at: 1734199000,
       action: 'space.updated',
-      actor: { username: 'alex', display_name: 'Alex (sample)', via: 'Claude Code' },
+      actor: { username: 'alex', display_name: 'Alex (sample)', via: 'Claude Code', client: 'claude-code 2.1.4' },
       space: { key: 'eng', name: 'Engineering' },
       target: { type: 'space', id: 1, label: 'eng' },
       detail: {
