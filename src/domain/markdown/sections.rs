@@ -58,6 +58,13 @@ fn collect_sections(md: &str, root: Node<'_>) -> Vec<Section> {
         if let NodeValue::Heading(h) = &n.data().value {
             let text = n.collect_text().trim().to_string();
             let anchor = anchorizer.anchorize(&text);
+            // A heading inside a callout, quote or list is not a page section: splicing it would cut its container.
+            if !n
+                .parent()
+                .is_some_and(|p| matches!(p.data().value, NodeValue::Document))
+            {
+                continue;
+            }
             let sp = n.data().sourcepos;
             let heading_start = line_start(&line_starts, md.len(), sp.start.line);
             let body_start = line_after(&line_starts, md.len(), sp.end.line);
@@ -236,6 +243,21 @@ Sibling body.
         let s2 = find_section(md, "setup-1").unwrap();
         assert_eq!(&md[s1.heading_start..s1.end], "## Setup\n\nOne.\n\n");
         assert_eq!(&md[s2.heading_start..s2.end], "## Setup\n\nTwo.\n");
+    }
+
+    #[test]
+    fn headings_inside_callouts_and_lists_are_not_sections_but_keep_anchor_order() {
+        let md = "# Setup\n\n> [!NOTE]\n> ## Setup\n> inside\n\n- ## Item\n\n## Setup\n\nbody\n";
+        let all = sections(md);
+        assert_eq!(
+            all.iter().map(|s| s.anchor.as_str()).collect::<Vec<_>>(),
+            vec!["setup", "setup-2"]
+        );
+        let top = find_section(md, "setup").unwrap();
+        assert_eq!(
+            &md[top.heading_start..top.end],
+            "# Setup\n\n> [!NOTE]\n> ## Setup\n> inside\n\n- ## Item\n\n## Setup\n\nbody\n"
+        );
     }
 
     #[test]
