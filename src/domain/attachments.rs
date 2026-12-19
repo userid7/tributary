@@ -189,6 +189,7 @@ pub fn list_attachments_by_page(
     tx.attachments(page_id, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn set_deleted(
     tx: &mut dyn Tx,
     actor: &User,
