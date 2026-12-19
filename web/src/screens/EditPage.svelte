@@ -121,6 +121,12 @@
     const name = title.trim()
     titleError = !name ? t.titleMissing : name.length > 200 ? t.titleLong : undefined
     if (titleError) return
+    // An upload still in the text would save without its link: wait for it, like the comment box does.
+    const pending = editor.pendingUpload()
+    if (pending) {
+      alert = { title: t.uploadPendingTitle, message: t.uploadPending(pending) }
+      return
+    }
     busy = true
     const res = await send(editor.getMarkdown(), name, page.version)
     busy = false

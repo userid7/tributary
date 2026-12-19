@@ -31,6 +31,15 @@
     return editor.getMarkdown()
   }
 
+  /** The file name of an upload still in the text, or ''. */
+  export function pendingUpload() {
+    let name = ''
+    editor.state.doc.descendants((n) => {
+      if (!name && n.type.name === 'uploadPlaceholder') name = n.attrs.name
+    })
+    return name
+  }
+
   export function focus() {
     editor?.commands.focus()
   }

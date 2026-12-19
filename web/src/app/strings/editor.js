@@ -14,6 +14,8 @@ export const edit = {
   titleMissing: 'Enter a title for the page.',
   titleLong: 'The title can be at most 200 characters.',
   failTitle: 'Not saved.',
+  uploadPendingTitle: 'Not saved yet.',
+  uploadPending: (name) => `Wait for ${name} to finish uploading, or remove it.`,
   fail: 'Your changes are still here. Check your connection and save again.',
   staleTitle: 'Not saved: someone saved this page first.',
   stale: 'Your changes are still here. Copy your text, open the page again to see their version, then edit again.',

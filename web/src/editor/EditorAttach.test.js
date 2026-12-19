@@ -125,8 +125,10 @@ describe('Editor attachments', () => {
     xhrs[0].upload.onprogress({ lengthComputable: true, loaded: 50, total: 100 })
     await waitFor(() => expect(document.querySelector('.upload-node progress').getAttribute('aria-valuenow')).toBe('50'))
     expect(component.getMarkdown()).not.toContain('shot.png')
+    expect(component.pendingUpload()).toBe('shot.png') // the edit page refuses to save while this is set
     xhrs[0].finish(201, { ...png })
     await waitFor(() => expect(document.querySelector('.upload-node')).toBeNull())
+    expect(component.pendingUpload()).toBe('')
     expect(component.getMarkdown()).toContain('![shot.png](/files/a/shot.png)')
     // the new file also shows in the list under the editor without a reload
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Insert shot.png in the page' })).toHaveLength(1))
