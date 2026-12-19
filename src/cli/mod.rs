@@ -17,6 +17,11 @@ pub enum Command {
     UserDeactivate {
         username: String,
     },
+    ImportObsidian {
+        vault_dir: PathBuf,
+        space: String,
+        as_user: Option<String>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -111,6 +116,43 @@ where
                 username: (*username).to_string(),
             })
         }
+        ["import", "obsidian", rest @ ..] => {
+            let (mut vault_dir, mut space, mut as_user) = (None, None, None);
+            let mut it = rest.iter();
+            while let Some(&arg) = it.next() {
+                match arg {
+                    "--space" => {
+                        if space.is_some() {
+                            return Err(());
+                        }
+                        let val = it.next().ok_or(())?;
+                        if val.starts_with('-') || val.trim().is_empty() {
+                            return Err(());
+                        }
+                        space = Some((*val).to_string());
+                    }
+                    "--as" => {
+                        if as_user.is_some() {
+                            return Err(());
+                        }
+                        let val = it.next().ok_or(())?;
+                        if val.starts_with('-') || val.trim().is_empty() {
+                            return Err(());
+                        }
+                        as_user = Some((*val).to_string());
+                    }
+                    a if !a.starts_with('-') && vault_dir.is_none() => {
+                        vault_dir = Some(PathBuf::from(a));
+                    }
+                    _ => return Err(()),
+                }
+            }
+            Ok(Command::ImportObsidian {
+                vault_dir: vault_dir.ok_or(())?,
+                space: space.ok_or(())?,
+                as_user,
+            })
+        }
         _ => Err(()),
     }
 }
@@ -118,7 +160,7 @@ where
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
         eprintln!(
-            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username>"
+            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>]"
         );
         return 2;
     };
@@ -147,6 +189,20 @@ pub fn run() -> i32 {
         },
         Command::UserDeactivate { username } => match user_deactivate(&username) {
             Ok(()) => 0,
+            Err(err) => {
+                eprintln!("error: {err}");
+                1
+            }
+        },
+        Command::ImportObsidian {
+            vault_dir,
+            space,
+            as_user,
+        } => match import_obsidian(&vault_dir, &space, as_user.as_deref()) {
+            Ok(report) => {
+                print!("{}", report.format());
+                0
+            }
             Err(err) => {
                 eprintln!("error: {err}");
                 1
@@ -224,6 +280,32 @@ fn user_deactivate(username: &str) -> Result<(), Box<dyn std::error::Error>> {
     deactivate_user(&db, username)?;
     eprintln!("deactivated {username}");
     Ok(())
+}
+
+fn import_obsidian(
+    vault_dir: &std::path::Path,
+    space: &str,
+    as_user: Option<&str>,
+) -> Result<crate::import::obsidian::ImportReport, Box<dyn std::error::Error>> {
+    let cfg = Config::from_env()?;
+    let db = Db::open(cfg.data_dir.join("tributary.db"))?;
+    db.migrate()?;
+    let blobs = crate::store::blobs::FsBlobs::new(cfg.data_dir.join("files"));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let report = rt.block_on(crate::import::obsidian::import_vault(
+        &db,
+        &blobs,
+        crate::import::obsidian::ImportConfig {
+            vault_dir,
+            space_key: space,
+            as_user,
+            max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
+            now: api::now(),
+        },
+    ))?;
+    Ok(report)
 }
 
 fn run_write<T: Send + 'static>(
@@ -515,5 +597,61 @@ mod tests {
             _ => None,
         });
         assert!(zero.is_err());
+    }
+
+    #[test]
+    fn parse_import_obsidian_flags() {
+        assert_eq!(
+            parse_command(["trib", "import", "obsidian", "./vault", "--space", "eng"]),
+            Ok(Command::ImportObsidian {
+                vault_dir: PathBuf::from("./vault"),
+                space: "eng".into(),
+                as_user: None,
+            })
+        );
+        assert_eq!(
+            parse_command([
+                "trib",
+                "import",
+                "obsidian",
+                "--space",
+                "eng",
+                "--as",
+                "alice",
+                "/tmp/my-vault"
+            ]),
+            Ok(Command::ImportObsidian {
+                vault_dir: PathBuf::from("/tmp/my-vault"),
+                space: "eng".into(),
+                as_user: Some("alice".into()),
+            })
+        );
+        assert_eq!(parse_command(["trib", "import", "obsidian"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "import", "obsidian", "./vault"]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command(["trib", "import", "obsidian", "--space", "eng"]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command([
+                "trib",
+                "import",
+                "obsidian",
+                "./vault",
+                "--space",
+                "eng",
+                "--dry-run"
+            ]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command([
+                "trib", "import", "obsidian", "./vault", "--space", "eng", "extra"
+            ]),
+            Err(())
+        );
     }
 }

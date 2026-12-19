@@ -2193,4 +2193,41 @@ mod tests {
             let _ = fs::remove_dir_all(&blob_dir);
         });
     }
+
+    #[test]
+    fn report_format_includes_every_required_section() {
+        let report = ImportReport {
+            space_key: "eng".into(),
+            actor_username: "admin1".into(),
+            pages_created: 9,
+            already_imported: vec!["Existing".into()],
+            renamed: vec![RenamedPage {
+                old: "Meeting".into(),
+                new: "Meeting (2)".into(),
+            }],
+            unresolved_links: vec![("Guide".into(), "[[Missing Page]]".into())],
+            note_embeds: vec![(
+                "Guide".into(),
+                "![[Projects/Roadmap]]".into(),
+                "[[Roadmap]]".into(),
+            )],
+            kept_files: vec!["Board.canvas".into(), "Media/unused.txt".into()],
+            skipped_large_files: vec![("huge.zip".into(), 30_000_000)],
+            dropped_html_notes: vec!["Roadmap".into()],
+        };
+        let text = report.format();
+        for expected in [
+            "Obsidian import into space \"eng\" (as admin1):",
+            "Pages created: 9",
+            "Already imported (1):\n  - Existing",
+            "Renamed pages (1):\n  - Meeting -> Meeting (2)",
+            "Unresolved links (1):\n  - Guide: [[Missing Page]]",
+            "Note embeds turned into links (1):\n  - Guide: ![[Projects/Roadmap]] -> [[Roadmap]]",
+            "Kept files (2):\n  - Board.canvas\n  - Media/unused.txt",
+            "Skipped large files (1):\n  - huge.zip (30000000 bytes)",
+            "Notes with dropped HTML (1):\n  - Roadmap",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+        }
+    }
 }
