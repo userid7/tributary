@@ -573,6 +573,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn api_key_upload_without_cookie_or_origin_succeeds_like_curl() {
+        let s = site("curl-via", 1024).await;
+        let secret =
+            s.db.write(|tx| {
+                let ed = tx.user_by_name("ed")?.unwrap();
+                Ok(
+                    crate::domain::tokens::create_token(
+                        tx,
+                        &ed,
+                        "cli-key",
+                        &Default::default(),
+                        2,
+                    )?
+                    .1,
+                )
+            })
+            .await
+            .unwrap();
+        let req = Request::post(format!("{UP}?filename=x.txt"))
+            .header(header::HOST, "wiki.example.com")
+            .header(header::AUTHORIZATION, format!("Bearer {secret}"))
+            .body(Body::from(b"raw bytes".to_vec()))
+            .unwrap();
+        let res = s.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body = json_of(&bytes);
+        let id = body["id"].as_i64().unwrap();
+        assert_eq!(body["via"], "cli-key");
+        let row =
+            s.db.read(move |tx| tx.attachment(crate::domain::PageId(1), id))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(row.uploaded_via.as_deref(), Some("cli-key"));
+    }
+
+    #[tokio::test]
     async fn too_big_uploads_get_413_and_leave_nothing_behind() {
         let s = site("big", 10).await;
         let ed = login(&s.app, "ed").await;
