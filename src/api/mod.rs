@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(body["current"], 7);
         assert!(body["message"].is_string());
 
-        let res = error_response(Error::BadRequest("empty"));
+        let res = error_response(Error::BadRequest("empty".into()));
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         let body = json_body(res).await;
         assert_eq!(body["code"], "bad_request");
