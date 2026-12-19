@@ -2,7 +2,7 @@ import { api } from './api.js'
 
 // status: 'loading' until /api/me answers, then 'in', 'out', or 'must_change'
 // (logged in with a temporary password: only Choose a new password works).
-export const session = $state({ status: 'loading', user: null, search: null })
+export const session = $state({ status: 'loading', user: null, search: null, bell: null })
 
 function setUser(user) {
   session.user = user

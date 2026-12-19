@@ -125,7 +125,7 @@ describe('Search screen (/search)', () => {
     expect(screen.getByText('2 matching pages.')).toBeTruthy()
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
     expect(
-      screen.getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+      await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
 
     const marks = container.querySelectorAll('mark')

@@ -25,6 +25,7 @@
   <div class="who">
     {#if adminHref}<Button variant="ghost" href={adminHref}>{adminLabel}</Button>{/if}
     {#if ontheme}<Button variant="ghost" onclick={ontheme}>{themeLabel}</Button>{/if}
+    {#if profileHref && session.bell}<session.bell />{/if}
     {#if name && profileHref}
       <Button variant="ghost" href={profileHref}>{name}</Button>
     {:else if name}

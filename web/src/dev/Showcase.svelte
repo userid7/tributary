@@ -38,6 +38,7 @@
   import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
   import AgentMarkerShowcase from './showcase/AgentMarkerShowcase.svelte'
   import WatchShowcase from './showcase/WatchShowcase.svelte'
+  import InboxShowcase from './showcase/InboxShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -229,6 +230,7 @@
   <QuickSwitcherShowcase />
   <AgentMarkerShowcase />
   <WatchShowcase />
+  <InboxShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

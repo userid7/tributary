@@ -36,7 +36,7 @@ const changesPage1 = [
     version: 3,
     actor: 'Alice',
     via: 'Claude Code',
-    at: now - 3600,
+    at: Math.max(now - 3600, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000) + 1), // an hour ago, but never before midnight
     summary: 'Add rollback steps',
   },
   {
@@ -86,7 +86,7 @@ describe('Home recent changes', () => {
     expect(within(today).getByText('Add rollback steps')).toBeTruthy()
     expect(within(today).getByText('Edited by Alice')).toBeTruthy()
     expect(
-      within(today).getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+      await within(today).findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
     expect(within(today).getByText('v3')).toBeTruthy()
 

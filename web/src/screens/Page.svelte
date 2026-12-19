@@ -37,16 +37,12 @@
   let pagePath = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let tree = $derived(treeState(params.key))
-  let showRail = $derived(
-    Boolean(
-      page &&
-        ((page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-          (page.linked_from ?? []).length > 0 ||
-          (page.mentioned_in ?? []).length > 0 ||
-          (page.watchers?.count ?? 0) > 0 ||
-          linkError),
-    ),
-  )
+  const railHas = (p) =>
+    (p.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
+    (p.linked_from ?? []).length > 0 ||
+    (p.mentioned_in ?? []).length > 0 ||
+    (p.watchers?.count ?? 0) > 0
+  let showRail = $derived(Boolean(page && (railHas(page) || linkError)))
   let crumbs = $derived(
     page
       ? [
@@ -74,12 +70,7 @@
       if (page.html.includes('<pre') && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
-      const hasRail =
-        (page.headings ?? []).some((h) => h.level === 2 || h.level === 3) ||
-        (page.linked_from ?? []).length > 0 ||
-        (page.mentioned_in ?? []).length > 0 ||
-        (page.watchers?.count ?? 0) > 0
-      if (hasRail && !RightRail) {
+      if (railHas(page) && !RightRail) {
         import('../parts/RightRail.svelte').then((m) => (RightRail = m.default))
       }
       const current = `${pageId}-${page.slug}`

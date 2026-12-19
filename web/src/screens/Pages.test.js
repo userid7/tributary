@@ -65,7 +65,7 @@ describe('Page view', () => {
     expect(within(nav).getByText('Deploys').getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
     expect(
-      screen.getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+      await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
     expect(screen.getByText('v4')).toBeTruthy()
     expect(screen.getByText('2 hours ago')).toBeTruthy()

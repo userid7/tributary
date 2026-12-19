@@ -8,6 +8,7 @@
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
+  import { notices } from '../app/notifications.svelte.js'
   import { home as t } from '../app/strings/spaces.js'
   import { recent as rt } from '../app/strings/recent.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
@@ -25,6 +26,27 @@
   let loadingMore = $state(false)
   let loadMoreError = $state(false)
   let isAdmin = $derived(session.user?.is_site_admin)
+
+  // "Unread for you": fetched and imported only once the header's count is above 0 (DESIGN 5.24).
+  let UnreadBlock = $state(null)
+  let unreadStatus = $state('loading')
+  let unreadItems = $state([])
+
+  async function loadUnread() {
+    unreadStatus = 'loading'
+    const res = await api.get('/api/me/notifications?unread_only=true&limit=5')
+    unreadItems = res.ok ? (res.data?.notifications ?? []) : []
+    unreadStatus = res.ok ? 'ready' : 'error'
+  }
+
+  $effect(() => {
+    if (notices.unread > 0 && !UnreadBlock) {
+      import('../parts/UnreadBlock.svelte').then((m) => (UnreadBlock = m.default))
+      loadUnread()
+    }
+  })
+
+  const openUnread = (n) => import('../app/inbox.js').then((m) => m.markRead([n.id]))
 
   async function loadRecent() {
     recentStatus = 'loading'
@@ -120,6 +142,17 @@
     </div>
   {:else}
     <div class="columns">
+      {#if UnreadBlock && notices.unread > 0}
+        <div class="unread-col">
+          <UnreadBlock
+            status={unreadStatus}
+            items={unreadItems}
+            count={notices.unread}
+            onretry={loadUnread}
+            onopen={openUnread}
+          />
+        </div>
+      {/if}
       <section class="spaces-col" aria-labelledby="spaces-heading">
         <div class="top">
           <h1 id="spaces-heading" class="heading">{t.heading}</h1>
@@ -166,15 +199,24 @@
   .columns {
     display: grid;
     grid-template-columns: minmax(0, calc(var(--content-max) / 2)) minmax(0, var(--content-max));
-    gap: var(--rail-gap);
+    grid-template-areas:
+      'spaces unread'
+      'spaces recent';
+    column-gap: var(--rail-gap);
     align-items: start;
   }
 
   .spaces-col {
+    grid-area: spaces;
     max-width: calc(var(--content-max) / 2);
   }
 
+  .unread-col {
+    grid-area: unread;
+  }
+
   .recent-col {
+    grid-area: recent;
     max-width: var(--content-max);
   }
 
@@ -197,7 +239,14 @@
   @media (max-width: 899px) {
     .columns {
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--s-6);
+      grid-template-areas:
+        'unread'
+        'spaces'
+        'recent';
+    }
+
+    .spaces-col {
+      margin-bottom: var(--s-6);
     }
   }
 
