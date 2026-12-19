@@ -8,13 +8,27 @@
 
   // Loads and saves a page's comments for CommentSection. The page view imports this after the
   // page text has rendered (DESIGN 5.24, FRONTEND 5.1).
-  let { spaceKey, pageId, me = undefined, isSpaceAdmin = false, hash = '' } = $props()
+  let {
+    spaceKey,
+    pageId,
+    pageTitle = '',
+    me = undefined,
+    isSpaceAdmin = false,
+    canEdit = false,
+    maxUploadBytes = undefined,
+    hash = '',
+    onattached = undefined,
+  } = $props()
 
   let status = $state('loading')
   let threads = $state([])
   let highlight = $state(null)
 
   let base = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${pageId}/comments`)
+  // Editors and admins attach files to the page from the box; viewers get no `attach`.
+  let attach = $derived(
+    canEdit ? { spaceKey, pageId, title: pageTitle, maxBytes: maxUploadBytes, onattached } : undefined,
+  )
   let hashId = $derived(/^#comment-(\d+)$/.test(hash) ? Number(hash.slice(9)) : null)
 
   async function load(quiet = false) {
@@ -86,6 +100,7 @@
   {me}
   {isSpaceAdmin}
   {highlight}
+  {attach}
   onpost={post}
   onsave={save}
   ondelete={remove}

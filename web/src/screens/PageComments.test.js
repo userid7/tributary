@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
@@ -148,6 +148,19 @@ describe('Comments on the page view', () => {
     expect(screen.queryByText('Comment 1')).toBeNull()
     expect(screen.getByText('Comment 2')).toBeTruthy()
     expect(calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/spaces/eng/pages/7/comments/1')).toBe(true)
+  })
+
+  it('gives editors Attach file in the comment box and viewers not', async () => {
+    server({ pageOver: { role: 'editor' } })
+    const first = render(App)
+    await screen.findByRole('textbox', { name: 'Add a comment' })
+    const section = screen.getByRole('region', { name: /Comments/ })
+    expect(within(section).getByRole('button', { name: 'Attach file' })).toBeTruthy()
+    first.unmount()
+    server({ pageOver: { role: 'viewer' } })
+    render(App)
+    await screen.findByRole('textbox', { name: 'Add a comment' })
+    expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull()
   })
 
   it('marks a mention of you in the page text, and only yours', async () => {

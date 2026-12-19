@@ -11,6 +11,7 @@
     me = undefined,
     isSpaceAdmin = false,
     highlight = null,
+    attach = undefined,
     onpost = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -66,6 +67,7 @@
           label={replying.label}
           bind:value={text}
           {me}
+          {attach}
           postLabel={t.postReply}
           cancelLabel={t.cancel}
           autofocus

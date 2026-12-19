@@ -14,6 +14,7 @@
     me = undefined,
     isSpaceAdmin = false,
     highlight = null,
+    attach = undefined,
     loadingDelay = 300,
     onpost = undefined,
     onsave = undefined,
@@ -45,11 +46,11 @@
     {:else}
       <ol class="list" aria-label={t.list}>
         {#each threads as thread (thread.id)}
-          <CommentThread {thread} {me} {isSpaceAdmin} {highlight} {onpost} {onsave} {ondelete} />
+          <CommentThread {thread} {me} {isSpaceAdmin} {highlight} {attach} {onpost} {onsave} {ondelete} />
         {/each}
       </ol>
     {/if}
-    <CommentComposer label={t.addLabel} bind:value={text} {me} hint={t.hintViewer} onpost={(markdown) => onpost?.(null, markdown)} />
+    <CommentComposer label={t.addLabel} bind:value={text} {me} {attach} onpost={(markdown) => onpost?.(null, markdown)} />
   {/if}
 </section>
 

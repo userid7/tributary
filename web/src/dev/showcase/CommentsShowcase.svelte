@@ -36,7 +36,14 @@
     make(4, { author: null, via: null, html: null, markdown: null, deleted: true, replies: [make(5, { parent_id: 4, author: bob, html: '<p>The original question is gone, but the answer stands.</p>' })] }),
   ]
 
+  const MB = 1024 * 1024
+  const editorBox = { spaceKey: 'eng', pageId: 7, title: 'Deploy guide', maxBytes: 25 * MB }
+  const snap = (id, name, state, loaded, total) => ({ id, name, state, loaded, total })
   let top = $state('')
+  let attached = $state('Rolled back at 14:05.')
+  let uploading = $state([snap('u1', 'rollout-plan.pdf', 'uploading', 1.1 * MB, 2.4 * MB)])
+  let tooLarge = $state([snap('u2', 'recording.mov', 'too_large', 180 * MB, 180 * MB)])
+  let upFailed = $state([snap('u3', 'rollout-plan.pdf', 'failed', 0.5 * MB, 2.4 * MB)])
   let spaceAdmin = $state(false)
 </script>
 
@@ -95,6 +102,20 @@
     <CommentComposer label="Add a comment" bind:value={top} {me} onpost={ok} />
     <CommentComposer label="Add a comment" {me} value="Looks good to me." onpost={never} />
     <CommentComposer label="Reply to Bob Santoso" {me} value="Thanks, merging now." postLabel="Post reply" cancelLabel="Cancel" onpost={fail} />
+  </div>
+
+  <h3>Files: viewer (no Attach file; drop a file here for the viewer line), editor, attached</h3>
+  <div class="stack">
+    <CommentComposer label="Add a comment" {me} onpost={ok} />
+    <CommentComposer label="Add a comment" {me} attach={editorBox} onpost={ok} />
+    <CommentComposer label="Add a comment" {me} attach={editorBox} bind:value={attached} note="Attached rollout-plan.pdf to this page and linked it in your comment." onpost={ok} />
+  </div>
+
+  <h3>Files: uploading, too large, upload failed, posting during an upload</h3>
+  <div class="stack">
+    <CommentComposer label="Add a comment" {me} attach={editorBox} bind:uploads={uploading} onpost={ok} />
+    <CommentComposer label="Add a comment" {me} attach={editorBox} bind:uploads={tooLarge} onpost={ok} />
+    <CommentComposer label="Add a comment" {me} attach={editorBox} bind:uploads={upFailed} onpost={ok} />
   </div>
 </section>
 
