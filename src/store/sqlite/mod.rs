@@ -275,7 +275,7 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
 
         let fts_sql: String = conn
             .query_row(
@@ -452,7 +452,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
 
         let live_hits: Vec<i64> = conn
             .prepare("SELECT rowid FROM comments_fts WHERE comments_fts MATCH '\"alpha\"'")

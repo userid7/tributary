@@ -94,6 +94,10 @@ pub struct Notice {
     pub via: Option<String>,
     pub created_at: i64,
     pub read_at: Option<i64>,
+    /// How many saves an `edit` row covers (1 for every other kind).
+    pub edit_count: u32,
+    /// The first version an `edit` row covers; equals `version` until edits collapse.
+    pub from_version: Option<u32>,
 }
 
 pub trait NoticeStore {

@@ -40,6 +40,7 @@ migrations/
   0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
   0004_space_deleted_by.sql  adds `spaces.deleted_by` REFERENCES users(id) for soft-deleted spaces
   0009_watch_notify.sql  indexes `watches_page(page_id, user_id)` and partial `notifications_unread_edit` for the edit fan-out and the watcher count
+  0010_edit_count.sql    adds `notifications.edit_count` and `from_version`: a collapsed edit row counts its saves and keeps the first version
   0008_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill
 src/
   main.rs              entry point, module wiring, delegates to cli::run()

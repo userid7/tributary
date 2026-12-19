@@ -62,6 +62,10 @@ pub struct NotificationItem {
     via: Option<String>,
     created_at: i64,
     read: bool,
+    /// How many saves an `edit` notification covers (collapsed edits); 1 otherwise.
+    edit_count: i64,
+    /// The first version a collapsed `edit` covers; equals `version` for a single save.
+    from_version: Option<i64>,
     /// `TRIB_BASE_URL` + the page path, then `#v<version>` (the diff of that version) or
     /// `#comment-<id>`.
     url: String,
@@ -177,6 +181,8 @@ impl Wiki {
                     via: n.via,
                     created_at: n.created_at,
                     read: n.read_at.is_some(),
+                    edit_count: i64::from(n.edit_count),
+                    from_version: n.from_version.map(i64::from),
                 }
             })
             .collect();

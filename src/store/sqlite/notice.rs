@@ -157,7 +157,8 @@ impl NoticeStore for SqliteTx<'_> {
                     &format!(
                         "UPDATE notifications
                          SET version = :version, comment_id = :comment, actor_id = :actor,
-                             actor_via = :via, created_at = :now
+                             actor_via = :via, created_at = :now, edit_count = edit_count + 1,
+                             from_version = COALESCE(from_version, version)
                          WHERE kind = 'edit' AND page_id = :page AND read_at IS NULL
                            AND user_id IN (SELECT w.user_id {watchers})"
                     ),
@@ -233,7 +234,8 @@ impl NoticeStore for SqliteTx<'_> {
             .conn
             .prepare(&format!(
                 "SELECT n.id, n.kind, n.page_id, s.key, p.title, p.slug, n.version, n.comment_id,
-                        au.username, au.display_name, n.actor_via, n.created_at, n.read_at
+                        au.username, au.display_name, n.actor_via, n.created_at, n.read_at,
+                        n.edit_count, COALESCE(n.from_version, n.version)
                  FROM notifications n
                  JOIN pages p ON p.id = n.page_id
                  JOIN spaces s ON s.id = p.space_id
@@ -269,6 +271,8 @@ impl NoticeStore for SqliteTx<'_> {
                         via: r.get(10)?,
                         created_at: r.get(11)?,
                         read_at: r.get(12)?,
+                        edit_count: r.get(13)?,
+                        from_version: r.get(14)?,
                     })
                 },
             )
