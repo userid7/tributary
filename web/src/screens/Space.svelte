@@ -10,7 +10,6 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { treeState, topLevelPages } from '../app/spaceTree.svelte.js'
   import { space as t } from '../app/strings/spaces.js'
-  import { settings } from '../app/strings/settings.js'
 
   let { params } = $props()
 
@@ -61,7 +60,7 @@
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />
     {:else}
       {#if space.role === 'admin'}
-        <Button href={`/s/${encodeURIComponent(space.key)}/settings`}>{settings.open}</Button>
+        <Button href={`/s/${encodeURIComponent(space.key)}/settings`}>{t.openSettings}</Button>
       {/if}
       <SpaceHome {space} {pages} />
     {/if}

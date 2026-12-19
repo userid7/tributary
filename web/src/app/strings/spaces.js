@@ -33,6 +33,8 @@ export const create = {
 }
 
 export const space = {
+  // here, not in settings.js, so the Space first load does not pull every settings string
+  openSettings: 'Space settings',
   back: 'Your spaces',
   logout: 'Log out',
   loading: 'Loading the space…',

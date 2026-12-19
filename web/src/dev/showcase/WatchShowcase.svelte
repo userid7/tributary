@@ -1,6 +1,7 @@
 <script>
   import WatchButton from '../../parts/WatchButton.svelte'
   import Watchers from '../../parts/Watchers.svelte'
+  import PageActions from '../../parts/PageActions.svelte'
   import { rail } from '../../app/strings/rail.js'
 
   let watching = $state(false)
@@ -22,6 +23,14 @@
     <div class="group">
       <h3>Busy</h3>
       <WatchButton busy label="Watch" ontoggle={() => {}} />
+    </div>
+    <div class="group">
+      <h3>PageActions, editor (Watch and Attach file)</h3>
+      <PageActions page={{ id: 1, watching: false }} spaceKey="eng" canEdit watchLabel="Watch" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
+    </div>
+    <div class="group">
+      <h3>PageActions, viewer (Watch only)</h3>
+      <PageActions page={{ id: 1, watching: true }} spaceKey="eng" canEdit={false} watchLabel="Watch" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
     </div>
     <div class="group">
       <h3>Interactive</h3>
