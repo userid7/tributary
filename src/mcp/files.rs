@@ -188,10 +188,12 @@ impl Wiki {
             .await
             .map_err(write_error)?;
         let path = attachments::file_path(&a);
+        // Brackets in a file name would end the link text early.
+        let label = a.filename.replace('[', "\\[").replace(']', "\\]");
         let markdown = if a.mime.starts_with("image/") {
-            format!("![{}]({path})", a.filename)
+            format!("![{label}]({path})")
         } else {
-            format!("[{}]({path})", a.filename)
+            format!("[{label}]({path})")
         };
         Ok(Json(UploadAttachmentOutput {
             id: a.id,
