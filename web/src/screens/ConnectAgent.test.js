@@ -49,7 +49,7 @@ describe('Connect an agent', () => {
     expect(names).toEqual(['Claude Code', 'Claude Desktop', 'Codex', 'Antigravity', 'T3 Code', 'Cursor', 'Other MCP client'])
     for (const n of names) expect(screen.getByRole('radio', { name: n })).toBeTruthy()
     expect(screen.getByLabelText('Key name').value).toBe('Claude Code')
-    expect(screen.getByText(/Everyone who can see your edits sees it, as "Alex · via <key name>"/)).toBeTruthy()
+    expect(screen.getByText(/sees it in the key mark: "Made by <key name> with Alex's API key"/)).toBeTruthy()
     expect(screen.getByText('Attach files to pages')).toBeTruthy()
     expect(screen.queryByText('Upload files')).toBeNull()
     expect(screen.getByText('Same permissions as you, never more.')).toBeTruthy()
@@ -90,7 +90,7 @@ describe('Connect an agent', () => {
     render(ConnectAgent)
     await createKey('  My laptop ')
     expect(state.posts).toEqual([{ name: 'My laptop' }])
-    expect(screen.getByText('Edits made with this key show as "Alex · via My laptop".')).toBeTruthy()
+    expect(screen.getByText('Edits made with this key show the key mark: "Made by My laptop with Alex\'s API key".')).toBeTruthy()
     expect(screen.getByText(`claude mcp add --transport http --scope user trib ${ORIGIN}/mcp --header "Authorization: Bearer ${SECRET}"`)).toBeTruthy()
     // the key's own copy button and the setup copy button both say it is shown once
     expect(screen.getAllByText("Copy it now. You won't see this key again.")).toHaveLength(2)

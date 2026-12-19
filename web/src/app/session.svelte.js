@@ -1,18 +1,29 @@
 import { api } from './api.js'
 
+const DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
 // status: 'loading' until /api/me answers, then 'in', 'out', or 'must_change'
 // (logged in with a temporary password: only Choose a new password works).
-export const session = $state({ status: 'loading', user: null, search: null, bell: null })
+export const session = $state({
+  status: 'loading',
+  user: null,
+  search: null,
+  bell: null,
+  maxUploadBytes: DEFAULT_MAX_UPLOAD_BYTES,
+})
 
-function setUser(user) {
+function setUser(user, maxUploadBytes) {
   session.user = user
+  if (typeof maxUploadBytes === 'number' && maxUploadBytes > 0) {
+    session.maxUploadBytes = maxUploadBytes
+  }
   session.status = user.must_change_password ? 'must_change' : 'in'
 }
 
 export async function loadSession() {
   const res = await api.get('/api/me')
   if (res.ok) {
-    setUser(res.data.user)
+    setUser(res.data.user, res.data.max_upload_bytes)
   } else if (res.status === 403 && res.code === 'password_change_required') {
     session.user = null
     session.status = 'must_change'
@@ -26,7 +37,7 @@ export async function loadSession() {
 
 export async function logIn(username, password) {
   const res = await api.post('/api/login', { username, password })
-  if (res.ok) setUser(res.data.user)
+  if (res.ok) setUser(res.data.user, res.data.max_upload_bytes)
   return res
 }
 

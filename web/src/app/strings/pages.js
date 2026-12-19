@@ -6,6 +6,7 @@ export const pageView = {
   errorTitle: "Couldn't load this page.",
   error: 'Reload the page, or check that the server is running.',
   retry: 'Try again',
+  attachFile: 'Attach file',
   history: 'History',
   watch: 'Watch',
   newPage: 'New page',

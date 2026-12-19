@@ -19,4 +19,6 @@ export const rail = {
     if (you) return count <= 1 ? 'Only you' : `You and ${count - 1} ${count === 2 ? 'other' : 'others'}`
     return count === 1 ? '1 person' : `${count} people`
   },
+  attachments: 'Attachments',
+  attachmentsCount: (n) => (n === 1 ? '1 file' : `${n} files`),
 }

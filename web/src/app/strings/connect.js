@@ -133,7 +133,7 @@ export const connect = {
   agentLabel: 'Agent',
   name: 'Key name',
   hint: (person) =>
-    `This name is your agent's identity. Everyone who can see your edits sees it, as "${person} · via <key name>". Nothing private belongs in it.`,
+    `This name is your agent's identity. Everyone who can see your edits sees it in the key mark: "Made by <key name> with ${person}'s API key". Nothing private belongs in it.`,
   nameMissing: 'Enter a name for the key.',
   nameLong: 'The name can be at most 60 characters.',
   create: 'Create key',
@@ -144,7 +144,7 @@ export const connect = {
   copyKey: 'Copy key',
   keyCopied: 'Key copied',
   notice: "Copy it now. You won't see this key again.",
-  shownAs: (person, name) => `Edits made with this key show as "${person} · via ${name}".`,
+  shownAs: (person, name) => `Edits made with this key show the key mark: "Made by ${name} with ${person}'s API key".`,
   tabsLabel: 'How to connect',
   tabSetup: 'Setup',
   tabPrompt: 'Prompt',

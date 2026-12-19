@@ -38,6 +38,7 @@
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
   let viewHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
+  let attach = $derived(page ? { spaceKey: params.key, pageId: page.id, title: page.title, files: page.attachments ?? [] } : undefined)
 
   async function load(key, pageId) {
     if (!Number.isInteger(pageId)) {
@@ -120,6 +121,12 @@
     const name = title.trim()
     titleError = !name ? t.titleMissing : name.length > 200 ? t.titleLong : undefined
     if (titleError) return
+    // An upload still in the text would save without its link: wait for it, like the comment box does.
+    const pending = editor.pendingUpload()
+    if (pending) {
+      alert = { title: t.uploadPendingTitle, message: t.uploadPending(pending) }
+      return
+    }
     busy = true
     const res = await send(editor.getMarkdown(), name, page.version)
     busy = false
@@ -169,7 +176,7 @@
           ontake={takeTheirs}
         />
       {:else if EditorPart}
-        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} />
+        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} {attach} />
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
       {:else}
