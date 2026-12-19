@@ -363,6 +363,7 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 | Create, edit, move, restore old version | | ✓ | ✓ |
 | Upload attachments | | ✓ | ✓ |
 | Delete pages and attachments (to trash) | | ✓ | ✓ |
+| Restore an attachment from its page's trash | | ✓ | ✓ |
 | Delete any comment (authors can always delete their own) | | | ✓ |
 | Restore from trash, manage members and roles | | | ✓ |
 | Rename space, delete space | | | ✓ |
@@ -472,7 +473,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `backlinks` | `page_id` | live visible pages linking here |
 | `list_comments` | `page_id` | threaded comments |
 | `add_comment` | `page_id`, `markdown`, `parent_id?` | comment id |
-| `list_attachments` | `page_id` | filename, size, URL |
+| `list_attachments` | `page_id` | filename, size, mime, URL (`TRIB_BASE_URL` + `/files/...`) |
 | `list_notifications` | `unread_only?`, `limit?` | notifications with links |
 | `mark_notifications_read` | `ids?` or `all: true` | count |
 | `watch_page` / `unwatch_page` | `page_id` | ok |
@@ -557,7 +558,7 @@ An append-only record of security and administration events, separate from page 
 
 - No raw HTML in Markdown.
 - Mermaid `strict`.
-- Attachments are served with `Content-Disposition: attachment`, except for images and PDF, plus `X-Content-Type-Options: nosniff`.
+- Attachments are served with `Content-Disposition: attachment`, except for images and PDF, plus `X-Content-Type-Options: nosniff`. SVG is not treated as an image here: it can carry script, so it downloads. The type comes from the file extension only (ticket 02).
 
 ### Security headers
 
@@ -700,6 +701,13 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 | Tokenizer for Indonesian stemming | After real use. Phase 1 uses prefix search only. |
 | Employment contract check on code ownership | Owner, before the first public commit |
 | Deployment target (one VM, Kubernetes, small VPS) | Owner, before M4 |
+
+**Attachments (ticket 02):** no migration: the `attachments` table of 0001 is enough. File bytes live in `<TRIB_DATA_DIR>/files/<sha[0..2]>/<sha[2..4]>/<sha256>`, once per hash; the same bytes uploaded twice make two rows and one file. Delete never removes a file (other rows may share it); there is no garbage collection yet.
+- `POST /api/spaces/{key}/pages/{id}/attachments?filename=<name>` (editor; viewer `403`, no role or missing or deleted page `404`, empty body `422`). The request body is the raw file (any `Content-Type`), not multipart: a multipart parser needs a new crate (`multer`) and the browser can send a `File` as a raw body with `fetch`. The role is checked before the body is read. The body is streamed to a temp file under `files/tmp/` while the sha256 is computed; past `TRIB_MAX_UPLOAD_MB` (checked on `Content-Length` and again while streaming) the answer is `413 {code: "too_large", message}` and nothing is kept. The name keeps what the person chose minus any folder part (`/` and `\`) and control characters, at most 200 characters; the type comes from the extension from a small fixed table (unknown is `application/octet-stream`). `201 {id, filename, mime, size, url, uploaded_by: {id, username, display_name}, via, created_at}` where `url` is `/files/<sha256>/<percent-encoded filename>` and `via` is the key name when an agent acts. Audit `attachment.uploaded` (target type `attachment`, `space_id` set, detail `{title: filename, page_id, size}`).
+- `GET /api/spaces/{key}/pages/{id}/attachments` (viewer) answers `{attachments: [...]}` newest first, live only. `?trashed=true` lists the deleted ones (editor, `deleted_at` added to each item). The page JSON (`GET .../pages/{id}` and every `page` object) also carries `attachments` in the same shape: one indexed query on `attachments_page`, inside the page view budget.
+- `DELETE /api/spaces/{key}/pages/{id}/attachments/{aid}` (editor) sets `deleted_at` and answers `{ok: true, id, filename}`; a missing, foreign or already deleted row is `404`. `POST .../attachments/{aid}/restore` (editor) answers the attachment JSON. The page trash (`/trash`, space admins) only holds pages, so attachments have their own restore. A page's trash and restore carry its attachments with it, since the rows stay. Audit `attachment.deleted` and `attachment.restored`.
+- `GET /files/{sha256}/{filename}` (session cookie or Bearer; `401` when not signed in) is `200` only when one query finds a live attachment with that hash on a live page in a live space where the caller has a role (site admins: any live space; deactivated users: nothing). Anything else, including a hash that is not 64 lowercase hex digits (checked before the disk is touched), is the same `404` JSON. The filename in the URL is not used for the lookup; the response carries the stored name. Headers: `Content-Type` from the row, `Content-Length`, `Content-Disposition` (`inline` for `image/*` except SVG and for `application/pdf`, `attachment` for everything else, with an ASCII `filename` and a UTF-8 `filename*`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=31536000, immutable`. The file is streamed in 64 KB chunks. No `Range` support yet. A browser may keep a cached copy after the attachment is deleted.
+- MCP `list_attachments` uses the same domain function; an unseen or deleted page is `Not found`. There is no upload tool.
 
 **Save conflicts (ticket 21):** no extra endpoint: the `409` of the edit endpoint carries everything the conflict screen needs, so the client makes no second request and a viewer has no new way to read a page. Body: `{code: "conflict", message, current, page, theirs, yours}`. `current` is still the bare version number. `page` is the page as it is now (the same JSON as a `200`: `version`, `title`, `markdown`, `updated_by`, `updated_via`, `updated_at`, `html`). `theirs` is the diff (section 9) from the version the editor started from (`base_version`) to the current one; if that version no longer exists it starts from empty text. `yours` is the diff from the current version to the text that was sent (normalised, as it would be saved). Built in `domain::pages::conflict_view` (editor role, like the save itself), after `update_page` returned `Error::Conflict`; the diff itself is `domain::diff`. The server writes nothing on a conflict. The web editor replaces its body with the conflict screen (DESIGN 5.8): **Keep my text** saves the text again with `base_version` set to `page.version`, which makes a new version on top of theirs (a third save in between gives a fresh conflict screen); **Take their version** (after "Drop your edits?") puts `page.markdown` and `page.title` into the editor and saves nothing; **Copy my text** copies the Markdown. MCP `update_page` keeps the plain conflict error with `current`.
 

@@ -1,3 +1,4 @@
+mod files;
 mod groups;
 pub mod migrate;
 mod pages;

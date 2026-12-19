@@ -1,3 +1,4 @@
+pub mod blobs;
 #[cfg(test)]
 pub mod contract;
 pub mod sqlite;
@@ -16,7 +17,7 @@ use crate::domain::spaces::Role;
 use crate::domain::{GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
-pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore {}
+pub trait Tx: PageStore + PeopleStore + SpaceStore + GroupStore + FileStore {}
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -658,4 +659,51 @@ pub trait GroupStore {
     fn group_members(&mut self, group: GroupId) -> Result<Vec<GroupMember>>;
     /// Live spaces where this group has a role, ordered by space name.
     fn group_spaces(&mut self, group: GroupId) -> Result<Vec<SpaceView>>;
+}
+
+/// A file attached to a page. The bytes live in `blobs` under `sha256`; rows may share one blob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: i64,
+    pub page_id: PageId,
+    pub sha256: String,
+    pub filename: String,
+    pub mime: String,
+    pub size: i64,
+    pub uploaded_by: UserId,
+    pub uploader_username: String,
+    pub uploader_display_name: String,
+    pub uploaded_via: Option<String>,
+    pub created_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewAttachment {
+    pub page_id: PageId,
+    pub sha256: String,
+    pub filename: String,
+    pub mime: String,
+    pub size: i64,
+    pub uploaded_by: UserId,
+    pub uploaded_via: Option<String>,
+    pub created_at: i64,
+}
+
+pub trait FileStore {
+    fn add_attachment(&mut self, a: &NewAttachment) -> Result<i64>;
+    /// One attachment of `page`, live or in the trash.
+    fn attachment(&mut self, page: PageId, id: i64) -> Result<Option<Attachment>>;
+    /// Attachments of `page`, newest first: the live ones, or only the deleted ones when `trashed`.
+    fn attachments(&mut self, page: PageId, trashed: bool) -> Result<Vec<Attachment>>;
+    /// Sets or clears `deleted_at`. False when the attachment is not on `page` or already in that state.
+    fn set_attachment_deleted(&mut self, page: PageId, id: i64, at: Option<i64>) -> Result<bool>;
+    /// The newest live attachment with this hash on a live page in a live space where the user
+    /// has a role (site admins see every live space). The one query behind `GET /files/...`.
+    fn visible_attachment(
+        &mut self,
+        sha256: &str,
+        user_id: UserId,
+        site_admin: bool,
+    ) -> Result<Option<Attachment>>;
 }
