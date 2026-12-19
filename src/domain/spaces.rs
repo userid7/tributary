@@ -6,12 +6,15 @@ use serde_json::json;
 use crate::domain::auth::Client;
 use crate::domain::{Error, GroupId, Result, SpaceId};
 use crate::store::{
-    DeletedSpace, GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpaceView, Tx, User,
+    DeletedSpace, GroupSummary, Member, NewAuditEvent, NewSpace, SpaceGroup, SpacePerson,
+    SpaceView, Tx, User,
 };
 
 pub const NAME_MAX_CHARS: usize = 80;
 pub const DESCRIPTION_MAX_CHARS: usize = 500;
 pub const LAST_ADMIN: &str = "This space needs at least one admin.";
+pub const PEOPLE_DEFAULT_LIMIT: u32 = 8;
+pub const PEOPLE_MAX_LIMIT: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
@@ -203,6 +206,23 @@ pub fn update_space(
 pub fn list_members(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Vec<Member>> {
     let view = require_role(tx, actor, key, Role::Admin)?;
     tx.space_members(view.space.id)
+}
+
+/// Viewers and above. Active users matching optional case-insensitive prefix `query` on
+/// `username` or `display_name`, ordered with people who can see the space first.
+pub fn list_people(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    query: Option<&str>,
+    limit: Option<u32>,
+) -> Result<Vec<SpacePerson>> {
+    let view = require_role(tx, actor, key, Role::Viewer)?;
+    let q = query.map(str::trim).filter(|s| !s.is_empty());
+    let limit = limit
+        .unwrap_or(PEOPLE_DEFAULT_LIMIT)
+        .clamp(1, PEOPLE_MAX_LIMIT);
+    tx.space_people(view.space.id, q, limit)
 }
 
 /// Space admins. Gives the user a direct role, or changes it. Saving the same role writes

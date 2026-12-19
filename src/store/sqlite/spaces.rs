@@ -3,10 +3,23 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::domain::spaces::Role;
 use crate::domain::{Error, GroupId, Result, SpaceId, UserId};
 use crate::store::{
-    DeletedSpace, Member, MentionTarget, RestoredSpace, Space, SpaceGroup, SpaceStore, SpaceView,
+    DeletedSpace, Member, MentionTarget, RestoredSpace, Space, SpaceGroup, SpacePerson, SpaceStore,
+    SpaceView,
 };
 
 use super::{SqliteTx, storage_err};
+
+fn prefix_like_pattern(query: &str) -> String {
+    let mut out = String::with_capacity(query.len() + 1);
+    for ch in query.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
+}
 
 fn parse_role(s: &str) -> Role {
     Role::parse(s).unwrap_or(Role::Viewer)
@@ -394,6 +407,54 @@ impl SpaceStore for SqliteTx<'_> {
                 Ok(MentionTarget {
                     user_id: UserId(r.get(0)?),
                     username: r.get(1)?,
+                    can_see: r.get::<_, i64>(2)? != 0,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn space_people(
+        &mut self,
+        space: SpaceId,
+        query: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<SpacePerson>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let pattern = query
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(prefix_like_pattern);
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT u.username, u.display_name,
+                        (u.is_site_admin = 1 OR EXISTS (
+                          SELECT 1 FROM space_roles r
+                          WHERE r.space_id = ?1 AND (
+                            r.user_id = u.id
+                            OR r.group_id IN (
+                              SELECT gm.group_id FROM group_members gm
+                              JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+                              WHERE gm.user_id = u.id
+                            )
+                          )
+                        )) AS can_see
+                 FROM users u
+                 WHERE u.deactivated_at IS NULL
+                   AND (?2 IS NULL OR u.username LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\')
+                 ORDER BY can_see DESC, u.username ASC
+                 LIMIT ?3",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![space.0, pattern, i64::from(limit)], |r| {
+                Ok(SpacePerson {
+                    username: r.get(0)?,
+                    display_name: r.get(1)?,
                     can_see: r.get::<_, i64>(2)? != 0,
                 })
             })

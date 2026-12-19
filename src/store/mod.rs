@@ -473,6 +473,14 @@ pub struct MentionTarget {
     pub can_see: bool,
 }
 
+/// Active user entry for the space `@mention` picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpacePerson {
+    pub username: String,
+    pub display_name: String,
+    pub can_see: bool,
+}
+
 #[allow(dead_code)]
 pub trait PeopleStore {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId>;
@@ -625,6 +633,14 @@ pub trait SpaceStore {
         space: SpaceId,
         usernames: &[String],
     ) -> Result<Vec<MentionTarget>>;
+    /// Active users matching an optional case-insensitive prefix on `username` or `display_name`,
+    /// ordered with people who can see `space` first, then by `username`.
+    fn space_people(
+        &mut self,
+        space: SpaceId,
+        query: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<SpacePerson>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

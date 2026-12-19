@@ -77,6 +77,14 @@ fn table() -> Vec<Row> {
             see,
         ),
         live(
+            "list people for @mention picker",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/people?q=a",
+            None,
+            see,
+        ),
+        live(
             "list my spaces",
             "any user",
             "GET",
@@ -718,7 +726,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 53 * ACTORS.len());
+    assert_eq!(ran, 54 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -732,6 +740,7 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("PATCH", "", Some(json!({ "name": "x" }))),
             ("DELETE", "", None),
             ("GET", "/members", None),
+            ("GET", "/people", None),
             ("GET", "/audit", None),
             ("PUT", "/members/carol", Some(json!({ "role": "admin" }))),
             ("DELETE", "/members/carol", None),

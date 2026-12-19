@@ -48,6 +48,7 @@ pub fn run(open: impl Fn() -> Db) {
         notifications_fan_out_collapse_inbox_and_visibility(&open).await;
         notifications_direct_recipients_and_precedence(&open).await;
         users_by_names_and_space_mention_targets(&open).await;
+        space_people_filters_prefix_orders_can_see_first_and_skips_deactivated(&open).await;
     });
 }
 
@@ -4247,4 +4248,81 @@ async fn users_by_names_and_space_mention_targets(open: &impl Fn() -> Db) {
     assert_eq!(by_id.get(&carol).map(|v| v.1), Some(true)); // live group
     assert_eq!(by_id.get(&dave).map(|v| v.1), Some(false)); // deactivated
     assert_eq!(by_id.get(&erin).map(|v| v.1), Some(false)); // deleted group only
+}
+
+async fn space_people_filters_prefix_orders_can_see_first_and_skips_deactivated(
+    open: &impl Fn() -> Db,
+) {
+    use crate::domain::spaces::Role;
+    let db = open();
+    let eng = db
+        .write(|tx| {
+            let new_u = |username: &str, display_name: &str, admin: bool| NewUser {
+                username: username.into(),
+                display_name: display_name.into(),
+                password_hash: "h".into(),
+                is_site_admin: admin,
+                must_change_password: false,
+                created_at: 100,
+            };
+            let _aaron = tx.create_user(&new_u("aaron", "Aaron Outsider", false))?;
+            let _alice = tx.create_user(&new_u("alice", "Alice Admin", true))?;
+            let bob = tx.create_user(&new_u("bob", "Albie Viewer", false))?;
+            let carol = tx.create_user(&new_u("carol", "Carol Group", false))?;
+            let dave = tx.create_user(&new_u("dave", "Al Deactivated", false))?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 100,
+            })?;
+            tx.set_user_role(eng, bob, Role::Viewer)?;
+            let g = tx.create_group(&NewGroup {
+                name: "Eng".into(),
+                description: String::new(),
+                created_at: 100,
+            })?;
+            tx.add_group_member(g, carol)?;
+            tx.set_group_role(eng, g, Role::Editor)?;
+            tx.set_deactivated(dave, Some(105))?;
+            Ok(eng)
+        })
+        .await
+        .unwrap();
+
+    // Prefix "al" (case-insensitive): matches alice (username & display), bob ("Albie Viewer"),
+    // excludes aaron, carol, and deactivated dave; alice and bob can_see=true.
+    let hits = db
+        .read(move |tx| tx.space_people(eng, Some("AL"), 8))
+        .await
+        .unwrap();
+    let summary: Vec<_> = hits
+        .iter()
+        .map(|p| (p.username.as_str(), p.can_see))
+        .collect();
+    assert_eq!(summary, [("alice", true), ("bob", true)]);
+
+    // Empty query: all active users, can_see=true first (alice, bob, carol), then aaron.
+    let all = db
+        .read(move |tx| tx.space_people(eng, None, 8))
+        .await
+        .unwrap();
+    let all_summary: Vec<_> = all
+        .iter()
+        .map(|p| (p.username.as_str(), p.can_see))
+        .collect();
+    assert_eq!(
+        all_summary,
+        [
+            ("alice", true),
+            ("bob", true),
+            ("carol", true),
+            ("aaron", false)
+        ]
+    );
+    // Respects limit.
+    let limited = db
+        .read(move |tx| tx.space_people(eng, None, 2))
+        .await
+        .unwrap();
+    assert_eq!(limited.len(), 2);
 }

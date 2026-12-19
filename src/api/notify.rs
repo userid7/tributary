@@ -679,4 +679,61 @@ mod tests {
         assert_eq!(a_list[0]["kind"], "mention");
         assert_eq!(a_list[0]["via"], "Claude Code");
     }
+
+    #[tokio::test]
+    async fn space_people_route_shape_ordering_limit_and_permissions() {
+        let w = world().await;
+        let (bob, nobody) = (login(&w.app, "bob").await, login(&w.app, "nobody").await);
+
+        // Unauthenticated is 401; no role is 404.
+        assert_eq!(
+            send(&w.app, "GET", "/api/spaces/eng/people", "", None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(&w.app, "GET", "/api/spaces/eng/people", &nobody, None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        // Viewer (via session or Bearer) gets active users ordered with can_see=true first.
+        let (s, body) = send(&w.app, "GET", "/api/spaces/eng/people", &bob, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({
+                "people": [
+                    { "username": "alice", "display_name": "alice", "can_see": true },
+                    { "username": "bob", "display_name": "bob", "can_see": true },
+                    { "username": "carol", "display_name": "carol", "can_see": true },
+                    { "username": "nobody", "display_name": "nobody", "can_see": false },
+                ]
+            })
+        );
+
+        let (s, q_body) = send(
+            &w.app,
+            "GET",
+            "/api/spaces/eng/people?q=NO&limit=5",
+            &w.bob_key,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            q_body,
+            json!({
+                "people": [
+                    { "username": "nobody", "display_name": "nobody", "can_see": false },
+                ]
+            })
+        );
+
+        let (s, lim_body) = send(&w.app, "GET", "/api/spaces/eng/people?limit=2", &bob, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(lim_body["people"].as_array().unwrap().len(), 2);
+    }
 }

@@ -1,7 +1,7 @@
 //! Spaces. Thin: parse, call `domain::spaces`, serialise.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -131,6 +131,35 @@ pub async fn members(
     {
         Ok(v) => Json(json!({ "members": v.iter().map(member_json).collect::<Vec<_>>() }))
             .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PeopleQuery {
+    q: Option<String>,
+    limit: Option<u32>,
+}
+
+pub async fn people(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+    Query(q): Query<PeopleQuery>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| spaces::list_people(tx, &user, &key, q.q.as_deref(), q.limit))
+        .await
+    {
+        Ok(v) => Json(json!({
+            "people": v.iter().map(|p| json!({
+                "username": p.username,
+                "display_name": p.display_name,
+                "can_see": p.can_see,
+            })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
         Err(e) => error_response(e),
     }
 }
