@@ -1,6 +1,6 @@
-//! `create_page`, `update_page`, `move_page`. They call the same domain functions as the
-//! JSON API, as the key's owner, so a write shows "via <key name>" and is audited with
-//! `actor_via` and `actor_client`. There is no delete of any kind here (SPEC section 12).
+//! `create_page`, `update_page`, `edit_section`, `move_page`. They call the same domain
+//! functions as the JSON API, as the key's owner, so a write shows "via <key name>" and is
+//! audited with `actor_via` and `actor_client`. There is no delete of any kind here (SPEC section 12).
 
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::service::{RequestContext, RoleServer};
@@ -12,6 +12,7 @@ use crate::api::now;
 use crate::domain::Error;
 use crate::domain::PageId;
 use crate::domain::pages::{self, PageView};
+use crate::domain::sections::{self, SectionOp};
 use crate::domain::spaces::Role;
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -38,6 +39,29 @@ pub struct UpdatePage {
     /// A new title. Leave out to keep it.
     title: Option<String>,
     /// One line on what changed and why. Shown in history.
+    summary: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum EditSectionOp {
+    Replace,
+    Append,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct EditSection {
+    page_id: i64,
+    /// `replace` swaps the section body (keeping its heading); `append` adds to the end of `section` or to the end of the page.
+    op: EditSectionOp,
+    /// The Markdown to replace the section body with or append.
+    markdown: String,
+    /// Heading anchor from `read_page` `headings`. Required for `replace`; leave out on `append` to add to the end of the page.
+    section: Option<String>,
+    /// Page version from `read_page`. Required for `replace`; ignored for `append`.
+    #[schemars(with = "Option<i64>")]
+    base_version: Option<u32>,
+    /// One line on what changed and why. Defaults to "Edited section: <heading>" or "Appended to: <heading>".
     summary: Option<String>,
 }
 
@@ -140,6 +164,43 @@ impl Wiki {
                     &key,
                     id,
                     p.title.as_deref(),
+                    &p.markdown,
+                    p.summary.as_deref().unwrap_or_default(),
+                    p.base_version,
+                    &client,
+                    now(),
+                )
+            })
+            .await
+            .map_err(write_error)?;
+        Ok(self.saved(&view))
+    }
+
+    #[tool(
+        description = "Edit one section of a page without sending the whole body; prefer this over update_page for a change inside one section. Pass section as the heading anchor from read_page headings. replace needs section and base_version and survives edits to other sections; append adds to the end of section (or the page when section is omitted) and never conflicts. Needs the editor role."
+    )]
+    async fn edit_section(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<EditSection>,
+    ) -> Result<Json<Saved>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let op = match p.op {
+            EditSectionOp::Replace => SectionOp::Replace,
+            EditSectionOp::Append => SectionOp::Append,
+        };
+        let view = self
+            .db
+            .write(move |tx| {
+                let id = PageId(p.page_id);
+                let key = pages::page_space_key(tx, &user, id, Role::Editor)?;
+                sections::edit_section(
+                    tx,
+                    &user,
+                    &key,
+                    id,
+                    p.section.as_deref(),
+                    op,
                     &p.markdown,
                     p.summary.as_deref().unwrap_or_default(),
                     p.base_version,

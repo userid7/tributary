@@ -319,3 +319,174 @@ async fn mcp_create_and_update_page_mentions_notify_and_return_without_access() 
     assert_eq!(notices[0].via.as_deref(), Some("Claude Code"));
     assert_eq!(notices[1].kind, crate::store::NoticeKind::Mention);
 }
+
+#[tokio::test]
+async fn edit_section_replace_append_conflict_and_read_page_sections() {
+    let (f, _) = editor().await;
+
+    // Create a multi-section page.
+    let (s, created) = call(
+        &f,
+        "create_page",
+        json!({
+            "space": "eng",
+            "title": "Runbook",
+            "markdown": "# Intro\n\nOverview.\n\n## Setup\n\nFirst setup.\n\n## Setup\n\nSecond setup.\n"
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let page_id = created["result"]["structuredContent"]["page_id"]
+        .as_i64()
+        .unwrap();
+
+    // read_page returns headings in page order; passing `section` returns only that section.
+    let (s, full) = call(&f, "read_page", json!({ "page_id": page_id })).await;
+    assert_eq!(s, StatusCode::OK);
+    let expected_headings = json!([
+        { "level": 1, "text": "Intro", "anchor": "intro" },
+        { "level": 2, "text": "Setup", "anchor": "setup" },
+        { "level": 2, "text": "Setup", "anchor": "setup-1" }
+    ]);
+    assert_eq!(
+        full["result"]["structuredContent"]["headings"],
+        expected_headings
+    );
+
+    let (s, sec_read) = call(
+        &f,
+        "read_page",
+        json!({ "page_id": page_id, "section": "setup-1" }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        sec_read["result"]["structuredContent"]["markdown"],
+        "## Setup\n\nSecond setup.\n"
+    );
+    assert_eq!(
+        sec_read["result"]["structuredContent"]["headings"],
+        expected_headings
+    );
+    assert_eq!(sec_read["result"]["structuredContent"]["version"], 1);
+
+    // Unknown anchor in read_page returns an error listing the page's anchors.
+    let (s, bad_read) = call(
+        &f,
+        "read_page",
+        json!({ "page_id": page_id, "section": "nope" }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        bad_read["error"]["message"],
+        "No section 'nope'. Sections: intro, setup, setup-1"
+    );
+
+    // edit_section replace on `setup` at version 1 -> version 2.
+    let (s, rep) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "replace",
+            "section": "setup",
+            "base_version": 1,
+            "markdown": "Updated first setup."
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(rep["result"]["structuredContent"]["version"], 2);
+
+    // edit_section replace on `setup-1` with stale base_version = 1 succeeds because `setup-1` did not change.
+    let (s, rep2) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "replace",
+            "section": "setup-1",
+            "base_version": 1,
+            "markdown": "Updated second setup.",
+            "summary": "refresh second setup"
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(rep2["result"]["structuredContent"]["version"], 3);
+
+    // edit_section replace on `setup` with stale base_version = 1 conflicts (current = 3).
+    let (s, conflict) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "replace",
+            "section": "setup",
+            "base_version": 1,
+            "markdown": "Conflicting edit."
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(conflict["error"]["data"], json!({ "current": 3 }));
+    assert!(
+        conflict["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("version 3")
+    );
+
+    // edit_section append with a section and without a section (stale base_version ignored).
+    let (s, app_sec) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "append",
+            "section": "setup",
+            "base_version": 1,
+            "markdown": "Extra setup."
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(app_sec["result"]["structuredContent"]["version"], 4);
+
+    let (s, app_end) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "append",
+            "markdown": "## Tail\n\nAppended at end."
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(app_end["result"]["structuredContent"]["version"], 5);
+
+    let (_, after) = call(&f, "read_page", json!({ "page_id": page_id })).await;
+    assert_eq!(
+        after["result"]["structuredContent"]["markdown"],
+        "# Intro\n\nOverview.\n\n## Setup\n\nUpdated first setup.\n\nExtra setup.\n\n## Setup\n\nUpdated second setup.\n\n## Tail\n\nAppended at end.\n"
+    );
+
+    // Unknown anchor on edit_section reaches the agent with the anchor list.
+    let (_, bad_edit) = call(
+        &f,
+        "edit_section",
+        json!({
+            "page_id": page_id,
+            "op": "append",
+            "section": "ghost",
+            "markdown": "x"
+        }),
+    )
+    .await;
+    assert_eq!(
+        bad_edit["error"]["message"],
+        "No section 'ghost'. Sections: intro, setup, setup-1, tail"
+    );
+}
