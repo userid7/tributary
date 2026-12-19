@@ -57,6 +57,8 @@ pub struct Saved {
     version: u32,
     /// Link to the page for people.
     url: String,
+    /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
+    mentions_without_access: Vec<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -82,6 +84,7 @@ impl Wiki {
             page_id: v.page.id.0,
             version: v.page.version,
             url: format!("{}{path}", self.base_url),
+            mentions_without_access: v.mentions_without_access.clone(),
         })
     }
 }

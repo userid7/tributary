@@ -198,6 +198,7 @@ pub fn router_with_files(
         .route("/admin/spaces/deleted", get(spaces::deleted))
         .route("/admin/spaces/{key}/restore", post(spaces::restore))
         .route("/spaces/{key}/members", get(spaces::members))
+        .route("/spaces/{key}/people", get(spaces::people))
         .route("/spaces/{key}/audit", get(audit::space_list))
         .route(
             "/spaces/{key}/members/{username}",

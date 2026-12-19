@@ -253,3 +253,69 @@ async fn nothing_can_be_deleted_through_mcp() {
             .any(|t| t["name"] == "create_page")
     );
 }
+
+#[tokio::test]
+async fn mcp_create_and_update_page_mentions_notify_and_return_without_access() {
+    let (f, id) = editor().await;
+    // carol has no access to eng; alice is site admin (has access); bob is actor.
+    let alice_id =
+        f.db.write(|tx| {
+            crate::domain::auth::create_user(
+                tx,
+                "carol",
+                "Carol",
+                "correct horse battery",
+                false,
+                1,
+            )?;
+            Ok(tx.user_by_name("alice")?.unwrap().id)
+        })
+        .await
+        .unwrap();
+
+    let (s, created) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "Plan", "markdown": "Ping @alice and @carol" }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        created["result"]["structuredContent"]["mentions_without_access"],
+        json!(["carol"])
+    );
+
+    let (s, updated) = call(
+        &f,
+        "update_page",
+        json!({
+            "page_id": id.0,
+            "base_version": 1,
+            "markdown": "Ask @Alice @carol @bob",
+            "summary": "mention"
+        }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        updated["result"]["structuredContent"]["mentions_without_access"],
+        json!(["carol"])
+    );
+
+    let notices =
+        f.db.read(move |tx| {
+            tx.notifications(&crate::store::InboxQuery {
+                user: alice_id,
+                site_admin: true,
+                unread_only: false,
+                before: None,
+                limit: 20,
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(notices.len(), 2);
+    assert_eq!(notices[0].kind, crate::store::NoticeKind::Mention);
+    assert_eq!(notices[0].via.as_deref(), Some("Claude Code"));
+    assert_eq!(notices[1].kind, crate::store::NoticeKind::Mention);
+}

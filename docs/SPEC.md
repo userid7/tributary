@@ -334,6 +334,7 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 - Heading ids are comrak's GFM slug, unique per page (`rollback`, `rollback-1`). `# Title ^id` also emits an empty `<a id="^id">`. Other blocks get `id="^id"` directly, so `[[Page#^id]]` links to `#^id`.
 - Callouts: `<div class="callout callout-LOOK" data-callout="TYPE">` with a `.callout-title` and a `.callout-content`. `+` or `-` renders `<details>` (with `open` for `+`) and the title becomes `<summary>`. LOOK is one of note, tip, important, warning, caution (DESIGN.md 5.7 mapping). An unknown type gets the note look, `data-callout="note"` and the title "Note".
 - Front matter, math blocks and comments are never shown as body text. `normalise` copies a leading front matter block, fenced code, and `$$` and `%%` blocks (opened and closed by a line of just that marker) verbatim, so nothing inside them is unescaped or blank-line collapsed.
+- Mentions (`src/domain/markdown/mentions.rs`): `@username` matches the `users.username` rule (2 to 32 ASCII letters, digits or dashes, matched case-insensitively), preceded by start of text or a non-word character and followed by end of text or a non-word character, outside fenced or indented code, inline code, front matter, `$$`/`%%` blocks, wiki links, images and link URLs. An existing username (active or deactivated) renders as `<span class="mention" data-username="NAME">@NAME</span>` using the canonical lowercase username, so the server HTML is identical for every viewer and caches safely while the client applies the "you" chip class; non-existent usernames stay plain text.
 - Math renders as comrak's `<span data-math-style>` wrappers around the unrendered source, styled as code (no KaTeX); a client renderer can come later.
 - Editor limits: a footnote definition is one line (no multi-paragraph definitions), callout titles are plain text (a title with Markdown keeps it as typed text), adjacent footnote definitions are separated by a blank line on save, and a callout cannot be inserted from the toolbar yet (typing `> [!type]` becomes a callout after the next save and reload; pasting Obsidian Markdown works at once).
 - `normalise` unescapes `\$` only when two or more appear on a line, so a lone `\$5` stays a price. A trailing `\^id` is unescaped only at the end of a line.
@@ -435,7 +436,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 **Rules:**
 - **Never notify the actor.** That includes when the actor's own agent did it with their key.
-- One event creates at most one notification per recipient. A mention wins over a comment, and a comment wins over an edit.
+- One event creates at most one notification per recipient. A mention wins over a reply, a reply wins over a comment, and a comment wins over an edit.
 - **Edits are collapsed.** If an unread `edit` notification for the same page and recipient exists, update it instead of inserting a new one. A busy page then gives you one line, not fifty.
 - **Only people who can still see the space are told.** The role check is in the same SQL that writes the rows, and deactivated people are skipped. A reader only ever lists notifications for live pages in live spaces they can see now, so a trashed page or a lost role removes the line (and its share of the unread count) until access returns.
 - Creating a page notifies nobody: it has no watchers yet.
@@ -470,15 +471,15 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `list_spaces` | | key, name, your role |
 | `page_tree` | `space`, `parent_id?`, `depth?` (>= 1) | nested titles, slugs and ids |
 | `read_page` | `page_id` or `space` + `title` | id, space, parent_id, title, slug, version, Markdown, author, via, updated_at, url, backlinks |
-| `create_page` | `space`, `title`, `markdown`, `parent_id?` | page id, version, URL |
-| `update_page` | `page_id`, `base_version`, `markdown`, `title?`, `summary?` | new version, or a conflict error |
+| `create_page` | `space`, `title`, `markdown`, `parent_id?` | page id, version, URL, `mentions_without_access` |
+| `update_page` | `page_id`, `base_version`, `markdown`, `title?`, `summary?` | page id, version, URL, `mentions_without_access`, or a conflict error |
 | `move_page` | `page_id`, `new_parent_id?`, `position?` | ok |
 | `recent_changes` | `space?`, `since?` (unix seconds), `limit?` (1 to 100, default 20) | page, version, actor, via, summary, time |
 | `page_history` | `page_id` | version list with title, actor, via, summary, created_at |
 | `read_version` | `page_id`, `version` (>= 1) | Markdown of that version, title, actor, via, summary, created_at |
 | `backlinks` | `page_id` | live visible pages linking here |
 | `list_comments` | `page_id` | `{page_id, comments}` (threaded; deleted parents with live replies keep `{deleted: true}` without body or author) |
-| `add_comment` | `page_id`, `markdown`, `parent_id?` | `{comment_id}` |
+| `add_comment` | `page_id`, `markdown`, `parent_id?` | `{comment_id, mentions_without_access}` |
 | `list_attachments` | `page_id` | filename, size, mime, URL (`TRIB_BASE_URL` + `/files/...`) |
 | `list_notifications` | `unread_only?`, `limit?` (1 to 100, default 30) | `{notifications: [{id, kind, page_id, space, title, version, comment_id, actor: {username, display_name}, via, created_at, read, url}], has_more}`; `url` is `TRIB_BASE_URL` + page path + `#v<version>` (the version diff) or `#comment-<id>` |
 | `mark_notifications_read` | `ids?` or `all: true` | `{count}` (how many changed; ids that are not yours are ignored) |
@@ -752,3 +753,9 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 **Comment notifications (ticket 05):** `comments::create_comment` (JSON API and MCP `add_comment`) calls `notify::notify` with `Event::CommentAdded { page, comment, parent_author }` after storing the comment and auto-watching, in the same transaction; editing or deleting a comment notifies nobody.
 - Watchers receive `kind: "comment"` and the parent comment's author receives `kind: "reply"` even if they do not watch the page. Each recipient gets at most one row per event with the greatest `NoticeKind` (`reply` > `comment`), never the actor (or their own agent), filtered in SQL to active users who still have a role in the live space (including group roles). Comment and reply rows never collapse; edit collapsing (`kind: "edit"`) stays unchanged.
 - `FanOut` carries `direct: Vec<(UserId, NoticeKind)>` so ticket 06 can pass `@mention` recipients (`NoticeKind::Mention`) through the same `fan_out` port method. Inbox JSON includes `kind`, `comment_id`, `version: null`, and `via`; MCP `list_notifications` links to `#comment-<id>`.
+
+**Mentions (ticket 06):** server-side parsing, rendering, notifications, people lookup and warnings.
+- Parsing and rendering (`src/domain/markdown/mentions.rs`, `render_with_mentions`): `@username` (2 to 32 ASCII letters, digits or dashes, matched case-insensitively) preceded and followed by start/end of text or a non-word character, outside code, front matter, `$$`/`%%` blocks, wiki links, images and link URLs. Candidate usernames in a body are resolved in one `IN` query (`users_by_names` on read/render, `space_mention_targets` on save). Existing users (including deactivated) render as `<span class="mention" data-username="NAME">@NAME</span>`; unknown names stay plain text.
+- People lookup: `GET /api/spaces/{key}/people?q=&limit=` (viewer role via session or Bearer; no role or deleted space `404`; `q` matches `username` or `display_name` prefix ignoring case; `limit` 1 to 20, default 8) returns `{people: [{username, display_name, can_see}]}` for active users only, ordered with `can_see: true` first then `username`. `can_see` lets the editor warn before saving.
+- Save responses: `POST /api/spaces/{key}/pages`, `PUT /api/spaces/{key}/pages/{id}`, `POST /api/spaces/{key}/pages/{id}/versions/{n}/restore`, `POST /api/spaces/{key}/pages/{id}/link-mention`, and `POST /api/spaces/{key}/pages/{id}/comments` add top-level `mentions_without_access: [username]` (existing mentioned users who cannot see the space, in document order). MCP `create_page`, `update_page` and `add_comment` return the same `mentions_without_access` list so an agent learns nobody was notified for them.
+- Notifications: `Event::PageSaved` passes newly mentioned active users with space access (present in the new body and absent from the previous version's body; all mentions on create) in `FanOut.direct` with `NoticeKind::Mention`; `Event::CommentAdded` passes all mentioned active users with space access. Restores, `link_mention` saves and `trib import obsidian` (which creates pages through `create_page`) follow the same rule. The actor (or their own agent) is never notified; deactivated users and people without space access get no notification; `Mention > Reply > Comment > Edit` gives each recipient at most one row per event.

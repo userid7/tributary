@@ -1,7 +1,7 @@
 //! Page comments: create, threaded list, edit and soft delete (SPEC sections 6, 7, 8 and 13).
 //! Sync and I/O free: the caller passes `now`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
@@ -36,6 +36,7 @@ pub struct CommentView {
     pub created_at: i64,
     pub edited_at: Option<i64>,
     pub deleted: bool,
+    pub mentions_without_access: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,8 +74,9 @@ fn render_comment(
     space: &Space,
     c: Comment,
     cache: &mut Resolved,
+    existing_mentions: &HashSet<String>,
 ) -> Result<CommentView> {
-    let html = pages::render_in_space(tx, actor, space, &c.body, cache)?;
+    let html = pages::render_in_space(tx, actor, space, &c.body, cache, existing_mentions)?;
     Ok(CommentView {
         id: c.id,
         parent_id: c.parent_id,
@@ -89,6 +91,7 @@ fn render_comment(
         created_at: c.created_at,
         edited_at: c.edited_at,
         deleted: false,
+        mentions_without_access: Vec::new(),
     })
 }
 
@@ -103,7 +106,31 @@ fn deleted_placeholder(c: &Comment) -> CommentView {
         created_at: c.created_at,
         edited_at: None,
         deleted: true,
+        mentions_without_access: Vec::new(),
     }
+}
+
+fn existing_mentions_for_bodies(
+    tx: &mut dyn Tx,
+    bodies: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<HashSet<String>> {
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for body in bodies {
+        for name in markdown::mentions(body.as_ref()) {
+            if seen.insert(name.clone()) {
+                candidates.push(name);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(tx
+        .users_by_names(&candidates)?
+        .into_iter()
+        .map(|u| u.username)
+        .collect())
 }
 
 fn list_in_view(
@@ -113,6 +140,12 @@ fn list_in_view(
     page_id: PageId,
 ) -> Result<Vec<CommentThread>> {
     let rows = tx.comments(page_id)?;
+    let existing_mentions = existing_mentions_for_bodies(
+        tx,
+        rows.iter()
+            .filter(|r| r.deleted_at.is_none())
+            .map(|r| r.body.as_str()),
+    )?;
     let mut top_level: Vec<Comment> = Vec::new();
     let mut replies_by_parent: HashMap<CommentId, Vec<Comment>> = HashMap::new();
 
@@ -138,11 +171,25 @@ fn list_in_view(
         let comment = if parent.deleted_at.is_some() {
             deleted_placeholder(&parent)
         } else {
-            render_comment(tx, actor, &view.space, parent, &mut cache)?
+            render_comment(
+                tx,
+                actor,
+                &view.space,
+                parent,
+                &mut cache,
+                &existing_mentions,
+            )?
         };
         let mut replies = Vec::with_capacity(raw_replies.len());
         for reply in raw_replies {
-            replies.push(render_comment(tx, actor, &view.space, reply, &mut cache)?);
+            replies.push(render_comment(
+                tx,
+                actor,
+                &view.space,
+                reply,
+                &mut cache,
+                &existing_mentions,
+            )?);
         }
         threads.push(CommentThread { comment, replies });
     }
@@ -203,6 +250,9 @@ pub fn create_comment(
         None
     };
 
+    let mention_candidates = markdown::mentions(&body);
+    let resolved_mentions = notify::resolve_mentions(tx, view.space.id, &mention_candidates, None)?;
+
     let id = tx.add_comment(&NewComment {
         page_id,
         parent_id,
@@ -221,6 +271,7 @@ pub fn create_comment(
             page: page_id,
             comment: id,
             parent_author,
+            mentions: resolved_mentions.notify,
         },
         now,
     )?;
@@ -244,8 +295,18 @@ pub fn create_comment(
     })?;
 
     let saved = tx.comment(id)?.ok_or(Error::NotFound)?;
+    let existing_mentions = existing_mentions_for_bodies(tx, [saved.body.as_str()])?;
     let mut cache = Resolved::new();
-    render_comment(tx, actor, &view.space, saved, &mut cache)
+    let mut comment_view = render_comment(
+        tx,
+        actor,
+        &view.space,
+        saved,
+        &mut cache,
+        &existing_mentions,
+    )?;
+    comment_view.mentions_without_access = resolved_mentions.without_access;
+    Ok(comment_view)
 }
 
 /// Comment author only. Edits a live comment's Markdown and sets `edited_at`.
@@ -293,8 +354,16 @@ pub fn edit_comment(
     })?;
 
     let saved = tx.comment(comment_id)?.ok_or(Error::NotFound)?;
+    let existing_mentions = existing_mentions_for_bodies(tx, [saved.body.as_str()])?;
     let mut cache = Resolved::new();
-    render_comment(tx, actor, &view.space, saved, &mut cache)
+    render_comment(
+        tx,
+        actor,
+        &view.space,
+        saved,
+        &mut cache,
+        &existing_mentions,
+    )
 }
 
 /// Comment author or space admin. Soft-deletes a live comment.

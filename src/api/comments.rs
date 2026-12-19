@@ -93,7 +93,10 @@ pub async fn create(
     match made {
         Ok(c) => (
             StatusCode::CREATED,
-            Json(json!({ "comment": comment_json(&c) })),
+            Json(json!({
+                "comment": comment_json(&c),
+                "mentions_without_access": c.mentions_without_access,
+            })),
         )
             .into_response(),
         Err(e) => error_response(e),

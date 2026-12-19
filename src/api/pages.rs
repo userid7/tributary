@@ -75,6 +75,13 @@ fn page_json(v: &PageView) -> Value {
     })
 }
 
+fn saved_page_json(v: &PageView) -> Value {
+    json!({
+        "page": page_json(v),
+        "mentions_without_access": v.mentions_without_access,
+    })
+}
+
 /// 409 body: `current` stays the bare version number (the contract of ticket 20); the rest is
 /// what the conflict screen renders. Diffs are data, the client draws them as text.
 fn conflict_response(c: &ConflictView) -> Response {
@@ -127,7 +134,7 @@ pub async fn create(
         })
         .await;
     match made {
-        Ok(v) => (StatusCode::CREATED, Json(json!({ "page": page_json(&v) }))).into_response(),
+        Ok(v) => (StatusCode::CREATED, Json(saved_page_json(&v))).into_response(),
         Err(e) => error_response(e),
     }
 }
@@ -242,7 +249,7 @@ pub async fn update(
         })
         .await;
     match saved {
-        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Ok(v) => Json(saved_page_json(&v)).into_response(),
         Err(Error::Conflict { current }) => {
             let view = st
                 .db
@@ -329,7 +336,7 @@ pub async fn link_mention(
         })
         .await
     {
-        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Ok(v) => Json(saved_page_json(&v)).into_response(),
         Err(e) => error_response(e),
     }
 }
@@ -522,7 +529,7 @@ pub async fn restore_version(
         })
         .await
     {
-        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Ok(v) => Json(saved_page_json(&v)).into_response(),
         Err(e) => error_response(e),
     }
 }

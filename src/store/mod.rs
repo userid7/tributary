@@ -464,6 +464,23 @@ pub struct UserGroup {
     pub name: String,
 }
 
+/// Result of resolving a candidate `@username` against a space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionTarget {
+    pub user_id: UserId,
+    pub username: String,
+    /// True when the user is active and has a role in the space (direct, live group, or site admin).
+    pub can_see: bool,
+}
+
+/// Active user entry for the space `@mention` picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpacePerson {
+    pub username: String,
+    pub display_name: String,
+    pub can_see: bool,
+}
+
 #[allow(dead_code)]
 pub trait PeopleStore {
     fn create_user(&mut self, u: &NewUser) -> Result<UserId>;
@@ -471,6 +488,8 @@ pub trait PeopleStore {
     fn user(&mut self, id: UserId) -> Result<Option<User>>;
     /// Exact match on the stored (lowercase) username.
     fn user_by_name(&mut self, username: &str) -> Result<Option<User>>;
+    /// Existing users (active or deactivated) matching any lowercase name in `usernames`.
+    fn users_by_names(&mut self, usernames: &[String]) -> Result<Vec<User>>;
     /// Ordered by username ascending, filtered by search and status, strictly after `after_username`.
     fn list_users(&mut self, q: &UserQuery) -> Result<Vec<UserSummary>>;
     /// Profile fields plus last login timestamp for one user by exact username.
@@ -607,6 +626,21 @@ pub trait SpaceStore {
     fn list_deleted_spaces(&mut self) -> Result<Vec<DeletedSpace>>;
     /// Restores a soft-deleted space by key, returning its previous `deleted_at`.
     fn restore_space(&mut self, key: &str) -> Result<Option<RestoredSpace>>;
+    /// Resolves candidate lowercase `usernames` against `space` in one query, returning each
+    /// existing user (active or deactivated) and whether they can currently see `space`.
+    fn space_mention_targets(
+        &mut self,
+        space: SpaceId,
+        usernames: &[String],
+    ) -> Result<Vec<MentionTarget>>;
+    /// Active users matching an optional case-insensitive prefix on `username` or `display_name`,
+    /// ordered with people who can see `space` first, then by `username`.
+    fn space_people(
+        &mut self,
+        space: SpaceId,
+        query: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<SpacePerson>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

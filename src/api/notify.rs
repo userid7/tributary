@@ -620,4 +620,120 @@ mod tests {
         let (_, v) = send(&w.app, "GET", "/api/me/notifications", &carol, None).await;
         assert_eq!(v["notifications"], json!([]));
     }
+
+    #[tokio::test]
+    async fn page_and_comment_mentions_in_api_return_warnings_and_notify() {
+        let w = world().await;
+        let (alice, bob, carol) = (
+            login(&w.app, "alice").await,
+            login(&w.app, "bob").await,
+            login(&w.app, "carol").await,
+        );
+
+        // Save page mentioning @bob (can see), @nobody (cannot see), @carol (actor), @ghost.
+        let (s, saved) = send(
+            &w.app,
+            "PUT",
+            &format!("/api/spaces/eng/pages/{}", w.page_id),
+            &carol,
+            Some(json!({
+                "markdown": "Ask @Bob @nobody @carol @ghost",
+                "base_version": 1
+            })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(saved["mentions_without_access"], json!(["nobody"]));
+        let html = saved["page"]["html"].as_str().unwrap();
+        assert!(html.contains("<span class=\"mention\" data-username=\"bob\">@bob</span>"));
+        assert!(html.contains("<span class=\"mention\" data-username=\"nobody\">@nobody</span>"));
+        assert!(!html.contains("data-username=\"ghost\""));
+
+        let (_, bob_inbox) = send(&w.app, "GET", "/api/me/notifications", &bob, None).await;
+        let list = bob_inbox["notifications"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["kind"], "mention");
+        assert_eq!(list[0]["version"], 2);
+        assert_eq!(list[0]["comment_id"], Value::Null);
+
+        // Comment mentioning @alice (watcher) and @nobody.
+        let (s, comment_res) = send(
+            &w.app,
+            "POST",
+            &format!("/api/spaces/eng/pages/{}/comments", w.page_id),
+            &w.bob_key,
+            Some(json!({ "markdown": "Ping @alice and @nobody" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        assert_eq!(comment_res["mentions_without_access"], json!(["nobody"]));
+        assert!(
+            comment_res["comment"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("<span class=\"mention\" data-username=\"alice\">@alice</span>")
+        );
+
+        let (_, alice_inbox) = send(&w.app, "GET", "/api/me/notifications", &alice, None).await;
+        let a_list = alice_inbox["notifications"].as_array().unwrap();
+        assert_eq!(a_list[0]["kind"], "mention");
+        assert_eq!(a_list[0]["via"], "Claude Code");
+    }
+
+    #[tokio::test]
+    async fn space_people_route_shape_ordering_limit_and_permissions() {
+        let w = world().await;
+        let (bob, nobody) = (login(&w.app, "bob").await, login(&w.app, "nobody").await);
+
+        // Unauthenticated is 401; no role is 404.
+        assert_eq!(
+            send(&w.app, "GET", "/api/spaces/eng/people", "", None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(&w.app, "GET", "/api/spaces/eng/people", &nobody, None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        // Viewer (via session or Bearer) gets active users ordered with can_see=true first.
+        let (s, body) = send(&w.app, "GET", "/api/spaces/eng/people", &bob, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({
+                "people": [
+                    { "username": "alice", "display_name": "alice", "can_see": true },
+                    { "username": "bob", "display_name": "bob", "can_see": true },
+                    { "username": "carol", "display_name": "carol", "can_see": true },
+                    { "username": "nobody", "display_name": "nobody", "can_see": false },
+                ]
+            })
+        );
+
+        let (s, q_body) = send(
+            &w.app,
+            "GET",
+            "/api/spaces/eng/people?q=NO&limit=5",
+            &w.bob_key,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            q_body,
+            json!({
+                "people": [
+                    { "username": "nobody", "display_name": "nobody", "can_see": false },
+                ]
+            })
+        );
+
+        let (s, lim_body) = send(&w.app, "GET", "/api/spaces/eng/people?limit=2", &bob, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(lim_body["people"].as_array().unwrap().len(), 2);
+    }
 }

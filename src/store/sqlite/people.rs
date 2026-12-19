@@ -1,6 +1,6 @@
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::domain::{Result, SpaceId, UserId};
+use crate::domain::{Error, Result, SpaceId, UserId};
 use crate::store::{
     ApiToken, AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore,
     Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
@@ -66,6 +66,22 @@ impl PeopleStore for SqliteTx<'_> {
                 read_user,
             )
             .optional()
+            .map_err(storage_err)
+    }
+
+    fn users_by_names(&mut self, usernames: &[String]) -> Result<Vec<User>> {
+        if usernames.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = serde_json::to_string(usernames).map_err(|e| Error::Storage(Box::new(e)))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "{USER_SELECT} WHERE username IN (SELECT value FROM json_each(?1))"
+            ))
+            .map_err(storage_err)?;
+        let rows = stmt.query_map([list], read_user).map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
     }
 

@@ -71,6 +71,8 @@ pub struct ListCommentsOutput {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct AddCommentOutput {
     comment_id: i64,
+    /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
+    mentions_without_access: Vec<String>,
 }
 
 fn comment_item(c: CommentView) -> CommentItem {
@@ -158,6 +160,7 @@ impl Wiki {
             .map_err(tool_error)?;
         Ok(Json(AddCommentOutput {
             comment_id: view.id.0,
+            mentions_without_access: view.mentions_without_access,
         }))
     }
 }
@@ -299,6 +302,46 @@ mod tests {
         )
         .await;
         assert_eq!(empty["error"]["code"], -32602);
+
+        // Mentioning an accessible user notifies with Mention; inaccessible returns in mentions_without_access.
+        f.db.write(|tx| {
+            crate::domain::auth::create_user(
+                tx,
+                "outsider",
+                "Outsider",
+                "correct horse battery",
+                false,
+                1,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let (s, m_res) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "Hey @alice and @outsider" }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            m_res["result"]["structuredContent"]["mentions_without_access"],
+            json!(["outsider"])
+        );
+        let alice_notices =
+            f.db.read(|tx| {
+                let alice_id = tx.user_by_name("alice")?.unwrap().id;
+                tx.notifications(&crate::store::InboxQuery {
+                    user: alice_id,
+                    site_admin: true,
+                    unread_only: false,
+                    before: None,
+                    limit: 10,
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(alice_notices[0].kind, crate::store::NoticeKind::Mention);
         let _ = CommentId(reply_id);
     }
 }
