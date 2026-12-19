@@ -27,6 +27,7 @@ It ships as one binary that runs in under 100 MB of RAM.
 - Page-level restrictions
 - Jira-like tickets
 - Slack or webhook notifications
+- Email notifications (owner decision 2026-12-19: a later phase; the digest design in §11 is kept for then)
 - OAuth for MCP
 - PDF export
 - Page templates
@@ -78,7 +79,7 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 | **M0: Prototype** (1 to 2 days, thrown away) | Bare axum + rusqlite + Svelte + Tiptap 3 + Mermaid | Measured RSS idle and under load. Tiptap round-trips `> [!NOTE]`, `[[Page]]` and footnotes with the server-side fix. A Mermaid preview renders in the editor. Binary size recorded. |
 | **M1: Foundation** | Login page, home after login, user management and site admin pages, groups, spaces with roles and permission checks everywhere (§8), audit log (§13), profile, space settings, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash. Spec: `.scratch/m1-foundation/spec.md` | The full §8 permission table passes in tests. The owner and one test user (viewer in one space, editor in another) use it daily for one week. |
 | **M2: Agents** | API keys, MCP server, SKILL.md, Connect an agent page, unlinked mentions ("Mentioned in"), quick switcher (Ctrl+K), search quality (§10) and the speed budgets (§2). Recent changes, `[[links]]` and backlinks landed early, in M1. Spec: `.scratch/m2-agents/` | Claude Code creates, edits and finds pages through MCP. Search meets its quality target (§10). The load test meets every speed budget (§2). |
-| **M3: Team trial** | Attachments, comments, @mentions, watch, notifications (in-app and email), `trib import obsidian`. Spec: `.scratch/m3-team-trial/` | 3 to 5 colleagues use it for two weeks |
+| **M3: Team trial** | Attachments, comments, @mentions, watch, in-app notifications, `trib import obsidian`. Spec: `.scratch/m3-team-trial/` | 3 to 5 colleagues use it for two weeks |
 | **M4: Release** | `trib backup`, `trib export obsidian`, install docs, CI, hardening review | Proposed to the company. First public release on GitHub. |
 
 ## 5. Architecture
@@ -266,7 +267,9 @@ CREATE TABLE notifications (
   actor_via TEXT,
   created_at INTEGER NOT NULL,
   read_at INTEGER,
-  emailed_at INTEGER
+  emailed_at INTEGER,
+  edit_count INTEGER NOT NULL DEFAULT 1,             -- saves a collapsed edit row covers (0010)
+  from_version INTEGER                                -- first version a collapsed edit row covers (0010)
 );
 CREATE INDEX notifications_inbox ON notifications(user_id, read_at, created_at);
 CREATE INDEX notifications_unread_edit ON notifications(user_id, page_id)   -- 0009: collapsing edits
@@ -445,8 +448,11 @@ Site admins also manage users, groups and API keys of others (revoke only).
 **In-app:**
 - A bell in the header shows the unread count.
 - The inbox page lists notifications newest first, with **Mark all read** and a link to each target (the comment anchor or the version diff).
+- The unread count refreshes when the tab regains focus and on every navigation. No timer, so idle tabs never poll (owner decision 2026-12-19).
+- A collapsed edit row keeps how many saves it covers and the first version it covers, so it reads "edited 5 times" with "Compare v12 and v17" (owner decision 2026-12-19; `edit_count` and `from_version`, migration 0010).
+- The @mention picker lists every active user of the site, people who can see the space first (owner decision 2026-12-19).
 
-**Email** (only when SMTP is configured, and the user has not turned it off):
+**Email** (later phase, owner decision 2026-12-19; not built in phase 1. When built: only when SMTP is configured, and the user has not turned it off):
 - A background task runs every 5 minutes.
 - It sends each user **one digest email** with their unread, un-emailed notifications, then sets `emailed_at`.
 - Mentions are flagged at the top of the email.
@@ -589,7 +595,7 @@ Environment variables, each with a default:
 | `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
 | `TRIB_BASE_URL` | required | Public URL. Used for MCP hosts, email links and CSRF. |
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
-| `TRIB_SMTP_URL` | unset (email off) | e.g. `smtps://user:pass@smtp.example.com:465` |
+| `TRIB_SMTP_URL` | unset (email off; email is a later phase) | e.g. `smtps://user:pass@smtp.example.com:465` |
 | `TRIB_SMTP_FROM` | unset | Sender address |
 | `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop for the client IP in the audit log and login lockout |
 
@@ -704,8 +710,7 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 
 | Item | Decide by |
 |---|---|
-| SMTP crate (lettre with rustls is the likely pick, but it adds about 30 crates) | Start of M3, with a dependency review |
-| Do viewers comment by default? (spec says yes, like Confluence) | Owner, before M3 |
+| SMTP crate (lettre with rustls is the likely pick, but it adds about 30 crates) | When email is built (a later phase, owner decision 2026-12-19) |
 | Tokenizer for Indonesian stemming | After real use. Phase 1 uses prefix search only. |
 | Employment contract check on code ownership | Owner, before the first public commit |
 | Deployment target (one VM, Kubernetes, small VPS) | Owner, before M4 |
