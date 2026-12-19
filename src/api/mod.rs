@@ -162,13 +162,20 @@ pub fn router_with_files(
     files: FilesConfig,
 ) -> Result<Router, ConfigError> {
     let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
-    let mcp = crate::mcp::router(db.clone(), &cfg.base_url, cfg.trust_proxy);
+    let blobs = Arc::new(FsBlobs::new(files.dir));
+    let mcp = crate::mcp::router(
+        db.clone(),
+        &cfg.base_url,
+        cfg.trust_proxy,
+        blobs.clone(),
+        files.max_upload_bytes,
+    );
     let state = AppState {
         db,
         trust_proxy: cfg.trust_proxy,
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
-        blobs: Arc::new(FsBlobs::new(files.dir)),
+        blobs,
         max_upload_bytes: files.max_upload_bytes,
     };
     let api = Router::new()

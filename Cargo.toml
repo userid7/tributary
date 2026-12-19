@@ -24,6 +24,7 @@ zstd = { version = "0.14", default-features = false }
 similar = "3.3"
 http-body-util = { version = "0.1", features = ["channel"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+base64 = "0.23"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

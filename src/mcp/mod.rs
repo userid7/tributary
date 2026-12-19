@@ -32,6 +32,7 @@ use crate::api::{authenticate_key, bearer_from, client_ip, error_response, now};
 use crate::domain::Error;
 use crate::domain::auth::Client;
 use crate::domain::tokens;
+use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
 use crate::store::{ApiToken, User};
 
@@ -46,14 +47,18 @@ pub struct Wiki {
     db: Db,
     /// `TRIB_BASE_URL`, for the page URLs tools return.
     base_url: String,
+    blobs: Arc<FsBlobs>,
+    max_upload_bytes: u64,
     tool_router: ToolRouter<Wiki>,
 }
 
 impl Wiki {
-    fn new(db: Db, base_url: &str) -> Self {
+    fn new(db: Db, base_url: &str, blobs: Arc<FsBlobs>, max_upload_bytes: u64) -> Self {
         Self {
             db,
             base_url: base_url.trim_end_matches('/').to_string(),
+            blobs,
+            max_upload_bytes,
             tool_router: Self::spaces_router()
                 + Self::read_router()
                 + Self::write_router()
@@ -252,14 +257,20 @@ fn allowed(base_url: &str) -> (Vec<String>, Vec<String>) {
 }
 
 /// `/mcp` (Bearer key, outside the CSRF layer: it takes no cookie) and `GET /SKILL.md`.
-pub fn router(db: Db, base_url: &str, trust_proxy: bool) -> Router {
+pub fn router(
+    db: Db,
+    base_url: &str,
+    trust_proxy: bool,
+    blobs: Arc<FsBlobs>,
+    max_upload_bytes: u64,
+) -> Router {
     let (hosts, origins) = allowed(base_url);
     let cfg = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
         .with_allowed_hosts(hosts)
         .with_allowed_origins(origins);
-    let wiki = Wiki::new(db.clone(), base_url);
+    let wiki = Wiki::new(db.clone(), base_url, blobs, max_upload_bytes);
     let svc = StreamableHttpService::new(
         move || Ok(wiki.clone()),
         Arc::new(NeverSessionManager::default()),

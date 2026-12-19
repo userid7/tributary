@@ -66,9 +66,9 @@ pub fn is_inline(mime: &str) -> bool {
     (mime.starts_with("image/") && mime != "image/svg+xml") || mime == "application/pdf"
 }
 
-/// `/files/<sha256>/<filename>` with the name percent-encoded.
-pub fn file_url(sha256: &str, filename: &str) -> String {
-    let mut out = format!("/files/{sha256}/");
+/// Percent-encodes a filename for a URL path segment or query parameter.
+pub fn encode_filename(filename: &str) -> String {
+    let mut out = String::with_capacity(filename.len());
     for b in filename.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(b as char);
@@ -77,6 +77,11 @@ pub fn file_url(sha256: &str, filename: &str) -> String {
         }
     }
     out
+}
+
+/// `/files/<sha256>/<filename>` with the name percent-encoded.
+pub fn file_url(sha256: &str, filename: &str) -> String {
+    format!("/files/{sha256}/{}", encode_filename(filename))
 }
 
 /// `/files/<sha256>/<filename>` with the name percent-encoded.
