@@ -113,6 +113,10 @@
   --avatar-sm: 24px;
   --avatar-md: 30px;
   --picker-max-h: 240px;
+  --key-mark: 20px;
+  --tip-w: 240px;
+  --tip-w-mobile: 200px;
+  --badge-h: 18px;
 }
 
 [data-theme="dark"] {

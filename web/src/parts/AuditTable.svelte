@@ -2,7 +2,8 @@
   import Avatar from '../ui/Avatar.svelte'
   import DataTable from '../ui/DataTable.svelte'
   import Icon from '../ui/Icon.svelte'
-  import Tag from '../ui/Tag.svelte'
+  import AgentMarker from './AgentMarker.svelte'
+  import { session } from '../app/session.svelte.js'
   import { actionLabel, diffRows, summarizeEvent, table as t } from '../app/strings/audit.js'
 
   let { events = [], showSpace = true, label = t.label } = $props()
@@ -45,7 +46,12 @@
           <Avatar name={row.actor.display_name || row.actor.username} size={24} decorative />
           <span class="actor-name">{row.actor.display_name || row.actor.username}</span>
           {#if row.actor.via && row.actor.via !== 'web'}
-            <Tag text={row.actor.via} />
+            <AgentMarker
+              keyName={row.actor.via}
+              owner={row.actor.display_name || row.actor.username}
+              isMe={Boolean(session.user?.username && row.actor.username === session.user.username)}
+              client={row.actor.client ?? undefined}
+            />
           {/if}
         </span>
       {:else if row.actor?.via === 'cli'}

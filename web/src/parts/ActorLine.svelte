@@ -1,16 +1,18 @@
 <script>
   import Avatar from '../ui/Avatar.svelte'
-  import Tag from '../ui/Tag.svelte'
+  import AgentMarker from './AgentMarker.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
 
-  // "Edited by Name · via Client · v14 · 2 hours ago" (DESIGN 5.3). `viaLabel` is set for agents only.
-  let { prefix, name, viaLabel = undefined, version, versionHref = undefined, at } = $props()
+  // "Edited by Name [key] · v14 · 2 hours ago" (DESIGN 5.3). `via` is the key name for agents only.
+  let { prefix, name, via = undefined, isMe = false, version, versionHref = undefined, at } = $props()
 </script>
 
 <p class="line">
   <Avatar {name} decorative />
-  <span class="who">{prefix} {name}</span>
-  {#if viaLabel}<span aria-hidden="true">·</span><Tag mono text={viaLabel} />{/if}
+  <span class="who">
+    <span>{prefix} {name}</span>
+    {#if via}<AgentMarker keyName={via} owner={name} {isMe} />{/if}
+  </span>
   <span aria-hidden="true">·</span>
   {#if versionHref}<a class="ver" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
   <span aria-hidden="true">·</span>
@@ -29,6 +31,9 @@
   }
 
   .who {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
     font-weight: 500;
     color: var(--ink);
   }

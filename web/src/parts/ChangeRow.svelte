@@ -1,5 +1,6 @@
 <script>
   import ActorLine from './ActorLine.svelte'
+  import { session } from '../app/session.svelte.js'
   import { recent as t } from '../app/strings/recent.js'
 
   // One recent change row: page title link, muted space name, optional summary, and ActorLine (DESIGN 5.15).
@@ -21,7 +22,8 @@
   <ActorLine
     prefix={change.version === 1 ? t.created : t.edited}
     name={change.actor}
-    viaLabel={change.via ? t.via(change.via) : undefined}
+    via={change.via ?? undefined}
+    isMe={Boolean(session.user?.display_name && change.actor === session.user.display_name)}
     version={change.version}
     at={change.at}
   />

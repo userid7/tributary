@@ -87,7 +87,6 @@
               {result}
               createdPrefix={actor.created}
               editedPrefix={actor.edited}
-              viaLabel={actor.via}
             />
           </li>
         {/each}

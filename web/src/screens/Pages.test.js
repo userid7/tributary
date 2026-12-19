@@ -64,7 +64,9 @@ describe('Page view', () => {
     expect(within(nav).getByRole('link', { name: 'Runbooks' }).getAttribute('href')).toBe('/s/eng/p/3-runbooks')
     expect(within(nav).getByText('Deploys').getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
-    expect(screen.getByText('via Claude Code')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: "Made by Claude Code with Alice's API key." }),
+    ).toBeTruthy()
     expect(screen.getByText('v4')).toBeTruthy()
     expect(screen.getByText('2 hours ago')).toBeTruthy()
     expect(screen.getByText('Hello world')).toBeTruthy()
