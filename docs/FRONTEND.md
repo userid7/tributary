@@ -187,6 +187,23 @@ Designed in M3 ticket 01 (board "M3-01 Team trial", DESIGN §5.24). Each one goe
 
 **Strings:** `strings/comments.js` holds the comment, picker, warning and comment-match copy and loads only with those parts. `strings/attachments.js` (also the trashed-files and Insert in page text), `strings/comments.js` (with the picker and warning text), `strings/inbox.js` (also used by `UnreadBlock`) and `strings/notifySettings.js`, each loaded with the components that use it.
 
+### 5.2 M4 ticket components: designed, not built
+
+Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, sizes and every state are in DESIGN §5.25; data and screens in SPEC §17. None of these exist in `web/` yet. Each one goes in the Showcase with every state listed in DESIGN when it is built.
+
+| Component | Used on | DESIGN.md |
+|---|---|---|
+| `TicketKey` | cards, backlog rows, list, ticket view, mentions of a ticket | §5.25 |
+| `StatusLozenge` (static and interactive) | cards, rows, list, ticket fields | §5.25 |
+| `PriorityIcon`, `TicketTypeIcon` | cards, rows, list, ticket fields, create ticket | §5.25, §4.5 |
+| `TicketCard` | board | §5.25 |
+| `BoardColumn` (header with count) | board | §5.25 |
+| `SprintHeader` (with the complete sprint dialog) | board, backlog | §5.25 |
+| `TicketFields` (the field side panel) | ticket view | §5.25 |
+| `Burndown` | sprint report | §5.25 |
+| `CreateTicketDialog` | header Create ticket, board, backlog | §5.25, §5.12 |
+| `BacklogRow` | backlog | §5.25 |
+
 ## 6. Rules
 
 1. **Colour, size, radius, shadow and font values live only in `styles/tokens.css`.** Components use `var(--token)`. CI check: `! grep -rnE '#[0-9a-fA-F]{3,8}\b|rgb\(' web/src --include=*.svelte`.
