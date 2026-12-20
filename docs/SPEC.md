@@ -685,7 +685,7 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 12. Quick switcher: a Ctrl+K overlay on every screen, jump to a page by title
 13. Connect an agent (M2): a guided page under Profile, API keys. See §12 "Connect an agent".
 
-**Routes and JSON:** `/` Home, `/login`, `/s/{key}` a space (space home, and the empty space), `/admin/users` and `/admin/users/{username}` site admin users list and detail. Space keys never collide with other routes because they live under `/s/`. `GET /api/spaces` lists the spaces you have a role in, each with `key`, `name`, `description` and your `role`. `GET /api/spaces/{key}` is one of them, or 404 when you have no role. `POST /api/spaces` (`{key, name}`) is site admins only and answers `201`, or `422` with one message per rule: key length, key characters (lowercase letters, numbers, dashes), key taken (deleted spaces keep their key), blank name, name over 80 characters. The creator gets a direct `admin` role, and `space.created` is audited with the key and name.
+**Routes and JSON:** `/` Home, `/login`, `/s/{key}` a space (space home, and the empty space), `/admin/users` and `/admin/users/{username}` site admin users list and detail. Space keys never collide with other routes because they live under `/s/`. `GET /api/spaces` lists the spaces you have a role in, each with `key`, `name`, `description` and your `role`. `GET /api/spaces/{key}` is one of them plus `tickets_enabled` and `ticket_prefix` (§17), or 404 when you have no role. `POST /api/spaces` (`{key, name}`) is site admins only and answers `201`, or `422` with one message per rule: key length, key characters (lowercase letters, numbers, dashes), key taken (deleted spaces keep their key), blank name, name over 80 characters. The creator gets a direct `admin` role, and `space.created` is audited with the key and name.
 
 Site admin user endpoints answer `404` for non-admins and `401` when unauthenticated:
 - `GET /api/admin/users`: query params `q` (search by username or display name), `status` (`all`, `active`, `deactivated`), `cursor` (opaque cursor, ordered by `username`), `limit` (1 to 100, default 50). Returns `{users: [{id, username, display_name, email, is_site_admin, must_change_password, status, created_at, deactivated_at, last_login_at}], next_cursor}`. `last_login_at` comes from the latest `auth.login` audit event.
@@ -960,7 +960,8 @@ Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `rea
 - **Paging.** The list cursor is `t1_<offset>`, not a keyset: a list that changes while you page can repeat or skip a row.
 - **Notifications.** `assigned` goes only to the new assignee (never as a watcher row) and `status` goes to watchers, collapsed per ticket while unread.
 - **Keys.** `[[ENG-42]]` (any letter case) resolves to the ticket before a page of that title, only without a `space:` prefix and only in a space the reader can see; the link is a backlink on the ticket. A search whose whole query is a key puts that ticket first (on the first page), and the quick switcher does the same.
-- **Not yet built:** the screens.
+- **Page route.** `GET /api/spaces/{key}/pages/{id}` for a ticket page (`page.kind` is `"ticket"`) also returns `ticket`: the same fields object as the ticket route, so the page view can send the reader to `/s/{key}/t/{number}` (built in M4 ticket 04; plain pages have no `ticket` key).
+- **Not yet built:** the board, backlog, sprint and custom field screens.
 
 ### 17.6b Built in M4 tickets 05, 07 and 09 (backend refinements)
 

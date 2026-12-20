@@ -73,7 +73,10 @@
     }
     status = 'loading'
     const res = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${pageId}`)
-    if (res.ok) {
+    if (res.ok && res.data.ticket) {
+      // A ticket page opens as the ticket (links, search and [[ENG-42]] land here).
+      go(`${base}/t/${res.data.ticket.number}${location.hash}`, { replace: true })
+    } else if (res.ok) {
       page = res.data.page
       status = 'ready'
       // Comments come after the text has rendered, so they never join the first load.
@@ -436,9 +439,9 @@
 
   .title {
     margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
     font-weight: 700;
     overflow-wrap: anywhere;
   }

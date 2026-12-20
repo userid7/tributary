@@ -21,6 +21,7 @@
   let Members = $state(null)
   let Trash = $state(null)
   let Audit = $state(null)
+  let Tickets = $state(null)
   let needDeleteDialog = $state(false)
   let deleteOpen = $state(false)
 
@@ -33,7 +34,9 @@
         ? 'trash'
         : isAdmin && route.path.endsWith('/audit')
           ? 'audit'
-          : 'details',
+          : isAdmin && route.path.endsWith('/tickets')
+            ? 'tickets'
+            : 'details',
   )
   let items = $derived([
     { id: 'details', label: t.details, href: base },
@@ -42,6 +45,7 @@
           { id: 'members', label: t.members, href: `${base}/members` },
           { id: 'trash', label: t.trash, href: `${base}/trash` },
           { id: 'audit', label: t.audit, href: `${base}/audit` },
+          { id: 'tickets', label: t.tickets, href: `${base}/tickets` },
         ]
       : []),
   ])
@@ -66,6 +70,7 @@
     if (tab === 'members' && !Members) import('../parts/SpaceMembersPanel.svelte').then((m) => (Members = m.default))
     if (tab === 'trash' && !Trash) import('../parts/SpaceTrashPanel.svelte').then((m) => (Trash = m.default))
     if (tab === 'audit' && !Audit) import('../parts/AuditLogPanel.svelte').then((m) => (Audit = m.default))
+    if (tab === 'tickets' && !Tickets) import('../parts/TicketSettingsPanel.svelte').then((m) => (Tickets = m.default))
   })
 
   async function saveDetails(name, description) {
@@ -124,6 +129,12 @@
     {:else if tab === 'trash'}
       {#if Trash}
         <Trash spaceKey={space.key} />
+      {:else}
+        <Loading variant="rows" label={t.loading} />
+      {/if}
+    {:else if tab === 'tickets'}
+      {#if Tickets}
+        <Tickets spaceKey={space.key} />
       {:else}
         <Loading variant="rows" label={t.loading} />
       {/if}

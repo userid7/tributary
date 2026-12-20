@@ -71,8 +71,8 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    min-height: var(--row-h);
-    padding: var(--s-2) 0;
+    min-height: calc(var(--btn-h) + 2px);
+    padding: var(--s-1) 0;
     margin-bottom: -1px;
     background: none;
     border: 0;
@@ -80,7 +80,7 @@
     color: var(--ink-muted);
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     text-decoration: none;
     cursor: pointer;
   }

@@ -254,6 +254,14 @@ async fn settings_statuses_and_the_ticket_flow() {
     assert_eq!(t["ticket"]["status"]["name"], "To do");
     let (st, _) = vw.get("/spaces/eng/tickets/99").await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // The plain page route names the ticket, so the page view can open the ticket screen.
+    let page_id = t["page"]["id"].as_i64().unwrap();
+    let (st, p) = vw.get(&format!("/spaces/eng/pages/{page_id}")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(p["page"]["kind"], "ticket");
+    assert_eq!(p["ticket"]["key"], "ENG-1");
+    assert_eq!(p["ticket"]["number"], 1);
 }
 
 async fn enable(boss: &Client) {

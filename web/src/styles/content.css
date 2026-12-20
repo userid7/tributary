@@ -37,21 +37,21 @@
   font-size: var(--t-h2);
   line-height: var(--t-h2-lh);
   letter-spacing: var(--t-h2-ls);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .content h3 {
   margin: var(--s-6) 0 var(--s-2);
   font-size: var(--t-h3);
   line-height: var(--t-h3-lh);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .content h4 {
   margin: var(--s-5) 0 var(--s-2);
   font-size: var(--t-h4);
   line-height: var(--t-h4-lh);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .content h5,

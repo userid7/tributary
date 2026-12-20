@@ -115,6 +115,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 |---|---|---|
 | `Header` | every screen (plus lazy `HeaderSearch` and `HeaderSearchPopover` via `App.svelte`) | §5.2 |
 | `SpaceSwitcher` | sidebar | §5.2 |
+| `SidebarSpace`, `SidebarLink` | sidebar (inside `PageTree`): the space header (`href`, `name`, `line`) and one nav row (`href`, `icon`, `label`, `note`, `current`) | §4.7 |
 | `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
 | `ActorLine` | page title, versions, comments, inbox; takes `via` (key name) and `isMe`, and renders `AgentMarker` after the name when `via` is set | §5.3 |
@@ -187,22 +188,21 @@ Designed in M3 ticket 01 (board "M3-01 Team trial", DESIGN §5.24). Each one goe
 
 **Strings:** `strings/comments.js` holds the comment, picker, warning and comment-match copy and loads only with those parts. `strings/attachments.js` (also the trashed-files and Insert in page text), `strings/comments.js` (with the picker and warning text), `strings/inbox.js` (also used by `UnreadBlock`) and `strings/notifySettings.js`, each loaded with the components that use it.
 
-### 5.2 M4 ticket components: designed, not built
+### 5.2 M4 ticket components
 
-Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, sizes and every state are in DESIGN §5.25; data and screens in SPEC §17. None of these exist in `web/` yet. Each one goes in the Showcase with every state listed in DESIGN when it is built.
+Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, sizes and every state are in DESIGN §5.25; data and screens in SPEC §17. Built in M4 ticket 04 (see §11): the ticket list, the ticket view, the create dialog, My tickets and the settings tab. The board, backlog, sprint and burndown parts wait for tickets 05 and later.
 
-| Component | Used on | DESIGN.md |
-|---|---|---|
-| `TicketKey` | cards, backlog rows, list, ticket view, mentions of a ticket | §5.25 |
-| `StatusLozenge` (static and interactive) | cards, rows, list, ticket fields | §5.25 |
-| `PriorityIcon`, `TicketTypeIcon` | cards, rows, list, ticket fields, create ticket | §5.25, §4.5 |
-| `TicketCard` | board | §5.25 |
-| `BoardColumn` (header with count) | board | §5.25 |
-| `SprintHeader` (with the complete sprint dialog) | board, backlog | §5.25 |
-| `TicketFields` (the field side panel) | ticket view | §5.25 |
-| `Burndown` | sprint report | §5.25 |
-| `CreateTicketDialog` | header Create ticket, board, backlog | §5.25, §5.12 |
-| `BacklogRow` | backlog | §5.25 |
+| Component | Status | Used on | DESIGN.md |
+|---|---|---|---|
+| `TicketKey`, `StatusLozenge` (static), `PriorityIcon`, `TicketTypeIcon` | built, in `parts/` (they know Tributary's categories and key look, so not `ui/`) | list, ticket view, sub-tasks, Home, mentions of a ticket | §5.25, §4.5 |
+| `StatusPicker` (the interactive lozenge) | built | ticket fields | §5.25 |
+| `TicketFields` (the field side panel) with `FieldRow` and `AssigneePicker` | built | ticket view | §5.25 |
+| `CreateTicketDialog` | built | list, ticket view (`c`, Add sub-task) | §5.25, §5.12 |
+| `TicketTable`, `TicketFilters` | built (a sortable table of its own: `DataTable` has no sortable headers, and the restyle owns `ui/`) | list, My tickets | §5.17, §5.25 |
+| `TicketHeader`, `TicketSubtasks`, `TicketActivity` | built | ticket view | §5.25 |
+| `AssignedBlock` (with the loader `AssignedTickets`) | built | Home | §6 |
+| `StatusManager`, `TicketSettingsPanel` | built | space settings, Tickets tab | §5.25 |
+| `TicketCard`, `BoardColumn`, `SprintHeader`, `Burndown`, `BacklogRow` | not built | board, backlog, sprint report | §5.25 |
 
 ## 6. Rules
 
@@ -258,7 +258,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, ticket 08)
 
-- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (Atkinson Hyperlegible Next 400/500/600/700 and Mono 400 via `@fontsource`, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
+- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (fonts, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
 - **Styles (`web/src/styles/`):** `tokens.css` (light and dark colour tokens, typography, spacing, radii, shadows, motion, and layout grid from DESIGN.md §4), `base.css`, and `colours.test.js`.
 - **App (`web/src/app/`):** `router.svelte.js` (History API router with pattern matching, link interception, and `popstate`), `api.js` (JSON fetch wrapper with typed error results, `409` `current` field, network failure mapping, and `X-Requested-With: tributary` on non-GET), and `theme.svelte.js` (`prefers-color-scheme` default with `data-theme` + `localStorage` override).
 - **Primitives (`web/src/ui/`):**
@@ -346,6 +346,19 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Navigation:** `AdminShell` adds the "Audit log" entry to `AdminNav`; `SpaceSettings` adds the "Audit log" tab for space admins only.
 - **Strings:** `app/strings/audit.js` plus nav labels in `app/strings/admin.js` and `app/strings/settings.js`.
 - **Showcase:** `dev/showcase/AuditShowcase.svelte` rendered in `dev/Showcase.svelte`.
+
+### Built (`web/`, M4 ticket 04: ticket screens)
+
+- **Routes (one lazy entry, `screens/Tickets.svelte`):** `/s/:key/tickets` (`TicketList`), `/s/:key/t/:number` (`Ticket`), `/tickets` (`MyTickets`), and `/s/:key/settings/tickets` (a tab of `SpaceSettings`). `Tickets.svelte` only picks the screen from the path and imports it, so `App.svelte`'s route table grew by three repeated lines instead of three distinct imports (each distinct route cost the shared entry about 0.1 KB gzipped, and `AdminGroupDetail` is at 40.0 of 40 KB). `budget.mjs` counts `Ticket` and `MyTickets` among the 40 KB screens.
+- **List:** filters live in the address (`?assignee=me&type=bug&sort=updated&order=asc`; no `category` means open tickets, `category=all` sends none), paging with the cursor is a Load more button, and a header click sorts (`aria-sort`; the same column flips). States: loading, error with the server's reason for a refused filter, none yet (editors get Create ticket), none match (Clear filters), tickets off (admins get a link to settings). `app/tickets.js` holds the address and API query helpers, the `c` shortcut (`watchCreateKey`) and `createTicket`.
+- **Ticket view:** the page text through `PageContent` (the same rule as `Page`), `PageComments`, the attachments panel when the page has files, sub-tasks and the merged activity (`app/ticketActivity.js`: field events from the ticket JSON, versions and comments fetched once the ticket has rendered; if either fails the rest is shown with a note). Fields edit in place through PATCH (`FieldRow`: Enter or leaving the editor saves, a select saves on change, Escape cancels, "Saving…" beside the value, the server's reason under the row, the old value back). Viewers get the same panel with no buttons.
+- **Create dialog:** plain Markdown text, `c` on the list and the ticket view (not while typing or with a dialog open), Add sub-task sets the parent. What was typed stays when the dialog closes (no "Discard this ticket?" prompt) and is cleared after a ticket is created, which then opens.
+- **Page view:** `Page.svelte` replaces its URL with `/s/:key/t/:number` when the page JSON has `ticket` (SPEC §17.6a), so `[[ENG-42]]` and search results land on the ticket view.
+- **My tickets and Home:** `/tickets` lists open tickets assigned to you in every space, newest first, with a category select. Home imports `AssignedTickets` after it has rendered; the block draws nothing when empty or loading.
+- **Settings tab:** `TicketSettingsPanel` (switch, prefix, locked with the reason once the space has a ticket) and `StatusManager` (Move up and Move down buttons, Edit strip for name and category, Delete with "Move this status's tickets to", Add status).
+- **Gotcha:** `Select` with `bind:value` alone did not update in tests; pass `value` and an `onchange` handler (as `AdminUsers` does).
+- **Strings:** `strings/tickets.js` (shared words, in the primitives), `ticketList.js`, `ticketScreen.js` (the ticket screen's own few words), `ticketView.js` (fields, activity), `ticketCreate.js`, `ticketSettings.js`.
+- **Showcase:** `dev/showcase/TicketsShowcase.svelte` shows every part above in its states (the settings panel and the screens need a server, so the Showcase has `StatusManager` and the presentational parts).
 
 ### Not yet built
 
@@ -513,3 +526,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Budget:** Page 39.3 KB of 40 (after this ticket; 38.9 on main after the inbox merge), Search 36.6 of 40, EditPage 36.4 of 40, Space 34.86 of 35 (the new lazy parts share `ErrorState` and `Avatar` chunks with the entry screens), editor chunk 181.2 KB (not in any first load).
 - **Showcase:** `dev/showcase/CommentsShowcase.svelte` (items, editing, delete, the section in every state, composer, files, search matches) and `dev/showcase/MentionsShowcase.svelte` (Suggestions, MentionPicker, MentionWarning, the picker in a box and in the editor, the chip).
 - **Not done here:** comment matches in the header search popover; no `title` with the display name on a mention.
+
+### Built (`web/`, M4 ticket 03: restyle to Reed)
+
+- **Tokens and fonts:** `styles/tokens.css` takes the Reed values of DESIGN §4 (every name kept; new: `--font-wordmark`, `--t-wordmark`, `--t-wordmark-lh`, `--t-wordmark-ls`). `styles/fonts.css` declares Public Sans (variable, latin and latin-ext), Red Hat Mono 400 (latin and latin-ext) and the Source Serif 4 600 wordmark (full latin file, see DESIGN §4.2) from the `@fontsource` packages; `main.js` imports it and the two Atkinson packages are gone from `package.json`. Weight 500 is now 600 everywhere. Fonts are not part of the JS budget.
+- **Frame:** `Header` is white with the serif wordmark as the logo (named "Tributary, home"); `AuthLayout` uses the same wordmark at 32 px. The sidebar (`PageTree`) gains `SidebarSpace` (tile, name, "Space · N pages", links to the space home), a Pages section with a hairline, and a foot of `SidebarLink` rows: Recent changes for everyone, Trash and Space settings for space admins. `app/spaceTree.svelte.js` gains `spaceInfo` and `loadSpaceInfo` (one cached `GET /api/spaces/{key}` per space for the name and role). The Tickets section is in `PageTree` but renders only when that space JSON has `tickets_enabled: true`, which the server does not send yet, so nothing shows until the ticket UI work adds the field.
+- **Components:** avatars, tree rows and quick switcher rows use `--r-2`; `DataTable` cells 8 px by 12 px; tabs 34 px; `SearchField` on `--sunken` with a `--line` border; page title uses `--t-title`; headings inside page content are 700.
+- **Not done:** an avatar menu and an icon theme toggle in the header (the icon set pulled into every first load costs 1.4 KB gzipped and broke the budget); a space switcher; the Tickets rows (Board, Backlog, List, Epics) and the ticket parts of DESIGN §5.25.
+- **Budget (gzipped first load, before then after):** Page 39.2 then 39.2 of 40, Space 34.4 then 34.4 of 35, Home 34.3 then 34.2 of 35, EditPage 36.8 then 36.7 of 40, Search 36.9 then 36.8 of 40.
+- **Showcase:** `dev/showcase/FoundationsShowcase.svelte` (wordmark sizes, type scale, colour tokens) and `dev/showcase/SidebarShowcase.svelte` (`SidebarSpace` and `SidebarLink` in every state); `PageTreeShowcase` shows the whole sidebar.

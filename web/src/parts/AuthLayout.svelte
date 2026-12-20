@@ -37,10 +37,11 @@
 
   .wordmark {
     margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
+    font-family: var(--font-wordmark);
+    font-size: calc(var(--t-wordmark) * 1.52);
+    line-height: var(--t-wordmark-lh);
+    letter-spacing: var(--t-wordmark-ls);
+    font-weight: 600;
   }
 
   .tagline {

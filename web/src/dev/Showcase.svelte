@@ -44,6 +44,9 @@
   import EditorAttachmentsShowcase from './showcase/EditorAttachmentsShowcase.svelte'
   import CommentsShowcase from './showcase/CommentsShowcase.svelte'
   import MentionsShowcase from './showcase/MentionsShowcase.svelte'
+  import FoundationsShowcase from './showcase/FoundationsShowcase.svelte'
+  import SidebarShowcase from './showcase/SidebarShowcase.svelte'
+  import TicketsShowcase from './showcase/TicketsShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -67,7 +70,7 @@
   <section class="panel">
     <h2>Button</h2>
     <p class="note">
-      Variants: primary, secondary, ghost, destructive. Sizes: default (34 px) and mini (28 px).
+      Variants: primary, secondary, ghost, destructive. Sizes: default (32 px) and mini (28 px).
       Interactive states include hover, focus, active, disabled, loading, and link rendering via href.
     </p>
 
@@ -241,6 +244,9 @@
   <EditorAttachmentsShowcase />
   <CommentsShowcase />
   <MentionsShowcase />
+  <FoundationsShowcase />
+  <SidebarShowcase />
+  <TicketsShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

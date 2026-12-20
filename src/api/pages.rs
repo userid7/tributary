@@ -150,10 +150,21 @@ pub async fn get(
     };
     match st
         .db
-        .read(move |tx| pages::get_page(tx, &user, &key, PageId(id)))
+        .read(move |tx| {
+            let v = pages::get_page(tx, &user, &key, PageId(id))?;
+            let ticket = crate::domain::tickets::ticket_of_page(tx, &user, &v)?;
+            Ok((v, ticket))
+        })
         .await
     {
-        Ok(v) => Json(json!({ "page": page_json(&v) })).into_response(),
+        Ok((v, ticket)) => {
+            let mut body = json!({ "page": page_json(&v) });
+            // A ticket page also carries its fields, so the page view can open the ticket screen.
+            if let Some(t) = ticket {
+                body["ticket"] = super::tickets::fields_json(&t);
+            }
+            Json(body).into_response()
+        }
         Err(e) => error_response(e),
     }
 }

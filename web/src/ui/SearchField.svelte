@@ -67,8 +67,8 @@
     width: 100%;
     height: var(--btn-h);
     padding: 0 var(--s-2) 0 var(--s-3);
-    background: var(--chrome);
-    border: 1px solid var(--line-strong);
+    background: var(--sunken);
+    border: 1px solid var(--line);
     border-radius: var(--r-2);
     color: var(--ink);
     transition: border-color var(--motion-fast), background-color var(--motion-fast);

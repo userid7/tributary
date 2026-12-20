@@ -6,6 +6,7 @@ export const settings = {
   members: 'Members and roles',
   trash: 'Trash',
   audit: 'Audit log',
+  tickets: 'Tickets',
   loading: 'Loading the settings…',
   errorTitle: "Couldn't load the settings.",
   error: 'Reload the page, or check that the server is running.',

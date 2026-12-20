@@ -1,0 +1,146 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import App from '../App.svelte'
+import { route } from '../app/router.svelte.js'
+import { session } from '../app/session.svelte.js'
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const me = { id: 2, username: 'bob', display_name: 'Bob', is_site_admin: false }
+const now = Math.floor(Date.now() / 1000)
+
+const statuses = [
+  { id: 1, name: 'To do', category: 'todo', position: 0 },
+  { id: 2, name: 'In progress', category: 'in_progress', position: 1 },
+  { id: 4, name: 'Done', category: 'done', position: 3 },
+]
+const ticket = (n, over = {}) => ({
+  id: 100 + n,
+  key: `ENG-${n}`,
+  number: n,
+  space_key: 'eng',
+  title: `Ticket ${n}`,
+  type: 'task',
+  status: { id: 1, name: 'To do', category: 'todo' },
+  assignee: null,
+  priority: 'medium',
+  labels: [],
+  due: null,
+  points: null,
+  updated_at: now - 60,
+  ...over,
+})
+
+let calls
+
+// `list(url)` answers the ticket list; the rest of the space calls are built in.
+function open({ role = 'editor', enabled = true, list = () => json(200, { tickets: [ticket(2), ticket(1)], next_cursor: null }), search = '' } = {}) {
+  session.status = 'in'
+  session.user = me
+  calls = []
+  globalThis.fetch = vi.fn(async (url) => {
+    calls.push(url)
+    if (url === '/api/me') return json(200, { user: me })
+    if (url === '/api/spaces/eng') return json(200, { space: { key: 'eng', name: 'Engineering', role } })
+    if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled, prefix: 'ENG' })
+    if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
+    if (url === '/api/spaces/eng/tickets' || url.startsWith('/api/spaces/eng/tickets?')) return list(url)
+    return json(404, { code: 'not_found', message: 'x' })
+  })
+  history.replaceState(null, '', `/s/eng/tickets${search}`)
+  route.path = '/s/eng/tickets'
+  route.search = search
+  return render(App)
+}
+
+const listCalls = () => calls.filter((u) => u === '/api/spaces/eng/tickets' || u.startsWith('/api/spaces/eng/tickets?'))
+
+describe('Ticket list', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('lists open tickets as a table with links, lozenges and a sorted column', async () => {
+    open({ list: () => json(200, { tickets: [ticket(2, { assignee: { username: 'rina', display_name: 'Rina Putri' }, points: 3, priority: 'high' }), ticket(1)], next_cursor: null }) })
+    const table = await screen.findByRole('table', { name: 'Tickets' })
+    expect(table).toBeTruthy()
+    expect(listCalls()[0]).toBe('/api/spaces/eng/tickets?category=open')
+    expect(screen.getByRole('link', { name: 'Ticket 2' }).getAttribute('href')).toBe('/s/eng/t/2')
+    expect(screen.getByText('Rina Putri')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'High priority' })).toBeTruthy()
+    expect(screen.getAllByText('To do').length).toBeGreaterThan(0)
+    expect(screen.getByRole('columnheader', { name: /Key/ }).getAttribute('aria-sort')).toBe('none')
+  })
+
+  it('a filter goes into the address and the request; a header click sorts and flips', async () => {
+    open()
+    await screen.findByRole('table')
+    await fireEvent.change(screen.getByLabelText('Assignee'), { target: { value: 'me' } })
+    await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open&assignee=me'))
+    expect(location.search).toBe('?assignee=me')
+    await fireEvent.click(screen.getByRole('button', { name: 'Updated' }))
+    await waitFor(() => expect(listCalls().at(-1)).toContain('sort=updated'))
+    await fireEvent.click(screen.getByRole('button', { name: /Updated/ }))
+    await waitFor(() => expect(listCalls().at(-1)).toContain('order=asc'))
+    expect(screen.getByRole('columnheader', { name: /Updated/ }).getAttribute('aria-sort')).toBe('ascending')
+  })
+
+  it('shows all tickets without a category, and Clear filters goes back to open', async () => {
+    open()
+    await screen.findByRole('table')
+    await fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
+    await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets'))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open'))
+  })
+
+  it('pages with the cursor and keeps the rows', async () => {
+    open({
+      list: (url) =>
+        url.includes('cursor=t1_1')
+          ? json(200, { tickets: [ticket(1)], next_cursor: null })
+          : json(200, { tickets: [ticket(2)], next_cursor: 't1_1' }),
+    })
+    await screen.findByRole('link', { name: 'Ticket 2' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Load more tickets' }))
+    await screen.findByRole('link', { name: 'Ticket 1' })
+    expect(screen.getByRole('link', { name: 'Ticket 2' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load more tickets' })).toBeNull()
+  })
+
+  it('says what is missing: none yet (editor and viewer), none match, and a filter the server refused', async () => {
+    const none = () => json(200, { tickets: [], next_cursor: null })
+    const a = open({ list: none })
+    await screen.findByText('No tickets yet.')
+    expect(screen.getByText(/Create the first one/)).toBeTruthy()
+    a.unmount()
+    const b = open({ role: 'viewer', list: none })
+    await screen.findByText(/An editor of this space can create the first one/)
+    b.unmount()
+    const c = open({ list: none, search: '?type=bug' })
+    await screen.findByText('No tickets match these filters.')
+    c.unmount()
+    open({ list: () => json(422, { code: 'invalid', message: 'There is no such person.' }), search: '?assignee=zed' })
+    await screen.findByText(/There is no such person\./)
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy()
+  })
+
+  it('shows loading, then an error with Try again that asks again', async () => {
+    let n = 0
+    open({ list: () => (++n === 1 ? json(500, { code: 'storage', message: 'x' }) : json(200, { tickets: [ticket(1)], next_cursor: null })) })
+    await screen.findByText("Couldn't load tickets.")
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('link', { name: 'Ticket 1' })
+  })
+
+  it('tells admins to turn tickets on, with the settings link, and others who can', async () => {
+    const a = open({ role: 'admin', enabled: false })
+    await screen.findByText('Tickets are off in this space.')
+    expect(screen.getByRole('link', { name: 'Open ticket settings' }).getAttribute('href')).toBe('/s/eng/settings/tickets')
+    expect(listCalls()).toHaveLength(0)
+    a.unmount()
+    open({ role: 'editor', enabled: false })
+    await screen.findByText(/A space admin can turn them on/)
+    expect(screen.queryByRole('link', { name: 'Open ticket settings' })).toBeNull()
+  })
+})

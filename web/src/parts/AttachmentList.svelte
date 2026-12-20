@@ -224,7 +224,7 @@
     color: var(--action);
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     text-decoration: none;
     overflow-wrap: anywhere;
     border-radius: var(--r-1);
@@ -243,7 +243,7 @@
   .upload-name {
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink);
     overflow-wrap: anywhere;
   }

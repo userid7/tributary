@@ -143,7 +143,7 @@
   .all {
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--action);
     text-decoration: none;
   }
