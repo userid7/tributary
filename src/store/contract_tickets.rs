@@ -3,8 +3,9 @@
 use crate::domain::{PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    CategoryFilter, FieldKind, NewSpace, NewTicketEvent, NewUser, PageKind, PageWrite, Priority,
-    SearchQuery, StatusCategory, TicketQuery, TicketRow, TicketSort, TicketType, Tx,
+    CategoryFilter, EpicFilter, EpicProgress, FieldKind, NewSpace, NewTicketEvent, NewUser,
+    PageKind, PageWrite, Priority, SearchQuery, StatusCategory, TicketQuery, TicketRow, TicketSort,
+    TicketType, Tx,
 };
 
 pub async fn run(open: &impl Fn() -> Db) {
@@ -13,6 +14,7 @@ pub async fn run(open: &impl Fn() -> Db) {
     statuses_and_deleting_with_a_fallback(open).await;
     rows_labels_events_lists_and_purge(open).await;
     custom_fields_values_and_filters(open).await;
+    list_rows_carry_fields_epic_key_and_progress(open).await;
 }
 
 async fn seed(db: &Db) -> (UserId, SpaceId) {
@@ -450,4 +452,108 @@ async fn custom_fields_values_and_filters(open: &impl Fn() -> Db) {
     })
     .await
     .expect("custom fields");
+}
+
+async fn list_rows_carry_fields_epic_key_and_progress(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    db.write(move |tx| {
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+        let done = tx.add_ticket_status(space, "Done", StatusCategory::Done, 1)?;
+        let a = tx.add_ticket_field(space, "Alpha", FieldKind::Text, &[], 0)?;
+        let b = tx.add_ticket_field(space, "Beta", FieldKind::Text, &[], 1)?;
+        let mut ids = Vec::new();
+        // 0 empty epic, 1 epic with children, 2..=5 its children, 6 a loose ticket
+        for i in 0..7 {
+            let page =
+                tx.save_page_kind(&write(space, user, &format!("T{i}"), "x"), PageKind::Ticket)?;
+            let n = tx.take_ticket_number(space)?;
+            let mut r = row(
+                page.id,
+                space,
+                n,
+                if i == 3 || i == 4 { done } else { todo },
+            );
+            r.kind = if i < 2 {
+                TicketType::Epic
+            } else {
+                TicketType::Task
+            };
+            r.epic_id = if (2..=5).contains(&i) {
+                Some(ids[1])
+            } else {
+                None
+            };
+            r.points = match i {
+                2 => Some(3.0),
+                3 => Some(5.0),
+                4 => Some(8.0), // trashed below
+                _ => None,
+            };
+            tx.insert_ticket(&r)?;
+            ids.push(page.id);
+        }
+        tx.set_ticket_field_value(ids[6], b, Some("two"))?;
+        tx.set_ticket_field_value(ids[6], a, Some("one"))?;
+        tx.delete_subtree(space, ids[4], user, 200)?;
+
+        let q = TicketQuery {
+            space_ids: vec![space],
+            status_ids: vec![],
+            category: None,
+            assignee: None,
+            types: vec![],
+            label: None,
+            priorities: vec![],
+            sprint: None,
+            epic: None,
+            parent: None,
+            fields: vec![],
+            text: None,
+            sort: TicketSort::Key,
+            descending: false,
+            limit: 50,
+            offset: 0,
+        };
+        let rows = tx.list_tickets(&q)?;
+        assert_eq!(rows.len(), 6, "the trashed child is not listed");
+        let by = |k: &str| rows.iter().find(|r| r.key() == k).expect(k);
+        assert_eq!(
+            by("ENG-1").progress,
+            Some(EpicProgress::default()),
+            "no children: 0 of 0"
+        );
+        assert_eq!(
+            by("ENG-2").progress,
+            Some(EpicProgress {
+                total: 3,
+                done: 1,
+                total_points: 8.0,
+                done_points: 5.0
+            }),
+            "trashed child out, null points count 0"
+        );
+        assert_eq!(by("ENG-3").progress, None, "only epics carry progress");
+        assert_eq!(by("ENG-3").epic_key.as_deref(), Some("ENG-2"));
+        assert_eq!(by("ENG-2").epic_key, None);
+        assert_eq!(
+            by("ENG-7").fields,
+            [(a, "one".to_string()), (b, "two".to_string())],
+            "by field position"
+        );
+        assert!(by("ENG-3").fields.is_empty());
+
+        let mut none = q.clone();
+        none.epic = Some(EpicFilter::None);
+        let keys: Vec<_> = tx.list_tickets(&none)?.iter().map(|t| t.key()).collect();
+        assert_eq!(keys, ["ENG-1", "ENG-2", "ENG-7"]);
+        let mut one = q;
+        one.epic = Some(EpicFilter::Id(ids[1]));
+        assert_eq!(tx.list_tickets(&one)?.len(), 3);
+        Ok(())
+    })
+    .await
+    .expect("list rows");
 }

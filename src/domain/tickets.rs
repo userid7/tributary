@@ -14,9 +14,9 @@ use crate::domain::pages::{self, PageView};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    CategoryFilter, NewAuditEvent, NewTicketEvent, PageKind, Priority, Space, SpaceView, Sprint,
-    SprintFilter, StatusCategory, TicketEvent, TicketQuery, TicketRow, TicketSettings, TicketSort,
-    TicketStatus, TicketSummary, TicketType, Tx, User,
+    CategoryFilter, EpicFilter, NewAuditEvent, NewTicketEvent, PageKind, Priority, Space,
+    SpaceView, Sprint, SprintFilter, StatusCategory, TicketEvent, TicketField, TicketQuery,
+    TicketRow, TicketSettings, TicketSort, TicketStatus, TicketSummary, TicketType, Tx, User,
 };
 
 pub const STATUS_NAME_MAX_CHARS: usize = 40;
@@ -1221,7 +1221,7 @@ pub fn move_ticket(
 
 /// The filters and paging of `GET /api/spaces/{key}/tickets` and the MCP `list_tickets`, as the
 /// strings they arrive in. `assignee` is a username, `me` or `none`; `sprint` an id, `active` or
-/// `backlog`; `category` is `todo`, `in_progress`, `done` or `open` (not done); `epic` and
+/// `backlog`; `category` is `todo`, `in_progress`, `done` or `open` (not done); `epic` (also `none`) and
 /// `parent` are keys; `status`, `type` and `priority` take a comma-separated list.
 #[derive(Debug, Clone, Default)]
 pub struct TicketFilter {
@@ -1248,6 +1248,9 @@ pub struct TicketFilter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TicketPage {
     pub items: Vec<TicketSummary>,
+    /// The custom fields of the space, to name the values of the rows. Empty for `my_tickets`
+    /// (rows of many spaces), whose rows are shown without their custom fields.
+    pub fields: Vec<TicketField>,
     pub next_cursor: Option<String>,
 }
 
@@ -1321,7 +1324,11 @@ fn build_query(
             q.status_ids.push(resolve_status(&statuses, &r)?.id);
         }
         if let Some(e) = f.epic.as_deref() {
-            q.epic = Some(resolve_ticket(tx, space, e)?.page_id);
+            q.epic = Some(if e.trim().eq_ignore_ascii_case("none") {
+                EpicFilter::None
+            } else {
+                EpicFilter::Id(resolve_ticket(tx, space, e)?.page_id)
+            });
         }
         if let Some(p) = f.parent.as_deref() {
             q.parent = Some(resolve_ticket(tx, space, p)?.page_id);
@@ -1414,7 +1421,11 @@ fn run_list(tx: &mut dyn Tx, mut q: TicketQuery, limit: Option<u32>) -> Result<T
         items.truncate(limit as usize);
         format!("{CURSOR_PREFIX}{}", offset + limit)
     });
-    Ok(TicketPage { items, next_cursor })
+    Ok(TicketPage {
+        items,
+        fields: Vec::new(),
+        next_cursor,
+    })
 }
 
 /// Viewers and above. Tickets of one space with the filters, sort and paging of `TicketFilter`.
@@ -1435,7 +1446,9 @@ pub fn list_tickets(
         f,
         (TicketSort::Rank, false),
     )?;
-    run_list(tx, q, f.limit)
+    let mut page = run_list(tx, q, f.limit)?;
+    page.fields = tx.ticket_fields(view.space.id)?;
+    Ok(page)
 }
 
 /// Tickets assigned to the actor across the spaces they can see, newest change first. Only

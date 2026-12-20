@@ -305,6 +305,23 @@ pub struct TicketSummary {
     pub resolved_at: Option<i64>,
     pub updated_at: i64,
     pub labels: Vec<String>,
+    /// `ENG-7`: the key of `epic_id`, so a row names its epic without another read.
+    pub epic_key: Option<String>,
+    /// `(field id, stored value)` of the custom fields that are set, by field position. Filled by
+    /// `list_tickets` only; empty in `ticket_summaries`.
+    pub fields: Vec<(i64, String)>,
+    /// Set by `list_tickets` on epics only.
+    pub progress: Option<EpicProgress>,
+}
+
+/// What an epic's live child tickets (`epic_id` = the epic) add up to.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EpicProgress {
+    pub total: i64,
+    pub done: i64,
+    /// A child without points counts 0.
+    pub total_points: f64,
+    pub done_points: f64,
 }
 
 impl TicketSummary {
@@ -330,6 +347,13 @@ pub enum SprintFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpicFilter {
+    Id(PageId),
+    /// Tickets in no epic.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TicketSort {
     Rank,
     Key,
@@ -351,7 +375,7 @@ pub struct TicketQuery {
     pub label: Option<String>,
     pub priorities: Vec<Priority>,
     pub sprint: Option<SprintFilter>,
-    pub epic: Option<PageId>,
+    pub epic: Option<EpicFilter>,
     pub parent: Option<PageId>,
     /// `(field id, stored value)`: the ticket holds exactly this value in every listed field.
     pub fields: Vec<(i64, String)>,
