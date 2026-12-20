@@ -14,7 +14,7 @@ use crate::domain::pages::{self, PageView};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    CategoryFilter, NewAuditEvent, NewTicketEvent, PageKind, Priority, Space, SpaceView,
+    CategoryFilter, NewAuditEvent, NewTicketEvent, PageKind, Priority, Space, SpaceView, Sprint,
     SprintFilter, StatusCategory, TicketEvent, TicketQuery, TicketRow, TicketSettings, TicketSort,
     TicketStatus, TicketSummary, TicketType, Tx, User,
 };
@@ -290,6 +290,9 @@ pub fn update_status(
         return Ok(old);
     }
     tx.update_ticket_status(id, &name, category)?;
+    if name != old.name {
+        tx.rename_ticket_event_values(view.space.id, "status", &old.name, &name)?;
+    }
     let was_done = old.category == StatusCategory::Done;
     let is_done = category == StatusCategory::Done;
     if was_done != is_done {
@@ -407,7 +410,7 @@ pub fn delete_status(
 }
 
 struct Change {
-    field: &'static str,
+    field: String,
     old: Option<String>,
     new: Option<String>,
 }
@@ -426,7 +429,7 @@ fn write_events(
             at: now,
             actor_id: Some(actor.id),
             actor_via: client.via.clone(),
-            field: c.field.into(),
+            field: c.field,
             old: c.old,
             new: c.new,
         })?;
@@ -454,7 +457,7 @@ fn set_status(
         _ => {}
     }
     changes.push(Change {
-        field: "status",
+        field: "status".into(),
         old: Some(from.name.clone()),
         new: Some(to.name.clone()),
     });
@@ -490,19 +493,18 @@ fn resolve_status<'a>(statuses: &'a [TicketStatus], r: &StatusRef) -> Result<&'a
 }
 
 /// `YYYY-MM-DD` and a real calendar day.
-fn check_due(s: &str) -> Result<String> {
-    const BAD: &str = "The due date is a date like 2026-12-31.";
+fn check_date(s: &str, bad: &'static str) -> Result<String> {
     let s = s.trim();
     let b = s.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return Err(Error::Invalid(BAD));
+        return Err(Error::Invalid(bad));
     }
     let num = |from: usize, to: usize| -> Result<u32> {
         let part = &s[from..to];
         if part.bytes().all(|c| c.is_ascii_digit()) {
-            part.parse().map_err(|_| Error::Invalid(BAD))
+            part.parse().map_err(|_| Error::Invalid(bad))
         } else {
-            Err(Error::Invalid(BAD))
+            Err(Error::Invalid(bad))
         }
     };
     let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
@@ -512,12 +514,16 @@ fn check_due(s: &str) -> Result<String> {
         4 | 6 | 9 | 11 => 30,
         2 if leap => 29,
         2 => 28,
-        _ => return Err(Error::Invalid(BAD)),
+        _ => return Err(Error::Invalid(bad)),
     };
     if y == 0 || d == 0 || d > days {
-        return Err(Error::Invalid(BAD));
+        return Err(Error::Invalid(bad));
     }
     Ok(s.to_string())
+}
+
+fn check_due(s: &str) -> Result<String> {
+    check_date(s, "The due date is a date like 2026-12-31.")
 }
 
 /// A non-negative number with at most one decimal.
@@ -622,6 +628,9 @@ pub struct TicketView {
     pub epic: Option<TicketSummary>,
     pub parent: Option<TicketSummary>,
     pub subtasks: Vec<TicketSummary>,
+    pub sprint: Option<Sprint>,
+    /// Every custom field of the space with this ticket's value.
+    pub fields: Vec<FieldValue>,
     /// Oldest first.
     pub events: Vec<TicketEvent>,
 }
@@ -650,6 +659,11 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
         .iter()
         .filter_map(|id| pick(Some(*id)))
         .collect();
+    let sprint = match row.sprint_id {
+        Some(id) => tx.sprint(id)?,
+        None => None,
+    };
+    let fields = fields::values_of(tx, row.space_id, row.page_id)?;
     let events = tx.ticket_events(row.page_id)?;
     Ok(TicketView {
         key: format!("{prefix}-{}", row.number),
@@ -662,6 +676,8 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
         epic,
         parent,
         subtasks,
+        sprint,
+        fields,
         events,
     })
 }
@@ -690,8 +706,11 @@ pub struct NewTicket {
     pub labels: Vec<String>,
     pub due: Option<String>,
     pub points: Option<f64>,
+    pub sprint: Option<SprintRef>,
     pub epic: Option<String>,
     pub parent: Option<String>,
+    /// Custom field values; `None` leaves the field empty.
+    pub fields: Vec<(FieldRef, Option<String>)>,
 }
 
 /// What `update_ticket` changes. The title and the text save through `pages::update_page`.
@@ -704,8 +723,11 @@ pub struct TicketPatch {
     pub labels: Option<Vec<String>>,
     pub due: Patch<String>,
     pub points: Patch<f64>,
+    pub sprint: Patch<SprintRef>,
     pub epic: Patch<String>,
     pub parent: Patch<String>,
+    /// Custom field values to set; `None` clears one.
+    pub fields: Vec<(FieldRef, Option<String>)>,
 }
 
 fn check_parent(parent: &TicketRow, own_page: Option<PageId>) -> Result<()> {
@@ -803,6 +825,10 @@ pub fn create_ticket(
     let due = n.due.as_deref().map(check_due).transpose()?;
     let points = n.points.map(check_points).transpose()?;
     let labels = normalise_labels(&n.labels)?;
+    let sprint = match &n.sprint {
+        Some(r) => Some(sprints::resolve_sprint(tx, space.id, r)?),
+        None => None,
+    };
 
     let (page, without_access) = pages::create_in_space(
         tx,
@@ -827,7 +853,7 @@ pub fn create_ticket(
         priority: n.priority.unwrap_or(Priority::Medium),
         due,
         points,
-        sprint_id: None,
+        sprint_id: sprint.map(|s| s.id),
         epic_id: epic.map(|e| e.page_id),
         rank: tx.bottom_rank(space.id, status.id)?,
         resolved_at: (status.category == StatusCategory::Done).then_some(now),
@@ -835,6 +861,7 @@ pub fn create_ticket(
     };
     tx.insert_ticket(&row)?;
     tx.set_ticket_labels(page, &labels)?;
+    fields::apply_values(tx, actor, space.id, page, &n.fields, &mut Vec::new())?;
     if let Some(a) = assignee {
         notify_assigned(tx, actor, client, page, a, now)?;
     }
@@ -879,7 +906,7 @@ pub fn update_ticket(
             ));
         }
         changes.push(Change {
-            field: "type",
+            field: "type".into(),
             old: Some(row.kind.as_str().into()),
             new: Some(kind.as_str().into()),
         });
@@ -907,7 +934,7 @@ pub fn update_ticket(
     }
     if new_parent != old_parent {
         changes.push(Change {
-            field: "parent",
+            field: "parent".into(),
             old: key_of(tx, old_parent)?,
             new: key_of(tx, new_parent)?,
         });
@@ -930,7 +957,7 @@ pub fn update_ticket(
     };
     if new_epic != row.epic_id {
         changes.push(Change {
-            field: "epic",
+            field: "epic".into(),
             old: key_of(tx, row.epic_id)?,
             new: key_of(tx, new_epic)?,
         });
@@ -961,7 +988,7 @@ pub fn update_ticket(
         };
         let (o, n) = (name(tx, old.assignee_id)?, name(tx, row.assignee_id)?);
         changes.push(Change {
-            field: "assignee",
+            field: "assignee".into(),
             old: o,
             new: n,
         });
@@ -971,7 +998,7 @@ pub fn update_ticket(
         && p != row.priority
     {
         changes.push(Change {
-            field: "priority",
+            field: "priority".into(),
             old: Some(row.priority.as_str().into()),
             new: Some(p.as_str().into()),
         });
@@ -984,7 +1011,7 @@ pub fn update_ticket(
     }
     if row.due != old.due {
         changes.push(Change {
-            field: "due",
+            field: "due".into(),
             old: old.due.clone(),
             new: row.due.clone(),
         });
@@ -996,11 +1023,40 @@ pub fn update_ticket(
     }
     if row.points != old.points {
         changes.push(Change {
-            field: "points",
+            field: "points".into(),
             old: old.points.map(points_text),
             new: row.points.map(points_text),
         });
     }
+    match &patch.sprint {
+        Patch::Keep => {}
+        Patch::Clear => row.sprint_id = None,
+        // Naming the sprint the ticket is already in changes nothing, even a closed one.
+        Patch::Set(SprintRef::Id(i)) if Some(*i) == old.sprint_id => {}
+        Patch::Set(r) => row.sprint_id = Some(sprints::resolve_sprint(tx, space.id, r)?.id),
+    }
+    if row.sprint_id != old.sprint_id {
+        let name = |tx: &mut dyn Tx, id: Option<i64>| -> Result<Option<String>> {
+            match id {
+                Some(i) => Ok(tx.sprint(i)?.map(|s| s.name)),
+                None => Ok(None),
+            }
+        };
+        let (o, n) = (name(tx, old.sprint_id)?, name(tx, row.sprint_id)?);
+        changes.push(Change {
+            field: "sprint".into(),
+            old: o,
+            new: n,
+        });
+    }
+    fields::apply_values(
+        tx,
+        actor,
+        space.id,
+        row.page_id,
+        &patch.fields,
+        &mut changes,
+    )?;
     let old_labels = tx.ticket_labels(row.page_id)?;
     let labels = match &patch.labels {
         Some(l) => normalise_labels(l)?,
@@ -1008,7 +1064,7 @@ pub fn update_ticket(
     };
     if labels != old_labels {
         changes.push(Change {
-            field: "labels",
+            field: "labels".into(),
             old: Some(old_labels.join(",")).filter(|s| !s.is_empty()),
             new: Some(labels.join(",")).filter(|s| !s.is_empty()),
         });
@@ -1037,6 +1093,125 @@ pub fn update_ticket(
     view_of(tx, actor, &space.key, row)
 }
 
+// ---- the board ------------------------------------------------------------------------------
+
+/// Ranks closer than this are renumbered (SPEC section 17.1).
+const MIN_RANK_GAP: f64 = 1e-9;
+const RANK_STEP: f64 = 1024.0;
+
+/// The rank that puts the card between `after` (the card that ends up above it) and `before`
+/// (the card that ends up below it). With one neighbour the card goes next to it and ahead of
+/// the next card in the column; with none it goes to the bottom. When the gap is under
+/// `MIN_RANK_GAP` the column is renumbered first.
+fn rank_between(
+    tx: &mut dyn Tx,
+    row: &TicketRow,
+    status: i64,
+    before: Option<PageId>,
+    after: Option<PageId>,
+) -> Result<f64> {
+    const BAD_ORDER: &str = "Drop the card between two neighbours, the one above first.";
+    let rank_of = |tx: &mut dyn Tx, p: PageId| -> Result<f64> {
+        Ok(tx.ticket(p)?.ok_or(Error::NotFound)?.rank)
+    };
+    for attempt in 0..2 {
+        let hi = match (before, after) {
+            (Some(b), _) => Some(rank_of(tx, b)?),
+            (None, Some(a)) => {
+                let r = rank_of(tx, a)?;
+                tx.neighbour_rank(row.space_id, status, r, true, row.page_id)?
+            }
+            (None, None) => None,
+        };
+        let lo = match (after, before) {
+            (Some(a), _) => Some(rank_of(tx, a)?),
+            (None, Some(b)) => {
+                let r = rank_of(tx, b)?;
+                tx.neighbour_rank(row.space_id, status, r, false, row.page_id)?
+            }
+            (None, None) => None,
+        };
+        return match (lo, hi) {
+            (Some(l), Some(h)) if h - l < MIN_RANK_GAP => {
+                if attempt == 1 {
+                    return Err(Error::Invalid(BAD_ORDER));
+                }
+                tx.renumber_column(row.space_id, status)?;
+                continue;
+            }
+            (Some(l), Some(h)) => Ok((l + h) / 2.0),
+            (Some(l), None) => Ok(l + RANK_STEP),
+            (None, Some(h)) => Ok(h - RANK_STEP),
+            (None, None) => tx.bottom_rank(row.space_id, status),
+        };
+    }
+    Err(Error::Invalid(BAD_ORDER))
+}
+
+/// Editors and above. Puts the ticket in the `status` column between two cards: `after` is the
+/// card that ends up directly above it and `before` the card that ends up directly below (keys
+/// of tickets of this space, both in that column). With neither the card goes to the bottom. A
+/// change of column writes the same event and notification as `update_ticket`; a move inside the
+/// column writes none.
+#[allow(clippy::too_many_arguments)]
+pub fn move_ticket(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    number: i64,
+    status: &StatusRef,
+    before: Option<&str>,
+    after: Option<&str>,
+    client: &Client,
+    now: i64,
+) -> Result<TicketView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let space = view.space;
+    if !tx.ticket_settings(space.id)?.enabled {
+        return Err(Error::Invalid(OFF));
+    }
+    let mut row = tx
+        .ticket_by_number(space.id, number)?
+        .ok_or(Error::NotFound)?;
+    let statuses = tx.ticket_statuses(space.id)?;
+    let to = resolve_status(&statuses, status)?.clone();
+    let neighbour = |tx: &mut dyn Tx, k: Option<&str>| -> Result<Option<PageId>> {
+        let Some(k) = k else { return Ok(None) };
+        let n = resolve_ticket(tx, &space, k)?;
+        if n.page_id == row.page_id {
+            return Err(Error::Invalid("A card cannot be dropped next to itself."));
+        }
+        if n.status_id != to.id {
+            return Err(Error::Invalid(
+                "The neighbouring cards must be in the column you move to.",
+            ));
+        }
+        Ok(Some(n.page_id))
+    };
+    let before = neighbour(tx, before)?;
+    let after = neighbour(tx, after)?;
+    let rank = rank_between(tx, &row, to.id, before, after)?;
+    let mut changes = Vec::new();
+    let changed_column = to.id != row.status_id;
+    if changed_column {
+        let from = status_in(&statuses, row.status_id)?.clone();
+        set_status(tx, &mut row, &from, &to, now, &mut changes)?;
+    }
+    row.rank = rank;
+    tx.save_ticket(&row)?;
+    write_events(tx, actor, client, row.page_id, now, changes)?;
+    if changed_column {
+        notify::notify(
+            tx,
+            actor,
+            client,
+            Event::TicketStatus { page: row.page_id },
+            now,
+        )?;
+    }
+    view_of(tx, actor, &space.key, row)
+}
+
 // ---- listing --------------------------------------------------------------------------------
 
 /// The filters and paging of `GET /api/spaces/{key}/tickets` and the MCP `list_tickets`, as the
@@ -1054,6 +1229,8 @@ pub struct TicketFilter {
     pub sprint: Option<String>,
     pub epic: Option<String>,
     pub parent: Option<String>,
+    /// Custom field filters: the field and the value it must hold.
+    pub fields: Vec<(FieldRef, String)>,
     pub q: Option<String>,
     /// `rank` (default), `key`, `updated`, `priority`, `due` or `points`.
     pub sort: Option<String>,
@@ -1117,6 +1294,7 @@ fn build_query(
         sprint: None,
         epic: None,
         parent: None,
+        fields: Vec::new(),
         text: f
             .q
             .as_deref()
@@ -1142,6 +1320,16 @@ fn build_query(
         }
         if let Some(p) = f.parent.as_deref() {
             q.parent = Some(resolve_ticket(tx, space, p)?.page_id);
+        }
+        if !f.fields.is_empty() {
+            let all = tx.ticket_fields(space.id)?;
+            for (r, raw) in &f.fields {
+                let field = fields::resolve_field(&all, r)?;
+                // An empty value would mean "no value"; filter for it with nothing instead.
+                let v = fields::check_value(tx, actor, space.id, field, raw, false)?
+                    .ok_or(Error::Invalid("Give the value to filter the field by."))?;
+                q.fields.push((field.id, v));
+            }
         }
     }
     q.assignee = match f.assignee.as_deref().map(|a| a.trim().to_lowercase()) {
@@ -1172,9 +1360,19 @@ fn build_query(
         Some(s) if s.is_empty() => None,
         Some(s) if s == "active" => Some(SprintFilter::Active),
         Some(s) if s == "backlog" => Some(SprintFilter::Backlog),
-        Some(s) => Some(SprintFilter::Id(s.parse().map_err(|_| {
-            Error::Invalid("The sprint is an id, active or backlog.")
-        })?)),
+        Some(s) => Some(SprintFilter::Id(match s.parse() {
+            Ok(id) => id,
+            Err(_) => {
+                let space = single_space.ok_or(Error::Invalid(
+                    "The sprint is an id, a name, active or backlog.",
+                ))?;
+                tx.sprints(space.id)?
+                    .into_iter()
+                    .find(|sp| sp.name.eq_ignore_ascii_case(&s))
+                    .ok_or(Error::Invalid("There is no such sprint in this space."))?
+                    .id
+            }
+        })),
     };
     if let Some(sort) = f.sort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         // Each sort starts where people expect: rank and the due date from the front, the key,
@@ -1319,6 +1517,16 @@ pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Tic
     let (view, row) = find_by_key(tx, actor, key)?;
     view_of(tx, actor, &view.space.key, row)
 }
+
+mod fields;
+pub(crate) mod sprints;
+pub use fields::{
+    FieldRef, FieldValue, create_field, delete_field, list_fields, reorder_fields, update_field,
+};
+pub use sprints::{
+    Burndown, MoveTo, SprintPatch, SprintRef, SprintView, burndown, close_sprint, create_sprint,
+    list_sprints, start_sprint, update_sprint,
+};
 
 #[cfg(test)]
 mod tests;

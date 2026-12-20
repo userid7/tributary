@@ -3,8 +3,8 @@
 use crate::domain::{PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    CategoryFilter, NewSpace, NewTicketEvent, NewUser, PageKind, PageWrite, Priority, SearchQuery,
-    StatusCategory, TicketQuery, TicketRow, TicketSort, TicketType, Tx,
+    CategoryFilter, FieldKind, NewSpace, NewTicketEvent, NewUser, PageKind, PageWrite, Priority,
+    SearchQuery, StatusCategory, TicketQuery, TicketRow, TicketSort, TicketType, Tx,
 };
 
 pub async fn run(open: &impl Fn() -> Db) {
@@ -12,6 +12,7 @@ pub async fn run(open: &impl Fn() -> Db) {
     settings_prefix_and_numbers(open).await;
     statuses_and_deleting_with_a_fallback(open).await;
     rows_labels_events_lists_and_purge(open).await;
+    custom_fields_values_and_filters(open).await;
 }
 
 async fn seed(db: &Db) -> (UserId, SpaceId) {
@@ -227,6 +228,27 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
         assert!(tx.ticket_by_key("ENG", 9)?.is_none());
         assert!(tx.bottom_rank(space, todo)? > 1.0);
 
+        // neighbours skip the card being moved; the column renumbers in rank order
+        let (r0, r1) = (1024.0, 2048.0);
+        assert_eq!(tx.neighbour_rank(space, todo, r0, true, ids[0])?, Some(r1));
+        assert_eq!(tx.neighbour_rank(space, todo, r0, true, ids[1])?, None);
+        assert_eq!(tx.neighbour_rank(space, todo, r1, false, ids[1])?, Some(r0));
+        assert_eq!(tx.neighbour_rank(space, todo, r0, false, ids[1])?, None);
+        let mut a = tx.ticket(ids[0])?.expect("alpha");
+        a.rank = 3.0;
+        tx.save_ticket(&a)?;
+        let mut b = tx.ticket(ids[1])?.expect("beta");
+        b.rank = 3.0 + 1e-12;
+        tx.save_ticket(&b)?;
+        tx.renumber_column(space, todo)?;
+        assert_eq!(tx.ticket(ids[0])?.expect("alpha").rank, 1024.0);
+        assert_eq!(tx.ticket(ids[1])?.expect("beta").rank, 2048.0);
+        assert_eq!(
+            tx.ticket(ids[2])?.expect("gamma").rank,
+            r0,
+            "other column untouched"
+        );
+
         // labels: sorted, de-duplicated, replaced
         tx.set_ticket_labels(ids[0], &["web".into(), "api".into(), "web".into()])?;
         assert_eq!(tx.ticket_labels(ids[0])?, ["api", "web"]);
@@ -263,6 +285,7 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
                 sprint: None,
                 epic: None,
                 parent: None,
+                fields: vec![],
                 text: None,
                 sort: TicketSort::Key,
                 descending: false,
@@ -340,4 +363,83 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
     })
     .await
     .expect("rows");
+}
+
+async fn custom_fields_values_and_filters(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    db.write(move |tx| {
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+        let team = tx.add_ticket_field(
+            space,
+            "Team",
+            FieldKind::Select,
+            &["core".into(), "web".into()],
+            1,
+        )?;
+        let note = tx.add_ticket_field(space, "Note", FieldKind::Text, &[], 0)?;
+        let fields = tx.ticket_fields(space)?;
+        assert_eq!(
+            fields.iter().map(|f| f.id).collect::<Vec<_>>(),
+            [note, team],
+            "by position"
+        );
+        assert_eq!(fields[1].options, ["core", "web"]);
+        assert_eq!(fields[1].kind, FieldKind::Select);
+        tx.update_ticket_field(team, "Squad", &["core".into()])?;
+        assert_eq!(tx.ticket_fields(space)?[1].name, "Squad");
+        tx.set_ticket_field_order(&[team, note])?;
+        assert_eq!(tx.ticket_fields(space)?[0].id, team);
+
+        let mut pages = Vec::new();
+        for title in ["One", "Two"] {
+            let page = tx.save_page_kind(&write(space, user, title, "x"), PageKind::Ticket)?;
+            let n = tx.take_ticket_number(space)?;
+            tx.insert_ticket(&row(page.id, space, n, todo))?;
+            pages.push(page.id);
+        }
+        tx.set_ticket_field_value(pages[0], team, Some("core"))?;
+        tx.set_ticket_field_value(pages[0], note, Some("a"))?;
+        tx.set_ticket_field_value(pages[0], note, Some("b"))?;
+        tx.set_ticket_field_value(pages[1], note, Some("b"))?;
+        assert_eq!(
+            tx.ticket_field_values(pages[0])?,
+            [(team, "core".to_string()), (note, "b".to_string())]
+        );
+        assert_eq!(tx.field_used_values(note)?, ["b"]);
+        let q = |field: i64, value: &str| TicketQuery {
+            space_ids: vec![space],
+            status_ids: vec![],
+            category: None,
+            assignee: None,
+            types: vec![],
+            label: None,
+            priorities: vec![],
+            sprint: None,
+            epic: None,
+            parent: None,
+            fields: vec![(field, value.to_string())],
+            text: None,
+            sort: TicketSort::Key,
+            descending: false,
+            limit: 10,
+            offset: 0,
+        };
+        assert_eq!(tx.list_tickets(&q(note, "b"))?.len(), 2);
+        assert_eq!(tx.list_tickets(&q(team, "core"))?.len(), 1);
+        assert_eq!(tx.list_tickets(&q(team, "web"))?.len(), 0);
+
+        tx.set_ticket_field_value(pages[1], note, None)?;
+        assert_eq!(tx.delete_ticket_field(note)?, 1);
+        assert_eq!(
+            tx.ticket_field_values(pages[0])?,
+            [(team, "core".to_string())]
+        );
+        assert_eq!(tx.ticket_fields(space)?.len(), 1);
+        Ok(())
+    })
+    .await
+    .expect("custom fields");
 }

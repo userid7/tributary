@@ -94,6 +94,121 @@ impl Priority {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SprintState {
+    Planned,
+    Active,
+    Closed,
+}
+
+impl SprintState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Active => "active",
+            Self::Closed => "closed",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "planned" => Self::Planned,
+            "active" => Self::Active,
+            "closed" => Self::Closed,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sprint {
+    pub id: i64,
+    pub space_id: SpaceId,
+    pub name: String,
+    pub goal: String,
+    /// `YYYY-MM-DD`.
+    pub starts_on: Option<String>,
+    pub ends_on: Option<String>,
+    pub state: SprintState,
+    pub closed_at: Option<i64>,
+}
+
+/// What a sprint holds right now (live tickets only).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SprintTotals {
+    pub tickets: i64,
+    pub done_tickets: i64,
+    pub points: f64,
+    pub done_points: f64,
+}
+
+/// One field change of a ticket, as the burndown reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BurnEvent {
+    pub at: i64,
+    /// `points`, `status` or `sprint`.
+    pub field: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
+/// A live ticket that is in a sprint or was once: its values now and its changes to the fields
+/// the burndown follows, oldest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BurnTicket {
+    pub created_at: i64,
+    pub points: Option<f64>,
+    /// Status name.
+    pub status: String,
+    /// Sprint name.
+    pub sprint: Option<String>,
+    pub events: Vec<BurnEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Number,
+    Date,
+    Select,
+    User,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Date => "date",
+            Self::Select => "select",
+            Self::User => "user",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "date" => Self::Date,
+            "select" => Self::Select,
+            "user" => Self::User,
+            _ => return None,
+        })
+    }
+}
+
+/// A custom field of a space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketField {
+    pub id: i64,
+    pub space_id: SpaceId,
+    pub name: String,
+    pub kind: FieldKind,
+    /// The choices of a `select` field; empty for the other kinds.
+    pub options: Vec<String>,
+    pub position: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketSettings {
     pub enabled: bool,
@@ -228,6 +343,8 @@ pub struct TicketQuery {
     pub sprint: Option<SprintFilter>,
     pub epic: Option<PageId>,
     pub parent: Option<PageId>,
+    /// `(field id, stored value)`: the ticket holds exactly this value in every listed field.
+    pub fields: Vec<(i64, String)>,
     /// Matches titles, case-insensitively.
     pub text: Option<String>,
     pub sort: TicketSort,
@@ -276,6 +393,19 @@ pub trait TicketStore {
     fn save_ticket(&mut self, t: &TicketRow) -> Result<()>;
     /// A rank that puts a card below every other card in the column.
     fn bottom_rank(&mut self, space: SpaceId, status: i64) -> Result<f64>;
+    /// The rank of the card next to `rank` in the column, below it (`below`) or above it, leaving
+    /// out `except` (the card being moved). `None` at the end of the column.
+    fn neighbour_rank(
+        &mut self,
+        space: SpaceId,
+        status: i64,
+        rank: f64,
+        below: bool,
+        except: PageId,
+    ) -> Result<Option<f64>>;
+    /// Gives the cards of the column the ranks 1024, 2048, ... in their current order, in one
+    /// statement.
+    fn renumber_column(&mut self, space: SpaceId, status: i64) -> Result<()>;
     /// Sorted.
     fn ticket_labels(&mut self, page: PageId) -> Result<Vec<String>>;
     fn set_ticket_labels(&mut self, page: PageId, labels: &[String]) -> Result<()>;
@@ -285,6 +415,63 @@ pub trait TicketStore {
     /// Rows for the live tickets among `ids`, in no particular order.
     fn ticket_summaries(&mut self, ids: &[PageId]) -> Result<Vec<TicketSummary>>;
     fn list_tickets(&mut self, q: &TicketQuery) -> Result<Vec<TicketSummary>>;
+    /// By id.
+    fn sprints(&mut self, space: SpaceId) -> Result<Vec<Sprint>>;
+    fn sprint(&mut self, id: i64) -> Result<Option<Sprint>>;
+    fn add_sprint(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        goal: &str,
+        starts_on: Option<&str>,
+        ends_on: Option<&str>,
+    ) -> Result<i64>;
+    /// Writes name, goal, dates, state and `closed_at`. `Error::Invalid` when the space already
+    /// has another active sprint.
+    fn save_sprint(&mut self, s: &Sprint) -> Result<()>;
+    /// Totals of every sprint of the space that holds a live ticket, by sprint id.
+    fn sprint_totals(&mut self, space: SpaceId) -> Result<Vec<(i64, SprintTotals)>>;
+    /// Live tickets in the sprint.
+    fn sprint_ticket_ids(&mut self, sprint: i64) -> Result<Vec<PageId>>;
+    /// The tickets in the sprint now or once (by its `sprint` events).
+    fn burndown_tickets(&mut self, space: SpaceId, sprint: &Sprint) -> Result<Vec<BurnTicket>>;
+    /// Rewrites `old` to `new` in the `old` and `new` of the field's events of the space's
+    /// tickets, so a renamed status or sprint reads the same in the whole history.
+    fn rename_ticket_event_values(
+        &mut self,
+        space: SpaceId,
+        field: &str,
+        old: &str,
+        new: &str,
+    ) -> Result<()>;
+
+    /// By position.
+    fn ticket_fields(&mut self, space: SpaceId) -> Result<Vec<TicketField>>;
+    fn add_ticket_field(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        kind: FieldKind,
+        options: &[String],
+        position: i64,
+    ) -> Result<i64>;
+    fn update_ticket_field(&mut self, id: i64, name: &str, options: &[String]) -> Result<()>;
+    /// Gives the listed fields positions `0..n` in this order.
+    fn set_ticket_field_order(&mut self, ids: &[i64]) -> Result<()>;
+    /// Deletes the field and every value of it; returns how many values went.
+    fn delete_ticket_field(&mut self, id: i64) -> Result<i64>;
+    /// `(field id, value)` of a ticket, by field position.
+    fn ticket_field_values(&mut self, page: PageId) -> Result<Vec<(i64, String)>>;
+    /// `None` removes the value.
+    fn set_ticket_field_value(
+        &mut self,
+        page: PageId,
+        field: i64,
+        value: Option<&str>,
+    ) -> Result<()>;
+    /// The distinct values the field holds now.
+    fn field_used_values(&mut self, field: i64) -> Result<Vec<String>>;
+
     /// Live sub-tasks of a ticket, by number.
     fn subtask_ids(&mut self, parent: PageId) -> Result<Vec<PageId>>;
     /// True when a live ticket names this one as its epic or its parent.

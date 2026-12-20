@@ -286,12 +286,48 @@ pub fn router_with_files(
             axum::routing::patch(tickets::update_status).delete(tickets::delete_status),
         )
         .route(
+            "/spaces/{key}/ticket-fields",
+            get(tickets::list_fields).post(tickets::create_field),
+        )
+        .route(
+            "/spaces/{key}/ticket-fields/order",
+            post(tickets::order_fields),
+        )
+        .route(
+            "/spaces/{key}/ticket-fields/{id}",
+            axum::routing::patch(tickets::update_field).delete(tickets::delete_field),
+        )
+        .route(
             "/spaces/{key}/tickets",
             get(tickets::list).post(tickets::create),
         )
         .route(
             "/spaces/{key}/tickets/{number}",
             get(tickets::get).patch(tickets::patch),
+        )
+        .route(
+            "/spaces/{key}/tickets/{number}/move",
+            post(tickets::move_ticket),
+        )
+        .route(
+            "/spaces/{key}/sprints",
+            get(tickets::list_sprints).post(tickets::create_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}",
+            axum::routing::patch(tickets::patch_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/start",
+            post(tickets::start_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/close",
+            post(tickets::close_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/burndown",
+            get(tickets::sprint_burndown),
         )
         .route("/tickets/mine", get(tickets::mine))
         .route("/spaces/{key}/trash", get(pages::trash))

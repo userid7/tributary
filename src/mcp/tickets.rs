@@ -6,12 +6,13 @@ use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::write::write_error;
 use super::{Wiki, tool_error};
 use crate::api::now;
 use crate::domain::tickets::{
-    self, NewTicket, Patch, StatusRef, TicketFilter, TicketPatch, TicketView,
+    self, FieldRef, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
 };
 use crate::domain::{Error, pages};
 use crate::store::{Priority, TicketSummary, TicketType};
@@ -36,6 +37,8 @@ pub struct TicketFields {
     /// `YYYY-MM-DD`.
     due: Option<String>,
     points: Option<f64>,
+    /// Sprint name.
+    sprint: Option<String>,
     /// Key of the epic.
     epic: Option<String>,
     /// Key of the parent ticket (a sub-task's parent).
@@ -43,6 +46,37 @@ pub struct TicketFields {
     /// Keys of the sub-tasks.
     subtasks: Vec<String>,
     resolved_at: Option<i64>,
+    /// Custom fields of the space with this ticket's values.
+    fields: Vec<FieldOut>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct FieldOut {
+    name: String,
+    /// `text`, `number`, `date`, `select` or `user`.
+    kind: String,
+    /// Text, a number, or null when the ticket has no value.
+    value: Value,
+}
+
+/// `{"Field name": value}`; null clears a value.
+fn field_values(m: Option<Map<String, Value>>) -> Result<Vec<(FieldRef, Option<String>)>, Error> {
+    m.unwrap_or_default()
+        .into_iter()
+        .map(|(name, v)| {
+            let value = match v {
+                Value::Null => None,
+                Value::String(s) => Some(s),
+                Value::Number(n) => Some(n.to_string()),
+                _ => {
+                    return Err(Error::BadRequest(
+                        format!("The value of {name} is text, a number or null.").into(),
+                    ));
+                }
+            };
+            Ok((FieldRef::Name(name), value))
+        })
+        .collect()
 }
 
 impl TicketFields {
@@ -58,10 +92,20 @@ impl TicketFields {
             labels: v.labels.clone(),
             due: v.row.due.clone(),
             points: v.row.points,
+            sprint: v.sprint.as_ref().map(|s| s.name.clone()),
             epic: v.epic.as_ref().map(TicketSummary::key),
             parent: v.parent.as_ref().map(TicketSummary::key),
             subtasks: v.subtasks.iter().map(TicketSummary::key).collect(),
             resolved_at: v.row.resolved_at,
+            fields: v
+                .fields
+                .iter()
+                .map(|f| FieldOut {
+                    name: f.field.name.clone(),
+                    kind: f.field.kind.as_str().into(),
+                    value: f.json_value(),
+                })
+                .collect(),
         }
     }
 }
@@ -98,10 +142,14 @@ pub struct CreateTicket {
     due: Option<String>,
     /// Story points: zero or more, one decimal at most.
     points: Option<f64>,
+    /// Name of a planned or active sprint of the space (see `list_sprints`).
+    sprint: Option<String>,
     /// Key of the epic this ticket belongs to, such as `ENG-3`.
     epic: Option<String>,
     /// Key of the parent ticket. Required for a `subtask`.
     parent: Option<String>,
+    /// Custom field values by field name, such as `{"Team": "Core", "Estimate": 3}`.
+    fields: Option<Map<String, Value>>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -120,11 +168,15 @@ pub struct UpdateTicket {
     /// `YYYY-MM-DD`.
     due: Option<String>,
     points: Option<f64>,
+    /// Name of a planned or active sprint. Leave it out to keep the sprint.
+    sprint: Option<String>,
     /// Key of an epic.
     epic: Option<String>,
     /// Key of the parent ticket.
     parent: Option<String>,
-    /// Fields to empty: any of `assignee`, `due`, `points`, `epic`, `parent`.
+    /// Custom field values by field name; a null value clears the field.
+    fields: Option<Map<String, Value>>,
+    /// Fields to empty: any of `assignee`, `due`, `points`, `sprint`, `epic`, `parent`.
     clear: Option<Vec<String>>,
 }
 
@@ -144,6 +196,8 @@ pub struct ListTickets {
     label: Option<String>,
     /// Priorities, comma separated.
     priority: Option<String>,
+    /// Sprint name, `active` or `backlog`.
+    sprint: Option<String>,
     /// Key of an epic: only its tickets.
     epic: Option<String>,
     /// Key of a parent ticket: only its sub-tasks.
@@ -176,6 +230,33 @@ pub struct TicketRowItem {
     due: Option<String>,
     points: Option<f64>,
     url: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct ListSprints {
+    /// Space key, from `list_spaces`.
+    space_key: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct SprintRow {
+    id: i64,
+    name: String,
+    goal: String,
+    /// `YYYY-MM-DD`.
+    starts_on: Option<String>,
+    ends_on: Option<String>,
+    /// `planned`, `active` or `closed`.
+    state: String,
+    tickets: i64,
+    done_tickets: i64,
+    points: f64,
+    done_points: f64,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct SprintList {
+    sprints: Vec<SprintRow>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -216,7 +297,41 @@ impl Wiki {
 #[tool_router(router = tickets_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status is a name such as `In progress`; assignee is a username or `me`. Returns the key (such as ENG-42), the page id and the URL."
+        description = "List the sprints of a space with their dates, state (planned, active, closed) and totals (tickets, points, done points). Use a sprint's name as `sprint` in create_ticket, update_ticket and list_tickets.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_sprints(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<ListSprints>,
+    ) -> Result<Json<SprintList>, ErrorData> {
+        let (user, _client) = self.acting(&context).await?;
+        let list = self
+            .db
+            .read(move |tx| tickets::list_sprints(tx, &user, &p.space_key))
+            .await
+            .map_err(tool_error)?;
+        Ok(Json(SprintList {
+            sprints: list
+                .into_iter()
+                .map(|v| SprintRow {
+                    id: v.sprint.id,
+                    name: v.sprint.name,
+                    goal: v.sprint.goal,
+                    starts_on: v.sprint.starts_on,
+                    ends_on: v.sprint.ends_on,
+                    state: v.sprint.state.as_str().into(),
+                    tickets: v.totals.tickets,
+                    done_tickets: v.totals.done_tickets,
+                    points: v.totals.points,
+                    done_points: v.totals.done_points,
+                })
+                .collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status and sprint are names such as `In progress`; assignee is a username or `me`; `fields` sets custom fields by name. Returns the key (such as ENG-42), the page id and the URL."
     )]
     async fn create_ticket(
         &self,
@@ -237,8 +352,10 @@ impl Wiki {
                     labels: p.labels.unwrap_or_default(),
                     due: p.due,
                     points: p.points,
+                    sprint: p.sprint.map(SprintRef::Name),
                     epic: p.epic,
                     parent: p.parent,
+                    fields: field_values(p.fields)?,
                 };
                 tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
             })
@@ -248,7 +365,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Change fields of a ticket by its key: status (by name), assignee, priority, labels, due date, points, type, epic, parent. Only the fields you pass change; list fields to empty in `clear`. Needs the editor role. To change the text use update_page or edit_section with the page_id."
+        description = "Change fields of a ticket by its key: status (by name), assignee, priority, labels, due date, points, sprint (by name), custom `fields` (by name), type, epic, parent. Only the fields you pass change; list fields to empty in `clear`. Needs the editor role. To change the text use update_page or edit_section with the page_id."
     )]
     async fn update_ticket(
         &self,
@@ -263,12 +380,12 @@ impl Wiki {
                 let clear = p.clear.unwrap_or_default();
                 let wants = |name: &str| clear.iter().any(|c| c.trim().eq_ignore_ascii_case(name));
                 if let Some(bad) = clear.iter().find(|c| {
-                    !["assignee", "due", "points", "epic", "parent"]
+                    !["assignee", "due", "points", "sprint", "epic", "parent"]
                         .contains(&c.trim().to_lowercase().as_str())
                 }) {
                     return Err(Error::BadRequest(
                         format!(
-                            "Cannot clear {bad}. Choose from assignee, due, points, epic, parent."
+                            "Cannot clear {bad}. Choose from assignee, due, points, sprint, epic, parent."
                         )
                         .into(),
                     ));
@@ -299,8 +416,14 @@ impl Wiki {
                     labels: p.labels,
                     due: text(p.due, "due")?,
                     points,
+                    sprint: match text(p.sprint, "sprint")? {
+                        Patch::Set(n) => Patch::Set(SprintRef::Name(n)),
+                        Patch::Clear => Patch::Clear,
+                        Patch::Keep => Patch::Keep,
+                    },
                     epic: text(p.epic, "epic")?,
                     parent: text(p.parent, "parent")?,
+                    fields: field_values(p.fields)?,
                 };
                 tickets::update_ticket(
                     tx,
@@ -318,7 +441,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full.",
+        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full. `sprint` filters by sprint name, `active` or `backlog`.",
         annotations(read_only_hint = true)
     )]
     async fn list_tickets(
@@ -335,9 +458,10 @@ impl Wiki {
             kind: p.kind,
             label: p.label,
             priority: p.priority,
-            sprint: None,
+            sprint: p.sprint,
             epic: p.epic,
             parent: p.parent,
+            fields: Vec::new(),
             q: p.q,
             sort: p.sort,
             order: p.order,

@@ -263,3 +263,290 @@ async fn settings_statuses_and_the_ticket_flow() {
     assert_eq!(p["ticket"]["key"], "ENG-1");
     assert_eq!(p["ticket"]["number"], 1);
 }
+
+async fn enable(boss: &Client) {
+    let (st, _) = boss
+        .send(
+            Method::PUT,
+            "/spaces/eng/tickets/settings",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+async fn statuses(c: &Client) -> Vec<i64> {
+    let (_, l) = c.get("/spaces/eng/ticket-statuses").await;
+    l["statuses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_i64().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn move_puts_a_card_between_neighbours_and_changes_the_column() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    let ids = statuses(&vw).await;
+    for t in ["One", "Two", "Three"] {
+        let (st, _) = ed.post("/spaces/eng/tickets", json!({ "title": t })).await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let path = |n: i64| format!("/spaces/eng/tickets/{n}/move");
+
+    let (st, _) = vw
+        .post(&path(3), json!({ "status_id": ids[0], "after": "ENG-1" }))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "viewers cannot move cards");
+    let (st, t) = ed
+        .post(&path(3), json!({ "status_id": ids[0], "after": "ENG-1" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    assert_eq!(t["ticket"]["rank"], 1536.0);
+    let (_, l) = vw.get("/spaces/eng/tickets").await;
+    let keys: Vec<&str> = l["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["ENG-1", "ENG-3", "ENG-2"]);
+
+    // Another column: same event as a patch.
+    let (st, t) = ed
+        .post(&path(1), json!({ "status_id": ids[3], "before": null }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    assert_eq!(t["ticket"]["status"]["name"], "Done");
+    assert!(t["ticket"]["resolved_at"].is_i64());
+    assert_eq!(t["events"][0]["field"], "status");
+
+    // Refusals: neighbour in another column, unknown key, unknown status, unknown field.
+    for body in [
+        json!({ "status_id": ids[0], "before": "ENG-1" }),
+        json!({ "status_id": ids[0], "before": "XYZ-1" }),
+        json!({ "status_id": 9999 }),
+    ] {
+        let (st, _) = ed.post(&path(2), body).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (st, _) = ed
+        .post(&path(2), json!({ "status_id": ids[0], "colour": 1 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = ed.post(&path(99), json!({ "status_id": ids[0] })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn sprints_start_close_and_report_over_the_api() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    // Starts today so the tickets made below are part of the starting scope.
+    let today = crate::api::now().div_euclid(86_400);
+    let (from, to) = (
+        crate::domain::tickets::sprints::date_from_days(today),
+        crate::domain::tickets::sprints::date_from_days(today + 4),
+    );
+    let (st, s) = ed
+        .post(
+            "/spaces/eng/sprints",
+            json!({ "name": "Sprint 1", "goal": "Login", "starts_on": from, "ends_on": to }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    let sid = s["sprint"]["id"].as_i64().unwrap();
+    assert_eq!(s["sprint"]["state"], "planned");
+    assert_eq!(s["sprint"]["totals"]["tickets"], 0);
+    let (st, _) = vw
+        .post("/spaces/eng/sprints", json!({ "name": "Nope" }))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = ed
+        .post("/spaces/eng/sprints", json!({ "name": "S2", "colour": 1 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Tickets join by sprint_id on create and on patch; closed sprints are refused below.
+    let (st, t) = ed
+        .post(
+            "/spaces/eng/tickets",
+            json!({ "title": "A", "points": 3, "sprint_id": sid }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{t}");
+    assert_eq!(t["ticket"]["sprint"], sid);
+    assert_eq!(t["ticket"]["sprint_name"], "Sprint 1");
+    ed.post("/spaces/eng/tickets", json!({ "title": "B", "points": 2 }))
+        .await;
+    let (st, t) = ed
+        .patch("/spaces/eng/tickets/2", json!({ "sprint_id": sid }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    let (st, _) = ed
+        .patch("/spaces/eng/tickets/2", json!({ "sprint_id": 999 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, p) = ed
+        .patch(
+            &format!("/spaces/eng/sprints/{sid}"),
+            json!({ "goal": "Login works" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    let (st, p) = ed
+        .post(&format!("/spaces/eng/sprints/{sid}/start"), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["sprint"]["state"], "active");
+    assert_eq!(p["sprint"]["totals"]["points"], 5.0);
+    let (_, l) = vw.get("/spaces/eng/tickets?sprint=active").await;
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 2);
+
+    let (st, b) = vw.get(&format!("/spaces/eng/sprints/{sid}/burndown")).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["unit"], "points");
+    assert_eq!(b["total"], 5.0);
+    assert_eq!(b["ideal"].as_array().unwrap().len(), 5);
+    assert_eq!(b["ideal"][0]["date"], from);
+    assert_eq!(b["days"][0], json!({ "date": from, "remaining": 5.0 }));
+
+    let (st, _) = ed
+        .post(&format!("/spaces/eng/sprints/{sid}/close"), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "move_to is required");
+    let (st, _) = ed
+        .post(
+            &format!("/spaces/eng/sprints/{sid}/close"),
+            json!({ "move_to": "elsewhere" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, p) = ed
+        .post(
+            &format!("/spaces/eng/sprints/{sid}/close"),
+            json!({ "move_to": "backlog" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["sprint"]["state"], "closed");
+    let (_, l) = vw.get("/spaces/eng/tickets?sprint=backlog").await;
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 2);
+    let (_, l) = vw.get("/spaces/eng/sprints").await;
+    assert_eq!(l["sprints"][0]["totals"]["tickets"], 0);
+    let (st, _) = vw.get("/spaces/eng/sprints/999/burndown").await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn custom_fields_values_filters_and_deleting_over_the_api() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    let (st, _) = ed
+        .post(
+            "/spaces/eng/ticket-fields",
+            json!({ "name": "Team", "kind": "text" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "admins manage fields");
+    let (st, f) = boss
+        .post(
+            "/spaces/eng/ticket-fields",
+            json!({ "name": "Env", "kind": "select", "options": ["prod", "staging"] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{f}");
+    let env = f["field"]["id"].as_i64().unwrap();
+    assert_eq!(f["field"]["options"], json!(["prod", "staging"]));
+    let (_, f) = boss
+        .post(
+            "/spaces/eng/ticket-fields",
+            json!({ "name": "Estimate", "kind": "number" }),
+        )
+        .await;
+    let est = f["field"]["id"].as_i64().unwrap();
+    let (st, _) = boss
+        .post(
+            "/spaces/eng/ticket-fields",
+            json!({ "name": "Bad", "kind": "colour" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, l) = vw.get("/spaces/eng/ticket-fields").await;
+    assert_eq!(l["fields"].as_array().unwrap().len(), 2);
+
+    // Values on create and patch, in the ticket JSON.
+    let (st, t) = ed
+        .post(
+            "/spaces/eng/tickets",
+            json!({ "title": "A", "fields": { env.to_string(): "prod", est.to_string(): 3 } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{t}");
+    assert_eq!(
+        t["ticket"]["fields"],
+        json!([
+            { "id": env, "name": "Env", "kind": "select", "value": "prod" },
+            { "id": est, "name": "Estimate", "kind": "number", "value": 3.0 },
+        ])
+    );
+    ed.post("/spaces/eng/tickets", json!({ "title": "B" }))
+        .await;
+    let (st, t) = ed
+        .patch(
+            "/spaces/eng/tickets/2",
+            json!({ "fields": { env.to_string(): "STAGING" } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    assert_eq!(t["ticket"]["fields"][0]["value"], "staging");
+    assert_eq!(t["ticket"]["fields"][1]["value"], Value::Null);
+    assert_eq!(t["events"][0]["field"], format!("field:{env}"));
+    for body in [
+        json!({ "fields": { env.to_string(): "dev" } }),
+        json!({ "fields": { est.to_string(): "many" } }),
+        json!({ "fields": { "999": "x" } }),
+    ] {
+        let (st, _) = ed.patch("/spaces/eng/tickets/2", body).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (st, _) = ed
+        .patch(
+            "/spaces/eng/tickets/2",
+            json!({ "fields": { "Env": "prod" } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "the API keys fields by id");
+    let (st, _) = vw
+        .patch(
+            "/spaces/eng/tickets/2",
+            json!({ "fields": { env.to_string(): "prod" } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Filter, then delete with the confirm.
+    let (st, l) = vw
+        .get(&format!("/spaces/eng/tickets?field:{env}=staging&limit=5"))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{l}");
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 1);
+    assert_eq!(l["tickets"][0]["key"], "ENG-2");
+    let del = format!("/spaces/eng/ticket-fields/{env}");
+    let (st, _) = boss.send(Method::DELETE, &del, None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "needs ?confirm=true");
+    let (st, _) = ed
+        .send(Method::DELETE, &format!("{del}?confirm=true"), None)
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, d) = boss
+        .send(Method::DELETE, &format!("{del}?confirm=true"), None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!(d["values_removed"], 2);
+    let (_, t) = vw.get("/spaces/eng/tickets/1").await;
+    assert_eq!(t["ticket"]["fields"].as_array().unwrap().len(), 1);
+}

@@ -254,3 +254,116 @@ async fn a_viewer_key_reads_but_cannot_write_tickets() {
             .starts_with("Not found")
     );
 }
+
+#[tokio::test]
+async fn an_agent_lists_sprints_and_names_sprints_and_fields() {
+    let f = world(Role::Editor).await;
+    f.db.write(|tx| {
+        let a = tx.user_by_name("alice")?.unwrap();
+        let web = Client::web(None);
+        tickets::create_sprint(
+            tx,
+            &a,
+            "eng",
+            "Sprint 7",
+            "Ship login",
+            Some("2026-01-05"),
+            Some("2026-01-09"),
+        )?;
+        tickets::create_field(
+            tx,
+            &a,
+            "eng",
+            "Estimate",
+            crate::store::FieldKind::Number,
+            &[],
+            &web,
+            6,
+        )?;
+        tickets::create_field(
+            tx,
+            &a,
+            "eng",
+            "Env",
+            crate::store::FieldKind::Select,
+            &["prod".into(), "staging".into()],
+            &web,
+            6,
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let made = call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "Login", "points": 3, "sprint": "sprint 7",
+                "fields": { "estimate": 2.5, "Env": "prod" } }),
+    )
+    .await;
+    assert_eq!(fields(&made)["sprint"], "Sprint 7", "{made}");
+    assert_eq!(
+        fields(&made)["fields"],
+        json!([
+            { "name": "Estimate", "kind": "number", "value": 2.5 },
+            { "name": "Env", "kind": "select", "value": "prod" },
+        ])
+    );
+
+    let list = call(&f, "list_sprints", json!({ "space_key": "eng" })).await;
+    let s = &list["result"]["structuredContent"]["sprints"][0];
+    assert_eq!(
+        (
+            s["name"].clone(),
+            s["state"].clone(),
+            s["tickets"].clone(),
+            s["points"].clone()
+        ),
+        (json!("Sprint 7"), json!("planned"), json!(1), json!(3.0)),
+        "{list}"
+    );
+
+    // Update: change a field, clear another, move out of the sprint, filter by sprint name.
+    let upd = call(
+        &f,
+        "update_ticket",
+        json!({ "ticket": "ENG-1", "fields": { "Env": "staging", "Estimate": null }, "clear": ["sprint"] }),
+    )
+    .await;
+    assert_eq!(fields(&upd)["sprint"], Value::Null, "{upd}");
+    assert_eq!(fields(&upd)["fields"][0]["value"], Value::Null);
+    assert_eq!(fields(&upd)["fields"][1]["value"], "staging");
+    call(
+        &f,
+        "update_ticket",
+        json!({ "ticket": "ENG-1", "sprint": "Sprint 7" }),
+    )
+    .await;
+    let rows = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "sprint": "Sprint 7" }),
+    )
+    .await;
+    assert_eq!(
+        rows["result"]["structuredContent"]["tickets"][0]["key"],
+        "ENG-1"
+    );
+
+    // Bad names are errors an agent can act on.
+    for args in [
+        json!({ "ticket": "ENG-1", "sprint": "Nope" }),
+        json!({ "ticket": "ENG-1", "fields": { "Nope": 1 } }),
+        json!({ "ticket": "ENG-1", "fields": { "Env": "dev" } }),
+        json!({ "ticket": "ENG-1", "fields": { "Estimate": "many" } }),
+    ] {
+        let bad = call(&f, "update_ticket", args.clone()).await;
+        assert!(bad["error"]["message"].is_string(), "{args} {bad}");
+    }
+
+    // A viewer key still reads sprints.
+    let v = world(Role::Viewer).await;
+    let list = call(&v, "list_sprints", json!({ "space_key": "eng" })).await;
+    assert!(list["result"]["structuredContent"]["sprints"].is_array());
+}
