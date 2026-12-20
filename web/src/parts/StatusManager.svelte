@@ -68,7 +68,7 @@
 
 <div class="manager">
   {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
-  <ol class="list">
+  <ol class="list" aria-label={t.statuses}>
     {#each statuses as s, i (s.id)}
       <li class="row">
         <div class="line">

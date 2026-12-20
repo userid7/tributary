@@ -4,6 +4,7 @@
   import EpicProgress from '../../parts/EpicProgress.svelte'
   import EpicList from '../../parts/EpicList.svelte'
   import EpicTickets from '../../parts/EpicTickets.svelte'
+  import CustomFieldsManager from '../../parts/CustomFieldsManager.svelte'
 
   const todo = { id: 1, name: 'To do', category: 'todo' }
   const epics = [
@@ -15,6 +16,13 @@
     { id: 4, name: 'Sprint 15', state: 'planned' },
   ]
   const none = () => {}
+  const ok = async () => ({ ok: true })
+  const refuse = async () => ({ ok: false, message: 'prod is still used by tickets.' })
+  const customFields = [
+    { id: 11, name: 'Environment (sample)', kind: 'select', options: ['dev', 'staging', 'prod'], position: 0 },
+    { id: 12, name: 'Estimate (sample)', kind: 'number', options: [], position: 1 },
+    { id: 13, name: 'Reviewer (sample)', kind: 'user', options: [], position: 2 },
+  ]
   const done = { id: 4, name: 'Done', category: 'done' }
   const rows = [
     { id: 401, key: 'ENG-50', number: 50, type: 'task', title: 'Write the form (sample)', status: done, points: 2 },
@@ -77,6 +85,13 @@
       <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" status="loading" /></div>
       <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" status="error" onretry={none} /></div>
     </div>
+  </div>
+
+  <div class="group">
+    <h3>CustomFieldsManager (space settings, Tickets): Edit and Delete open strips; the second list refuses every change; the third is empty</h3>
+    <CustomFieldsManager fields={customFields} onadd={ok} onedit={ok} onmove={ok} ondelete={ok} />
+    <CustomFieldsManager fields={customFields} onadd={refuse} onedit={refuse} onmove={refuse} ondelete={refuse} />
+    <CustomFieldsManager fields={[]} onadd={ok} onedit={ok} onmove={ok} ondelete={ok} />
   </div>
 </section>
 
