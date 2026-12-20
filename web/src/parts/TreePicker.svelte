@@ -203,7 +203,7 @@
   .label {
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink);
   }
 
@@ -263,7 +263,7 @@
   }
 
   .option.top {
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .option:hover:not(:disabled):not([aria-checked='true']) {
