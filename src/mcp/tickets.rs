@@ -11,7 +11,7 @@ use super::write::write_error;
 use super::{Wiki, tool_error};
 use crate::api::now;
 use crate::domain::tickets::{
-    self, NewTicket, Patch, StatusRef, TicketFilter, TicketPatch, TicketView,
+    self, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
 };
 use crate::domain::{Error, pages};
 use crate::store::{Priority, TicketSummary, TicketType};
@@ -36,6 +36,8 @@ pub struct TicketFields {
     /// `YYYY-MM-DD`.
     due: Option<String>,
     points: Option<f64>,
+    /// Sprint name.
+    sprint: Option<String>,
     /// Key of the epic.
     epic: Option<String>,
     /// Key of the parent ticket (a sub-task's parent).
@@ -58,6 +60,7 @@ impl TicketFields {
             labels: v.labels.clone(),
             due: v.row.due.clone(),
             points: v.row.points,
+            sprint: v.sprint.as_ref().map(|s| s.name.clone()),
             epic: v.epic.as_ref().map(TicketSummary::key),
             parent: v.parent.as_ref().map(TicketSummary::key),
             subtasks: v.subtasks.iter().map(TicketSummary::key).collect(),
@@ -98,6 +101,8 @@ pub struct CreateTicket {
     due: Option<String>,
     /// Story points: zero or more, one decimal at most.
     points: Option<f64>,
+    /// Name of a planned or active sprint of the space (see `list_sprints`).
+    sprint: Option<String>,
     /// Key of the epic this ticket belongs to, such as `ENG-3`.
     epic: Option<String>,
     /// Key of the parent ticket. Required for a `subtask`.
@@ -120,11 +125,13 @@ pub struct UpdateTicket {
     /// `YYYY-MM-DD`.
     due: Option<String>,
     points: Option<f64>,
+    /// Name of a planned or active sprint. Leave it out to keep the sprint.
+    sprint: Option<String>,
     /// Key of an epic.
     epic: Option<String>,
     /// Key of the parent ticket.
     parent: Option<String>,
-    /// Fields to empty: any of `assignee`, `due`, `points`, `epic`, `parent`.
+    /// Fields to empty: any of `assignee`, `due`, `points`, `sprint`, `epic`, `parent`.
     clear: Option<Vec<String>>,
 }
 
@@ -144,6 +151,8 @@ pub struct ListTickets {
     label: Option<String>,
     /// Priorities, comma separated.
     priority: Option<String>,
+    /// Sprint name, `active` or `backlog`.
+    sprint: Option<String>,
     /// Key of an epic: only its tickets.
     epic: Option<String>,
     /// Key of a parent ticket: only its sub-tasks.
@@ -237,6 +246,7 @@ impl Wiki {
                     labels: p.labels.unwrap_or_default(),
                     due: p.due,
                     points: p.points,
+                    sprint: p.sprint.map(SprintRef::Name),
                     epic: p.epic,
                     parent: p.parent,
                 };
@@ -263,12 +273,12 @@ impl Wiki {
                 let clear = p.clear.unwrap_or_default();
                 let wants = |name: &str| clear.iter().any(|c| c.trim().eq_ignore_ascii_case(name));
                 if let Some(bad) = clear.iter().find(|c| {
-                    !["assignee", "due", "points", "epic", "parent"]
+                    !["assignee", "due", "points", "sprint", "epic", "parent"]
                         .contains(&c.trim().to_lowercase().as_str())
                 }) {
                     return Err(Error::BadRequest(
                         format!(
-                            "Cannot clear {bad}. Choose from assignee, due, points, epic, parent."
+                            "Cannot clear {bad}. Choose from assignee, due, points, sprint, epic, parent."
                         )
                         .into(),
                     ));
@@ -299,6 +309,11 @@ impl Wiki {
                     labels: p.labels,
                     due: text(p.due, "due")?,
                     points,
+                    sprint: match text(p.sprint, "sprint")? {
+                        Patch::Set(n) => Patch::Set(SprintRef::Name(n)),
+                        Patch::Clear => Patch::Clear,
+                        Patch::Keep => Patch::Keep,
+                    },
                     epic: text(p.epic, "epic")?,
                     parent: text(p.parent, "parent")?,
                 };
@@ -335,7 +350,7 @@ impl Wiki {
             kind: p.kind,
             label: p.label,
             priority: p.priority,
-            sprint: None,
+            sprint: p.sprint,
             epic: p.epic,
             parent: p.parent,
             q: p.q,

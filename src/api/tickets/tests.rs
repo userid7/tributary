@@ -331,3 +331,104 @@ async fn move_puts_a_card_between_neighbours_and_changes_the_column() {
     let (st, _) = ed.post(&path(99), json!({ "status_id": ids[0] })).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn sprints_start_close_and_report_over_the_api() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    // Starts today so the tickets made below are part of the starting scope.
+    let today = crate::api::now().div_euclid(86_400);
+    let (from, to) = (
+        crate::domain::tickets::sprints::date_from_days(today),
+        crate::domain::tickets::sprints::date_from_days(today + 4),
+    );
+    let (st, s) = ed
+        .post(
+            "/spaces/eng/sprints",
+            json!({ "name": "Sprint 1", "goal": "Login", "starts_on": from, "ends_on": to }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    let sid = s["sprint"]["id"].as_i64().unwrap();
+    assert_eq!(s["sprint"]["state"], "planned");
+    assert_eq!(s["sprint"]["totals"]["tickets"], 0);
+    let (st, _) = vw
+        .post("/spaces/eng/sprints", json!({ "name": "Nope" }))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = ed
+        .post("/spaces/eng/sprints", json!({ "name": "S2", "colour": 1 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Tickets join by sprint_id on create and on patch; closed sprints are refused below.
+    let (st, t) = ed
+        .post(
+            "/spaces/eng/tickets",
+            json!({ "title": "A", "points": 3, "sprint_id": sid }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{t}");
+    assert_eq!(t["ticket"]["sprint"], sid);
+    assert_eq!(t["ticket"]["sprint_name"], "Sprint 1");
+    ed.post("/spaces/eng/tickets", json!({ "title": "B", "points": 2 }))
+        .await;
+    let (st, t) = ed
+        .patch("/spaces/eng/tickets/2", json!({ "sprint_id": sid }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    let (st, _) = ed
+        .patch("/spaces/eng/tickets/2", json!({ "sprint_id": 999 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, p) = ed
+        .patch(
+            &format!("/spaces/eng/sprints/{sid}"),
+            json!({ "goal": "Login works" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    let (st, p) = ed
+        .post(&format!("/spaces/eng/sprints/{sid}/start"), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["sprint"]["state"], "active");
+    assert_eq!(p["sprint"]["totals"]["points"], 5.0);
+    let (_, l) = vw.get("/spaces/eng/tickets?sprint=active").await;
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 2);
+
+    let (st, b) = vw.get(&format!("/spaces/eng/sprints/{sid}/burndown")).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["unit"], "points");
+    assert_eq!(b["total"], 5.0);
+    assert_eq!(b["ideal"].as_array().unwrap().len(), 5);
+    assert_eq!(b["ideal"][0]["date"], from);
+    assert_eq!(b["days"][0], json!({ "date": from, "remaining": 5.0 }));
+
+    let (st, _) = ed
+        .post(&format!("/spaces/eng/sprints/{sid}/close"), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "move_to is required");
+    let (st, _) = ed
+        .post(
+            &format!("/spaces/eng/sprints/{sid}/close"),
+            json!({ "move_to": "elsewhere" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, p) = ed
+        .post(
+            &format!("/spaces/eng/sprints/{sid}/close"),
+            json!({ "move_to": "backlog" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["sprint"]["state"], "closed");
+    let (_, l) = vw.get("/spaces/eng/tickets?sprint=backlog").await;
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 2);
+    let (_, l) = vw.get("/spaces/eng/sprints").await;
+    assert_eq!(l["sprints"][0]["totals"]["tickets"], 0);
+    let (st, _) = vw.get("/spaces/eng/sprints/999/burndown").await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

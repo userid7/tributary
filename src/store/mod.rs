@@ -3,9 +3,9 @@ mod notice;
 mod tickets;
 pub use notice::{FanOut, InboxQuery, Notice, NoticeKind, NoticeStore, WatchState, WatchedPage};
 pub use tickets::{
-    CategoryFilter, NewTicketEvent, Priority, SprintFilter, StatusCategory, TicketEvent,
-    TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary,
-    TicketType,
+    BurnEvent, BurnTicket, CategoryFilter, NewTicketEvent, Priority, Sprint, SprintFilter,
+    SprintState, SprintTotals, StatusCategory, TicketEvent, TicketQuery, TicketRow, TicketSettings,
+    TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
 };
 #[cfg(test)]
 pub mod contract;

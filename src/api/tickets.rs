@@ -12,7 +12,8 @@ use super::pages::page_json;
 use super::{AppState, error_response, now};
 use crate::domain::Error;
 use crate::domain::tickets::{
-    self, NewTicket, Patch, StatusRef, TicketFilter, TicketPage, TicketPatch, TicketView,
+    self, Burndown, MoveTo, NewTicket, Patch, SprintPatch, SprintRef, SprintView, StatusRef,
+    TicketFilter, TicketPage, TicketPatch, TicketView,
 };
 use crate::store::{
     Priority, StatusCategory, TicketEvent, TicketSettings, TicketStatus, TicketSummary, TicketType,
@@ -110,6 +111,7 @@ fn ticket_json(v: &TicketView) -> Value {
             "due": v.row.due,
             "points": v.row.points,
             "sprint": v.row.sprint_id,
+            "sprint_name": v.sprint.as_ref().map(|s| s.name.clone()),
             "epic": v.epic.as_ref().map(ref_json),
             "parent": v.parent.as_ref().map(ref_json),
             "subtasks": v.subtasks.iter().map(ref_json).collect::<Vec<_>>(),
@@ -369,6 +371,8 @@ pub struct CreateBody {
     #[serde(default)]
     points: Option<f64>,
     #[serde(default)]
+    sprint_id: Option<i64>,
+    #[serde(default)]
     epic: Option<String>,
     #[serde(default)]
     parent: Option<String>,
@@ -406,6 +410,7 @@ pub async fn create(
                 labels: body.labels,
                 due: body.due,
                 points: body.points,
+                sprint: body.sprint_id.map(SprintRef::Id),
                 epic: body.epic,
                 parent: body.parent,
             };
@@ -447,7 +452,7 @@ fn text_patch(m: &Map<String, Value>, name: &str) -> Result<Patch<String>, Error
 }
 
 fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
-    const KNOWN: [&str; 10] = [
+    const KNOWN: [&str; 11] = [
         "type",
         "status_id",
         "status",
@@ -456,6 +461,7 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
         "labels",
         "due",
         "points",
+        "sprint_id",
         "epic",
         "parent",
     ];
@@ -496,6 +502,15 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
                 .ok_or_else(|| bad("points must be a number or null.".into()))?,
         ),
     };
+    let sprint = match m.get("sprint_id") {
+        None => Patch::Keep,
+        Some(Value::Null) => Patch::Clear,
+        Some(v) => {
+            Patch::Set(SprintRef::Id(v.as_i64().ok_or_else(|| {
+                bad("sprint_id must be a number or null.".into())
+            })?))
+        }
+    };
     Ok(TicketPatch {
         kind: text("type")?.as_deref().map(kind_of).transpose()?,
         status,
@@ -504,6 +519,7 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
         labels,
         due: text_patch(m, "due")?,
         points,
+        sprint,
         epic: text_patch(m, "epic")?,
         parent: text_patch(m, "parent")?,
     })
@@ -530,6 +546,234 @@ pub async fn patch(
         .await
     {
         Ok(v) => Json(ticket_json(&v)).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+// ---- sprints --------------------------------------------------------------------------------
+
+fn sprint_json(v: &SprintView) -> Value {
+    let s = &v.sprint;
+    json!({
+        "id": s.id,
+        "name": s.name,
+        "goal": s.goal,
+        "starts_on": s.starts_on,
+        "ends_on": s.ends_on,
+        "state": s.state.as_str(),
+        "closed_at": s.closed_at,
+        "totals": {
+            "tickets": v.totals.tickets,
+            "done_tickets": v.totals.done_tickets,
+            "points": v.totals.points,
+            "done_points": v.totals.done_points,
+        },
+    })
+}
+
+fn sprint_id(raw: &str) -> Result<i64, Response> {
+    number(raw)
+}
+
+pub async fn list_sprints(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| tickets::list_sprints(tx, &user, &key))
+        .await
+    {
+        Ok(l) => Json(json!({ "sprints": l.iter().map(sprint_json).collect::<Vec<_>>() }))
+            .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SprintBody {
+    name: String,
+    #[serde(default)]
+    goal: String,
+    #[serde(default)]
+    starts_on: Option<String>,
+    #[serde(default)]
+    ends_on: Option<String>,
+}
+
+pub async fn create_sprint(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+    Json(b): Json<SprintBody>,
+) -> Response {
+    let made = st
+        .db
+        .write(move |tx| {
+            tickets::create_sprint(
+                tx,
+                &user,
+                &key,
+                &b.name,
+                &b.goal,
+                b.starts_on.as_deref(),
+                b.ends_on.as_deref(),
+            )
+        })
+        .await;
+    match made {
+        Ok(v) => (
+            StatusCode::CREATED,
+            Json(json!({ "sprint": sprint_json(&v) })),
+        )
+            .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+fn sprint_patch(m: &Map<String, Value>) -> Result<SprintPatch, Error> {
+    const KNOWN: [&str; 4] = ["name", "goal", "starts_on", "ends_on"];
+    if let Some(k) = m.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(bad(format!("Unknown field: {k}.")));
+    }
+    let text = |name: &str| match m.get(name) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(bad(format!("{name} must be text."))),
+    };
+    Ok(SprintPatch {
+        name: text("name")?,
+        goal: text("goal")?,
+        starts_on: text_patch(m, "starts_on")?,
+        ends_on: text_patch(m, "ends_on")?,
+    })
+}
+
+pub async fn patch_sprint(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path((key, id)): Path<(String, String)>,
+    Json(body): Json<Map<String, Value>>,
+) -> Response {
+    let id = match sprint_id(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    let patch = match sprint_patch(&body) {
+        Ok(p) => p,
+        Err(e) => return error_response(e),
+    };
+    match st
+        .db
+        .write(move |tx| tickets::update_sprint(tx, &user, &key, id, patch))
+        .await
+    {
+        Ok(v) => Json(json!({ "sprint": sprint_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn start_sprint(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+) -> Response {
+    let id = match sprint_id(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    match st
+        .db
+        .write(move |tx| tickets::start_sprint(tx, &user, &key, id, &client, now()))
+        .await
+    {
+        Ok(v) => Json(json!({ "sprint": sprint_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseBody {
+    /// `"backlog"` or the id of a planned sprint (a number or numeric text).
+    move_to: Value,
+}
+
+fn move_to_of(v: &Value) -> Result<MoveTo, Error> {
+    match v {
+        Value::String(s) if s == "backlog" => Ok(MoveTo::Backlog),
+        Value::String(s) => s
+            .parse()
+            .map(MoveTo::Sprint)
+            .map_err(|_| bad("move_to is backlog or the id of a planned sprint.".into())),
+        Value::Number(n) => n
+            .as_i64()
+            .map(MoveTo::Sprint)
+            .ok_or_else(|| bad("move_to is backlog or the id of a planned sprint.".into())),
+        _ => Err(bad(
+            "move_to is backlog or the id of a planned sprint.".into()
+        )),
+    }
+}
+
+pub async fn close_sprint(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Json(body): Json<CloseBody>,
+) -> Response {
+    let id = match sprint_id(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    match st
+        .db
+        .write(move |tx| {
+            let to = move_to_of(&body.move_to)?;
+            tickets::close_sprint(tx, &user, &key, id, to, &client, now())
+        })
+        .await
+    {
+        Ok(v) => Json(json!({ "sprint": sprint_json(&v) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+fn series(points: &[(String, f64)]) -> Vec<Value> {
+    points
+        .iter()
+        .map(|(date, remaining)| json!({ "date": date, "remaining": remaining }))
+        .collect()
+}
+
+fn burndown_json(b: &Burndown) -> Value {
+    json!({
+        "unit": b.unit,
+        "days": series(&b.days),
+        "ideal": series(&b.ideal),
+        "total": b.total,
+    })
+}
+
+pub async fn sprint_burndown(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path((key, id)): Path<(String, String)>,
+) -> Response {
+    let id = match sprint_id(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    match st
+        .db
+        .read(move |tx| tickets::burndown(tx, &user, &key, id, now()))
+        .await
+    {
+        Ok(b) => Json(burndown_json(&b)).into_response(),
         Err(e) => error_response(e),
     }
 }

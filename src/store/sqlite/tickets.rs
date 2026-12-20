@@ -5,9 +5,9 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    CategoryFilter, NewTicketEvent, Priority, SprintFilter, StatusCategory, TicketEvent,
-    TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary,
-    TicketType,
+    BurnEvent, BurnTicket, CategoryFilter, NewTicketEvent, Priority, Sprint, SprintFilter,
+    SprintState, SprintTotals, StatusCategory, TicketEvent, TicketQuery, TicketRow, TicketSettings,
+    TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -89,6 +89,21 @@ fn status_row(r: &Row) -> rusqlite::Result<TicketStatus> {
         position: r.get(4)?,
     })
 }
+
+fn sprint_row(r: &Row) -> rusqlite::Result<Sprint> {
+    Ok(Sprint {
+        id: r.get(0)?,
+        space_id: SpaceId(r.get(1)?),
+        name: r.get(2)?,
+        goal: r.get(3)?,
+        starts_on: r.get(4)?,
+        ends_on: r.get(5)?,
+        state: SprintState::parse(&r.get::<_, String>(6)?).ok_or_else(|| bad_value(6))?,
+        closed_at: r.get(7)?,
+    })
+}
+
+const SPRINT_COLS: &str = "id, space_id, name, goal, starts_on, ends_on, state, closed_at";
 
 const STATUS_TAKEN: &str = "A status with this name already exists.";
 
@@ -629,6 +644,196 @@ impl TicketStore for SqliteTx<'_> {
             .map_err(storage_err)?;
         self.fill_labels(&mut rows)?;
         Ok(rows)
+    }
+
+    fn sprints(&mut self, space: SpaceId) -> Result<Vec<Sprint>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {SPRINT_COLS} FROM sprints WHERE space_id = ?1 ORDER BY id"
+            ))
+            .map_err(storage_err)?;
+        let rows = stmt.query_map([space.0], sprint_row).map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn sprint(&mut self, id: i64) -> Result<Option<Sprint>> {
+        self.conn
+            .query_row(
+                &format!("SELECT {SPRINT_COLS} FROM sprints WHERE id = ?1"),
+                [id],
+                sprint_row,
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn add_sprint(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        goal: &str,
+        starts_on: Option<&str>,
+        ends_on: Option<&str>,
+    ) -> Result<i64> {
+        self.conn
+            .execute(
+                "INSERT INTO sprints (space_id, name, goal, starts_on, ends_on)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![space.0, name, goal, starts_on, ends_on],
+            )
+            .map_err(storage_err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    fn save_sprint(&mut self, s: &Sprint) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE sprints SET name = ?1, goal = ?2, starts_on = ?3, ends_on = ?4,
+                    state = ?5, closed_at = ?6 WHERE id = ?7",
+                params![
+                    s.name,
+                    s.goal,
+                    s.starts_on,
+                    s.ends_on,
+                    s.state.as_str(),
+                    s.closed_at,
+                    s.id
+                ],
+            )
+            .map_err(|e| map_constraint(e, "Close the active sprint before starting another."))?;
+        Ok(())
+    }
+
+    fn sprint_totals(&mut self, space: SpaceId) -> Result<Vec<(i64, SprintTotals)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT t.sprint_id, COUNT(*), COALESCE(SUM(st.category = 'done'), 0),
+                    COALESCE(SUM(t.points), 0.0),
+                    COALESCE(SUM(CASE WHEN st.category = 'done' THEN t.points END), 0.0)
+                 FROM tickets t
+                 JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+                 JOIN ticket_statuses st ON st.id = t.status_id
+                 WHERE t.space_id = ?1 AND t.sprint_id IS NOT NULL
+                 GROUP BY t.sprint_id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                Ok((
+                    r.get(0)?,
+                    SprintTotals {
+                        tickets: r.get(1)?,
+                        done_tickets: r.get(2)?,
+                        points: r.get(3)?,
+                        done_points: r.get(4)?,
+                    },
+                ))
+            })
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn sprint_ticket_ids(&mut self, sprint: i64) -> Result<Vec<PageId>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT t.page_id FROM tickets t
+                 JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+                 WHERE t.sprint_id = ?1 ORDER BY t.number",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([sprint], |r| Ok(PageId(r.get(0)?)))
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn burndown_tickets(&mut self, space: SpaceId, sprint: &Sprint) -> Result<Vec<BurnTicket>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT t.page_id, p.created_at, t.points, st.name, sp.name
+                 FROM tickets t
+                 JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+                 JOIN ticket_statuses st ON st.id = t.status_id
+                 LEFT JOIN sprints sp ON sp.id = t.sprint_id
+                 WHERE t.space_id = ?1 AND (t.sprint_id = ?2 OR EXISTS (
+                     SELECT 1 FROM ticket_events e WHERE e.page_id = t.page_id
+                       AND e.field = 'sprint' AND (e.old = ?3 OR e.new = ?3)))
+                 ORDER BY t.number",
+            )
+            .map_err(storage_err)?;
+        let mut found: Vec<(i64, BurnTicket)> = stmt
+            .query_map(params![space.0, sprint.id, sprint.name], |r| {
+                Ok((
+                    r.get(0)?,
+                    BurnTicket {
+                        created_at: r.get(1)?,
+                        points: r.get(2)?,
+                        status: r.get(3)?,
+                        sprint: r.get(4)?,
+                        events: Vec::new(),
+                    },
+                ))
+            })
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)?;
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = serde_json::to_string(&found.iter().map(|(p, _)| *p).collect::<Vec<_>>())
+            .map_err(|e| Error::Storage(Box::new(e)))?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT page_id, at, field, old, new FROM ticket_events
+                 WHERE field IN ('points', 'status', 'sprint')
+                   AND page_id IN (SELECT value FROM json_each(?1)) ORDER BY at, id",
+            )
+            .map_err(storage_err)?;
+        let events = stmt
+            .query_map([list], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    BurnEvent {
+                        at: r.get(1)?,
+                        field: r.get(2)?,
+                        old: r.get(3)?,
+                        new: r.get(4)?,
+                    },
+                ))
+            })
+            .map_err(storage_err)?;
+        for e in events {
+            let (page, e) = e.map_err(storage_err)?;
+            if let Some((_, t)) = found.iter_mut().find(|(p, _)| *p == page) {
+                t.events.push(e);
+            }
+        }
+        Ok(found.into_iter().map(|(_, t)| t).collect())
+    }
+
+    fn rename_ticket_event_values(
+        &mut self,
+        space: SpaceId,
+        field: &str,
+        old: &str,
+        new: &str,
+    ) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE ticket_events SET
+                    old = CASE WHEN old = ?3 THEN ?4 ELSE old END,
+                    new = CASE WHEN new = ?3 THEN ?4 ELSE new END
+                 WHERE field = ?2 AND (old = ?3 OR new = ?3)
+                   AND page_id IN (SELECT page_id FROM tickets WHERE space_id = ?1)",
+                params![space.0, field, old, new],
+            )
+            .map_err(storage_err)?;
+        Ok(())
     }
 
     fn subtask_ids(&mut self, parent: PageId) -> Result<Vec<PageId>> {

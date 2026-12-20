@@ -297,6 +297,26 @@ pub fn router_with_files(
             "/spaces/{key}/tickets/{number}/move",
             post(tickets::move_ticket),
         )
+        .route(
+            "/spaces/{key}/sprints",
+            get(tickets::list_sprints).post(tickets::create_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}",
+            axum::routing::patch(tickets::patch_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/start",
+            post(tickets::start_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/close",
+            post(tickets::close_sprint),
+        )
+        .route(
+            "/spaces/{key}/sprints/{id}/burndown",
+            get(tickets::sprint_burndown),
+        )
         .route("/tickets/mine", get(tickets::mine))
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))

@@ -797,16 +797,7 @@ async fn world() -> (Router, Db) {
             "eng",
             crate::domain::tickets::NewTicket {
                 title: "Seed ticket".into(),
-                markdown: String::new(),
-                kind: None,
-                status: None,
-                assignee: None,
-                priority: None,
-                labels: Vec::new(),
-                due: None,
-                points: None,
-                epic: None,
-                parent: None,
+                ..Default::default()
             },
             &crate::domain::auth::Client::web(None),
             1,
