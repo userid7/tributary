@@ -12,8 +12,8 @@ use crate::domain::notify::{self, Event};
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
-    Attachment, NewAuditEvent, Page, PageRef, PageVersion, PageWrite, RecentChange, RecentQuery,
-    Space, SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta, WatchState,
+    Attachment, NewAuditEvent, Page, PageKind, PageRef, PageVersion, PageWrite, RecentChange,
+    RecentQuery, Space, SpaceView, TrashEntry, TreeNode, Tx, User, VersionMeta, WatchState,
 };
 
 pub const TITLE_MAX_CHARS: usize = 200;
@@ -848,6 +848,9 @@ pub fn move_page(
         .page(id)?
         .filter(|p| p.space_id == space.id)
         .ok_or(Error::NotFound)?;
+    if old.kind == PageKind::Ticket {
+        return Err(Error::Invalid("A ticket is not part of the page tree."));
+    }
     if position < 0 {
         return Err(Error::Invalid("Position must be zero or greater."));
     }

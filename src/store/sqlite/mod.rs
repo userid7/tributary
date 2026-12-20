@@ -275,7 +275,7 @@ mod tests {
         let version: u32 = reader
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
 
         let fts_sql: String = conn
             .query_row(
@@ -452,7 +452,7 @@ mod tests {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
 
         let live_hits: Vec<i64> = conn
             .prepare("SELECT rowid FROM comments_fts WHERE comments_fts MATCH '\"alpha\"'")
@@ -510,6 +510,73 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn migration_0011_keeps_notifications_and_accepts_the_new_kinds() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        // A version 10 database: run every migration before 0011 by hand.
+        for sql in [
+            include_str!("../../../migrations/0001_initial.sql"),
+            include_str!("../../../migrations/0002_fts.sql"),
+            include_str!("../../../migrations/0003_trash_root.sql"),
+            include_str!("../../../migrations/0004_space_deleted_by.sql"),
+            include_str!("../../../migrations/0005_covering_indexes.sql"),
+            include_str!("../../../migrations/0006_api_token_client.sql"),
+            include_str!("../../../migrations/0007_fts_vocab.sql"),
+            include_str!("../../../migrations/0008_comments_fts.sql"),
+            include_str!("../../../migrations/0009_watch_notify.sql"),
+            include_str!("../../../migrations/0010_edit_count.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users (username, display_name, password_hash, created_at) VALUES ('alice', 'Alice', 'h', 1);
+             INSERT INTO spaces (key, name, created_at) VALUES ('eng', 'Engineering', 1);
+             INSERT INTO pages (space_id, position, slug, title, body, version, created_by, created_at, updated_by, updated_at)
+               VALUES (1, 0, 'doc', 'Doc', 'body', 1, 1, 1, 1, 1);
+             INSERT INTO notifications (user_id, kind, page_id, version, actor_id, created_at, edit_count, from_version)
+               VALUES (1, 'edit', 1, 3, 1, 5, 2, 2);",
+        )
+        .unwrap();
+
+        migrate::apply(&mut conn).unwrap();
+
+        let (kind, version, edit_count, from_version): (String, i64, i64, i64) = conn
+            .query_row(
+                "SELECT kind, version, edit_count, from_version FROM notifications WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (kind.as_str(), version, edit_count, from_version),
+            ("edit", 3, 2, 2)
+        );
+        for kind in ["assigned", "status"] {
+            conn.execute(
+                "INSERT INTO notifications (user_id, kind, page_id, actor_id, created_at) VALUES (1, ?1, 1, 1, 9)",
+                [kind],
+            )
+            .unwrap();
+        }
+        assert!(
+            conn.execute(
+                "INSERT INTO notifications (user_id, kind, page_id, actor_id, created_at) VALUES (1, 'nope', 1, 1, 9)",
+                [],
+            )
+            .is_err()
+        );
+        let indexes: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notifications' AND name IN ('notifications_inbox', 'notifications_unread_edit')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexes, 2);
     }
 
     #[test]

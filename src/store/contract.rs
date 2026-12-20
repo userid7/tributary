@@ -50,6 +50,7 @@ pub fn run(open: impl Fn() -> Db) {
         notifications_carry_others_count_and_comment_snippet(&open).await;
         users_by_names_and_space_mention_targets(&open).await;
         space_people_filters_prefix_orders_can_see_first_and_skips_deactivated(&open).await;
+        super::contract_tickets::run(&open).await;
     });
 }
 
