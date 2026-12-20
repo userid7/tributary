@@ -629,6 +629,8 @@ pub struct TicketView {
     pub parent: Option<TicketSummary>,
     pub subtasks: Vec<TicketSummary>,
     pub sprint: Option<Sprint>,
+    /// Every custom field of the space with this ticket's value.
+    pub fields: Vec<FieldValue>,
     /// Oldest first.
     pub events: Vec<TicketEvent>,
 }
@@ -661,6 +663,7 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
         Some(id) => tx.sprint(id)?,
         None => None,
     };
+    let fields = fields::values_of(tx, row.space_id, row.page_id)?;
     let events = tx.ticket_events(row.page_id)?;
     Ok(TicketView {
         key: format!("{prefix}-{}", row.number),
@@ -674,6 +677,7 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
         parent,
         subtasks,
         sprint,
+        fields,
         events,
     })
 }
@@ -705,6 +709,8 @@ pub struct NewTicket {
     pub sprint: Option<SprintRef>,
     pub epic: Option<String>,
     pub parent: Option<String>,
+    /// Custom field values; `None` leaves the field empty.
+    pub fields: Vec<(FieldRef, Option<String>)>,
 }
 
 /// What `update_ticket` changes. The title and the text save through `pages::update_page`.
@@ -720,6 +726,8 @@ pub struct TicketPatch {
     pub sprint: Patch<SprintRef>,
     pub epic: Patch<String>,
     pub parent: Patch<String>,
+    /// Custom field values to set; `None` clears one.
+    pub fields: Vec<(FieldRef, Option<String>)>,
 }
 
 fn check_parent(parent: &TicketRow, own_page: Option<PageId>) -> Result<()> {
@@ -853,6 +861,7 @@ pub fn create_ticket(
     };
     tx.insert_ticket(&row)?;
     tx.set_ticket_labels(page, &labels)?;
+    fields::apply_values(tx, actor, space.id, page, &n.fields, &mut Vec::new())?;
     if let Some(a) = assignee {
         notify_assigned(tx, actor, client, page, a, now)?;
     }
@@ -1040,6 +1049,14 @@ pub fn update_ticket(
             new: n,
         });
     }
+    fields::apply_values(
+        tx,
+        actor,
+        space.id,
+        row.page_id,
+        &patch.fields,
+        &mut changes,
+    )?;
     let old_labels = tx.ticket_labels(row.page_id)?;
     let labels = match &patch.labels {
         Some(l) => normalise_labels(l)?,
@@ -1212,6 +1229,8 @@ pub struct TicketFilter {
     pub sprint: Option<String>,
     pub epic: Option<String>,
     pub parent: Option<String>,
+    /// Custom field filters: the field and the value it must hold.
+    pub fields: Vec<(FieldRef, String)>,
     pub q: Option<String>,
     /// `rank` (default), `key`, `updated`, `priority`, `due` or `points`.
     pub sort: Option<String>,
@@ -1275,6 +1294,7 @@ fn build_query(
         sprint: None,
         epic: None,
         parent: None,
+        fields: Vec::new(),
         text: f
             .q
             .as_deref()
@@ -1300,6 +1320,16 @@ fn build_query(
         }
         if let Some(p) = f.parent.as_deref() {
             q.parent = Some(resolve_ticket(tx, space, p)?.page_id);
+        }
+        if !f.fields.is_empty() {
+            let all = tx.ticket_fields(space.id)?;
+            for (r, raw) in &f.fields {
+                let field = fields::resolve_field(&all, r)?;
+                // An empty value would mean "no value"; filter for it with nothing instead.
+                let v = fields::check_value(tx, actor, space.id, field, raw, false)?
+                    .ok_or(Error::Invalid("Give the value to filter the field by."))?;
+                q.fields.push((field.id, v));
+            }
         }
     }
     q.assignee = match f.assignee.as_deref().map(|a| a.trim().to_lowercase()) {
@@ -1488,7 +1518,11 @@ pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Tic
     view_of(tx, actor, &view.space.key, row)
 }
 
+mod fields;
 pub(crate) mod sprints;
+pub use fields::{
+    FieldRef, FieldValue, create_field, delete_field, list_fields, reorder_fields, update_field,
+};
 pub use sprints::{
     Burndown, MoveTo, SprintPatch, SprintRef, SprintView, burndown, close_sprint, create_sprint,
     list_sprints, start_sprint, update_sprint,

@@ -12,11 +12,12 @@ use super::pages::page_json;
 use super::{AppState, error_response, now};
 use crate::domain::Error;
 use crate::domain::tickets::{
-    self, Burndown, MoveTo, NewTicket, Patch, SprintPatch, SprintRef, SprintView, StatusRef,
-    TicketFilter, TicketPage, TicketPatch, TicketView,
+    self, Burndown, FieldRef, MoveTo, NewTicket, Patch, SprintPatch, SprintRef, SprintView,
+    StatusRef, TicketFilter, TicketPage, TicketPatch, TicketView,
 };
 use crate::store::{
-    Priority, StatusCategory, TicketEvent, TicketSettings, TicketStatus, TicketSummary, TicketType,
+    FieldKind, Priority, StatusCategory, TicketEvent, TicketField, TicketSettings, TicketStatus,
+    TicketSummary, TicketType,
 };
 
 fn status_json(s: &TicketStatus) -> Value {
@@ -115,7 +116,12 @@ fn ticket_json(v: &TicketView) -> Value {
             "epic": v.epic.as_ref().map(ref_json),
             "parent": v.parent.as_ref().map(ref_json),
             "subtasks": v.subtasks.iter().map(ref_json).collect::<Vec<_>>(),
-            "fields": [],
+            "fields": v.fields.iter().map(|f| json!({
+                "id": f.field.id,
+                "name": f.field.name,
+                "kind": f.field.kind.as_str(),
+                "value": f.json_value(),
+            })).collect::<Vec<_>>(),
             "rank": v.row.rank,
             "resolved_at": v.row.resolved_at,
             "external_key": v.row.external_key,
@@ -373,9 +379,33 @@ pub struct CreateBody {
     #[serde(default)]
     sprint_id: Option<i64>,
     #[serde(default)]
+    fields: Option<Map<String, Value>>,
+    #[serde(default)]
     epic: Option<String>,
     #[serde(default)]
     parent: Option<String>,
+}
+
+/// `{"<field id>": value}`: text, a number, or null to clear.
+fn field_values(m: &Map<String, Value>) -> Result<Vec<(FieldRef, Option<String>)>, Error> {
+    m.iter()
+        .map(|(k, v)| {
+            let id = k
+                .parse::<i64>()
+                .map_err(|_| bad("fields is keyed by field id.".into()))?;
+            let value = match v {
+                Value::Null => None,
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => {
+                    return Err(bad(format!(
+                        "The value of field {k} is text, a number or null."
+                    )));
+                }
+            };
+            Ok((FieldRef::Id(id), value))
+        })
+        .collect()
 }
 
 fn kind_of(raw: &str) -> Result<TicketType, Error> {
@@ -411,6 +441,12 @@ pub async fn create(
                 due: body.due,
                 points: body.points,
                 sprint: body.sprint_id.map(SprintRef::Id),
+                fields: body
+                    .fields
+                    .as_ref()
+                    .map(field_values)
+                    .transpose()?
+                    .unwrap_or_default(),
                 epic: body.epic,
                 parent: body.parent,
             };
@@ -452,7 +488,7 @@ fn text_patch(m: &Map<String, Value>, name: &str) -> Result<Patch<String>, Error
 }
 
 fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
-    const KNOWN: [&str; 11] = [
+    const KNOWN: [&str; 12] = [
         "type",
         "status_id",
         "status",
@@ -462,6 +498,7 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
         "due",
         "points",
         "sprint_id",
+        "fields",
         "epic",
         "parent",
     ];
@@ -511,6 +548,11 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
             })?))
         }
     };
+    let fields = match m.get("fields") {
+        None => Vec::new(),
+        Some(Value::Object(o)) => field_values(o)?,
+        Some(_) => return Err(bad("fields must be an object keyed by field id.".into())),
+    };
     Ok(TicketPatch {
         kind: text("type")?.as_deref().map(kind_of).transpose()?,
         status,
@@ -520,6 +562,7 @@ fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
         due: text_patch(m, "due")?,
         points,
         sprint,
+        fields,
         epic: text_patch(m, "epic")?,
         parent: text_patch(m, "parent")?,
     })
@@ -546,6 +589,157 @@ pub async fn patch(
         .await
     {
         Ok(v) => Json(ticket_json(&v)).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+// ---- custom fields --------------------------------------------------------------------------
+
+fn field_json(f: &TicketField) -> Value {
+    json!({
+        "id": f.id,
+        "name": f.name,
+        "kind": f.kind.as_str(),
+        "options": f.options,
+        "position": f.position,
+    })
+}
+
+pub async fn list_fields(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| tickets::list_fields(tx, &user, &key))
+        .await
+    {
+        Ok(l) => {
+            Json(json!({ "fields": l.iter().map(field_json).collect::<Vec<_>>() })).into_response()
+        }
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldBody {
+    name: String,
+    kind: String,
+    #[serde(default)]
+    options: Vec<String>,
+}
+
+pub async fn create_field(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(key): Path<String>,
+    Json(b): Json<FieldBody>,
+) -> Response {
+    let made = st
+        .db
+        .write(move |tx| {
+            let kind = FieldKind::parse(b.kind.trim()).ok_or(Error::Invalid(
+                "The kind is text, number, date, select or user.",
+            ))?;
+            tickets::create_field(tx, &user, &key, &b.name, kind, &b.options, &client, now())
+        })
+        .await;
+    match made {
+        Ok(f) => (
+            StatusCode::CREATED,
+            Json(json!({ "field": field_json(&f) })),
+        )
+            .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldPatchBody {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    options: Option<Vec<String>>,
+}
+
+pub async fn update_field(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Json(b): Json<FieldPatchBody>,
+) -> Response {
+    let id = match number(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    let done = st
+        .db
+        .write(move |tx| {
+            tickets::update_field(
+                tx,
+                &user,
+                &key,
+                id,
+                b.name.as_deref(),
+                b.options.as_deref(),
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match done {
+        Ok(f) => Json(json!({ "field": field_json(&f) })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DeleteFieldQuery {
+    #[serde(default)]
+    confirm: bool,
+}
+
+pub async fn delete_field(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id)): Path<(String, String)>,
+    Query(q): Query<DeleteFieldQuery>,
+) -> Response {
+    let id = match number(&id) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    match st
+        .db
+        .write(move |tx| tickets::delete_field(tx, &user, &key, id, q.confirm, &client, now()))
+        .await
+    {
+        Ok(n) => Json(json!({ "ok": true, "values_removed": n })).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+pub async fn order_fields(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(key): Path<String>,
+    Json(body): Json<OrderBody>,
+) -> Response {
+    match st
+        .db
+        .write(move |tx| tickets::reorder_fields(tx, &user, &key, &body.ids, &client, now()))
+        .await
+    {
+        Ok(l) => {
+            Json(json!({ "fields": l.iter().map(field_json).collect::<Vec<_>>() })).into_response()
+        }
         Err(e) => error_response(e),
     }
 }
@@ -852,6 +1046,7 @@ impl From<ListQuery> for TicketFilter {
             sprint: q.sprint,
             epic: q.epic,
             parent: q.parent,
+            fields: Vec::new(),
             q: q.q,
             sort: q.sort,
             order: q.order,
@@ -866,8 +1061,17 @@ pub async fn list(
     AuthUser(user): AuthUser,
     Path(key): Path<String>,
     Query(q): Query<ListQuery>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Response {
-    let filter = TicketFilter::from(q);
+    let mut filter = TicketFilter::from(q);
+    // `field:<id>=value` keys are open-ended, so they are read from the raw pairs.
+    filter.fields = pairs
+        .iter()
+        .filter_map(|(k, v)| {
+            let id = k.strip_prefix("field:")?.parse().ok()?;
+            Some((FieldRef::Id(id), v.clone()))
+        })
+        .collect();
     match st
         .db
         .read(move |tx| tickets::list_tickets(tx, &user, &key, &filter))

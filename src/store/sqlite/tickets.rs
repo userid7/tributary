@@ -5,9 +5,9 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    BurnEvent, BurnTicket, CategoryFilter, NewTicketEvent, Priority, Sprint, SprintFilter,
-    SprintState, SprintTotals, StatusCategory, TicketEvent, TicketQuery, TicketRow, TicketSettings,
-    TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
+    BurnEvent, BurnTicket, CategoryFilter, FieldKind, NewTicketEvent, Priority, Sprint,
+    SprintFilter, SprintState, SprintTotals, StatusCategory, TicketEvent, TicketField, TicketQuery,
+    TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -104,6 +104,22 @@ fn sprint_row(r: &Row) -> rusqlite::Result<Sprint> {
 }
 
 const SPRINT_COLS: &str = "id, space_id, name, goal, starts_on, ends_on, state, closed_at";
+
+fn field_row(r: &Row) -> rusqlite::Result<TicketField> {
+    let options: String = r.get(4)?;
+    Ok(TicketField {
+        id: r.get(0)?,
+        space_id: SpaceId(r.get(1)?),
+        name: r.get(2)?,
+        kind: FieldKind::parse(&r.get::<_, String>(3)?).ok_or_else(|| bad_value(3))?,
+        options: serde_json::from_str(&options).map_err(|_| bad_value(4))?,
+        position: r.get(5)?,
+    })
+}
+
+fn options_json(options: &[String]) -> Result<String> {
+    serde_json::to_string(options).map_err(|e| Error::Storage(Box::new(e)))
+}
 
 const STATUS_TAKEN: &str = "A status with this name already exists.";
 
@@ -609,6 +625,14 @@ impl TicketStore for SqliteTx<'_> {
             }
             None => {}
         }
+        for (field, value) in &q.fields {
+            sql.push_str(
+                " AND EXISTS (SELECT 1 FROM ticket_field_values v
+                   WHERE v.page_id = t.page_id AND v.field_id = ? AND v.value = ?)",
+            );
+            params.push((*field).into());
+            params.push(value.clone().into());
+        }
         if let Some(epic) = q.epic {
             sql.push_str(" AND t.epic_id = ?");
             params.push(epic.0.into());
@@ -834,6 +858,120 @@ impl TicketStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
         Ok(())
+    }
+
+    fn ticket_fields(&mut self, space: SpaceId) -> Result<Vec<TicketField>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, space_id, name, kind, options, position FROM ticket_fields
+                 WHERE space_id = ?1 ORDER BY position, id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt.query_map([space.0], field_row).map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn add_ticket_field(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        kind: FieldKind,
+        options: &[String],
+        position: i64,
+    ) -> Result<i64> {
+        self.conn
+            .execute(
+                "INSERT INTO ticket_fields (space_id, name, kind, options, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    space.0,
+                    name,
+                    kind.as_str(),
+                    options_json(options)?,
+                    position
+                ],
+            )
+            .map_err(storage_err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    fn update_ticket_field(&mut self, id: i64, name: &str, options: &[String]) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE ticket_fields SET name = ?1, options = ?2 WHERE id = ?3",
+                params![name, options_json(options)?, id],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn set_ticket_field_order(&mut self, ids: &[i64]) -> Result<()> {
+        for (position, id) in ids.iter().enumerate() {
+            self.conn
+                .execute(
+                    "UPDATE ticket_fields SET position = ?1 WHERE id = ?2",
+                    params![position as i64, id],
+                )
+                .map_err(storage_err)?;
+        }
+        Ok(())
+    }
+
+    fn delete_ticket_field(&mut self, id: i64) -> Result<i64> {
+        let removed = self
+            .conn
+            .execute("DELETE FROM ticket_field_values WHERE field_id = ?1", [id])
+            .map_err(storage_err)?;
+        self.conn
+            .execute("DELETE FROM ticket_fields WHERE id = ?1", [id])
+            .map_err(storage_err)?;
+        Ok(removed as i64)
+    }
+
+    fn ticket_field_values(&mut self, page: PageId) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT v.field_id, v.value FROM ticket_field_values v
+                 JOIN ticket_fields f ON f.id = v.field_id
+                 WHERE v.page_id = ?1 ORDER BY f.position, f.id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([page.0], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn set_ticket_field_value(
+        &mut self,
+        page: PageId,
+        field: i64,
+        value: Option<&str>,
+    ) -> Result<()> {
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO ticket_field_values (page_id, field_id, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (page_id, field_id) DO UPDATE SET value = excluded.value",
+                params![page.0, field, v],
+            ),
+            None => self.conn.execute(
+                "DELETE FROM ticket_field_values WHERE page_id = ?1 AND field_id = ?2",
+                params![page.0, field],
+            ),
+        }
+        .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn field_used_values(&mut self, field: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT value FROM ticket_field_values WHERE field_id = ?1")
+            .map_err(storage_err)?;
+        let rows = stmt.query_map([field], |r| r.get(0)).map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
     }
 
     fn subtask_ids(&mut self, parent: PageId) -> Result<Vec<PageId>> {

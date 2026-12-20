@@ -6,12 +6,13 @@ use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::write::write_error;
 use super::{Wiki, tool_error};
 use crate::api::now;
 use crate::domain::tickets::{
-    self, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
+    self, FieldRef, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
 };
 use crate::domain::{Error, pages};
 use crate::store::{Priority, TicketSummary, TicketType};
@@ -45,6 +46,37 @@ pub struct TicketFields {
     /// Keys of the sub-tasks.
     subtasks: Vec<String>,
     resolved_at: Option<i64>,
+    /// Custom fields of the space with this ticket's values.
+    fields: Vec<FieldOut>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct FieldOut {
+    name: String,
+    /// `text`, `number`, `date`, `select` or `user`.
+    kind: String,
+    /// Text, a number, or null when the ticket has no value.
+    value: Value,
+}
+
+/// `{"Field name": value}`; null clears a value.
+fn field_values(m: Option<Map<String, Value>>) -> Result<Vec<(FieldRef, Option<String>)>, Error> {
+    m.unwrap_or_default()
+        .into_iter()
+        .map(|(name, v)| {
+            let value = match v {
+                Value::Null => None,
+                Value::String(s) => Some(s),
+                Value::Number(n) => Some(n.to_string()),
+                _ => {
+                    return Err(Error::BadRequest(
+                        format!("The value of {name} is text, a number or null.").into(),
+                    ));
+                }
+            };
+            Ok((FieldRef::Name(name), value))
+        })
+        .collect()
 }
 
 impl TicketFields {
@@ -65,6 +97,15 @@ impl TicketFields {
             parent: v.parent.as_ref().map(TicketSummary::key),
             subtasks: v.subtasks.iter().map(TicketSummary::key).collect(),
             resolved_at: v.row.resolved_at,
+            fields: v
+                .fields
+                .iter()
+                .map(|f| FieldOut {
+                    name: f.field.name.clone(),
+                    kind: f.field.kind.as_str().into(),
+                    value: f.json_value(),
+                })
+                .collect(),
         }
     }
 }
@@ -107,6 +148,8 @@ pub struct CreateTicket {
     epic: Option<String>,
     /// Key of the parent ticket. Required for a `subtask`.
     parent: Option<String>,
+    /// Custom field values by field name, such as `{"Team": "Core", "Estimate": 3}`.
+    fields: Option<Map<String, Value>>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -131,6 +174,8 @@ pub struct UpdateTicket {
     epic: Option<String>,
     /// Key of the parent ticket.
     parent: Option<String>,
+    /// Custom field values by field name; a null value clears the field.
+    fields: Option<Map<String, Value>>,
     /// Fields to empty: any of `assignee`, `due`, `points`, `sprint`, `epic`, `parent`.
     clear: Option<Vec<String>>,
 }
@@ -249,6 +294,7 @@ impl Wiki {
                     sprint: p.sprint.map(SprintRef::Name),
                     epic: p.epic,
                     parent: p.parent,
+                    fields: field_values(p.fields)?,
                 };
                 tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
             })
@@ -316,6 +362,7 @@ impl Wiki {
                     },
                     epic: text(p.epic, "epic")?,
                     parent: text(p.parent, "parent")?,
+                    fields: field_values(p.fields)?,
                 };
                 tickets::update_ticket(
                     tx,
@@ -353,6 +400,7 @@ impl Wiki {
             sprint: p.sprint,
             epic: p.epic,
             parent: p.parent,
+            fields: Vec::new(),
             q: p.q,
             sort: p.sort,
             order: p.order,

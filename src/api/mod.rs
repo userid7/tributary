@@ -286,6 +286,18 @@ pub fn router_with_files(
             axum::routing::patch(tickets::update_status).delete(tickets::delete_status),
         )
         .route(
+            "/spaces/{key}/ticket-fields",
+            get(tickets::list_fields).post(tickets::create_field),
+        )
+        .route(
+            "/spaces/{key}/ticket-fields/order",
+            post(tickets::order_fields),
+        )
+        .route(
+            "/spaces/{key}/ticket-fields/{id}",
+            axum::routing::patch(tickets::update_field).delete(tickets::delete_field),
+        )
+        .route(
             "/spaces/{key}/tickets",
             get(tickets::list).post(tickets::create),
         )

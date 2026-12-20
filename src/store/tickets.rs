@@ -165,6 +165,50 @@ pub struct BurnTicket {
     pub events: Vec<BurnEvent>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Number,
+    Date,
+    Select,
+    User,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Date => "date",
+            Self::Select => "select",
+            Self::User => "user",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "date" => Self::Date,
+            "select" => Self::Select,
+            "user" => Self::User,
+            _ => return None,
+        })
+    }
+}
+
+/// A custom field of a space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketField {
+    pub id: i64,
+    pub space_id: SpaceId,
+    pub name: String,
+    pub kind: FieldKind,
+    /// The choices of a `select` field; empty for the other kinds.
+    pub options: Vec<String>,
+    pub position: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketSettings {
     pub enabled: bool,
@@ -299,6 +343,8 @@ pub struct TicketQuery {
     pub sprint: Option<SprintFilter>,
     pub epic: Option<PageId>,
     pub parent: Option<PageId>,
+    /// `(field id, stored value)`: the ticket holds exactly this value in every listed field.
+    pub fields: Vec<(i64, String)>,
     /// Matches titles, case-insensitively.
     pub text: Option<String>,
     pub sort: TicketSort,
@@ -398,6 +444,33 @@ pub trait TicketStore {
         old: &str,
         new: &str,
     ) -> Result<()>;
+
+    /// By position.
+    fn ticket_fields(&mut self, space: SpaceId) -> Result<Vec<TicketField>>;
+    fn add_ticket_field(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        kind: FieldKind,
+        options: &[String],
+        position: i64,
+    ) -> Result<i64>;
+    fn update_ticket_field(&mut self, id: i64, name: &str, options: &[String]) -> Result<()>;
+    /// Gives the listed fields positions `0..n` in this order.
+    fn set_ticket_field_order(&mut self, ids: &[i64]) -> Result<()>;
+    /// Deletes the field and every value of it; returns how many values went.
+    fn delete_ticket_field(&mut self, id: i64) -> Result<i64>;
+    /// `(field id, value)` of a ticket, by field position.
+    fn ticket_field_values(&mut self, page: PageId) -> Result<Vec<(i64, String)>>;
+    /// `None` removes the value.
+    fn set_ticket_field_value(
+        &mut self,
+        page: PageId,
+        field: i64,
+        value: Option<&str>,
+    ) -> Result<()>;
+    /// The distinct values the field holds now.
+    fn field_used_values(&mut self, field: i64) -> Result<Vec<String>>;
 
     /// Live sub-tasks of a ticket, by number.
     fn subtask_ids(&mut self, parent: PageId) -> Result<Vec<PageId>>;
