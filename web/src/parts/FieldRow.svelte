@@ -18,6 +18,12 @@
     editor = undefined,
   } = $props()
 
+  let box = $state(null)
+  // The editor takes focus when it opens, so a keyboard user is not left on a button that is gone.
+  $effect(() => {
+    if (editing && box) box.querySelector('input, select, textarea, button')?.focus()
+  })
+
   function keydown(e) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -38,7 +44,7 @@
 
 {#if editing && editor}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="editing" onkeydown={keydown} onfocusout={focusout}>
+  <div class="editing" bind:this={box} onkeydown={keydown} onfocusout={focusout}>
     {@render editor()}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>

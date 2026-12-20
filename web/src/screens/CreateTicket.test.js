@@ -18,7 +18,7 @@ const created = { page: { id: 9, kind: 'ticket', space_key: 'eng', title: 'New',
 
 let posts
 
-function open(path, { role = 'editor', post = () => json(201, created), tickets = [] } = {}) {
+function open(path, { role = 'editor', post = () => json(201, created), tickets = [], epics = [], sprints = [], lookups = true } = {}) {
   session.status = 'in'
   session.user = me
   posts = []
@@ -31,6 +31,8 @@ function open(path, { role = 'editor', post = () => json(201, created), tickets 
       posts.push(JSON.parse(init.body))
       return post()
     }
+    if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return lookups ? json(200, { tickets: epics, next_cursor: null }) : json(500, { code: 'storage', message: 'x' })
+    if (url === '/api/spaces/eng/sprints') return lookups ? json(200, { sprints }) : json(500, { code: 'storage', message: 'x' })
     if (url.startsWith('/api/spaces/eng/tickets?')) return json(200, { tickets, next_cursor: null })
     if (url === '/api/spaces/eng/tickets/54') return json(200, created)
     if (url === '/api/spaces/eng/tickets/42')
@@ -123,5 +125,36 @@ describe('Create ticket', () => {
     await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ title: 'Write tests', type: 'subtask', parent: 'ENG-42' })
+  })
+
+  it('sets an epic and a sprint, and leaves the epic out for an epic', async () => {
+    const epics = [{ id: 205, key: 'ENG-5', title: 'Login rework', type: 'epic', status: statuses[0] }]
+    const sprints = [{ id: 3, name: 'Sprint 14', state: 'active' }, { id: 2, name: 'Sprint 13', state: 'closed' }]
+    open('/s/eng/tickets', { epics, sprints })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    await fireEvent.input(await screen.findByLabelText(/^Title/), { target: { value: 'With epic' } })
+    const epic = await screen.findByLabelText('Epic')
+    await waitFor(() => expect(epic.disabled).toBe(false))
+    expect([...screen.getByLabelText('Sprint').options].map((o) => o.textContent)).toEqual(['No sprint', 'Sprint 14'])
+    await fireEvent.change(epic, { target: { value: 'ENG-5' } })
+    await fireEvent.change(screen.getByLabelText('Sprint'), { target: { value: '3' } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ title: 'With epic', epic: 'ENG-5', sprint_id: 3 })
+    document.body.innerHTML = ''
+  })
+
+  it('has no Epic field for an epic, and still creates when the lists cannot load', async () => {
+    open('/s/eng/tickets', { lookups: false })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    await screen.findByText("Couldn't load the epics. You can still create the ticket.")
+    expect(screen.getByText("Couldn't load the sprints. You can still create the ticket.")).toBeTruthy()
+    await fireEvent.click(screen.getByRole('radio', { name: 'Epic' }))
+    expect(screen.queryByLabelText('Epic')).toBeNull()
+    await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: 'An epic' } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ title: 'An epic', type: 'epic' })
+    expect(posts[0].epic).toBeUndefined()
   })
 })

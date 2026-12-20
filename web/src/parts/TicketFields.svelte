@@ -7,12 +7,15 @@
   import StatusPicker from './StatusPicker.svelte'
   import StatusLozenge from './StatusLozenge.svelte'
   import AssigneePicker from './AssigneePicker.svelte'
+  import EpicPicker from './EpicPicker.svelte'
+  import SprintPicker from './SprintPicker.svelte'
   import PriorityIcon from './PriorityIcon.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import TicketKey from './TicketKey.svelte'
   import { ticketPath } from '../app/tickets.js'
+  import { fetchEpics, fetchSprints } from '../app/ticketLookups.js'
   import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
-  import { fields as t } from '../app/strings/ticketView.js'
+  import { fields as t, pickers as pt } from '../app/strings/ticketView.js'
 
   // The field side panel (DESIGN 5.25). Every field of a ticket edits in place through
   // `onpatch(body)`, which answers { ok, message }. Viewers get the same panel read-only.
@@ -23,6 +26,8 @@
   let saving = $state(null)
   let errors = $state({})
   let pending = $state(null) // the status name chosen and still saving
+  let epics = $state({ status: 'loading', rows: [] })
+  let sprints = $state({ status: 'loading', rows: [] })
 
   let today = new Date().toLocaleDateString('en-CA')
   let overdue = $derived(Boolean(ticket.due) && !ticket.resolved_at && ticket.due < today)
@@ -34,6 +39,16 @@
   }
 
   const cancel = () => (editing = null)
+
+  // The epic and sprint lists load when their editor opens, not with the ticket.
+  async function lookup(field) {
+    begin(field, '')
+    const target = field === 'epic' ? epics : sprints
+    target.status = 'loading'
+    const res = await (field === 'epic' ? fetchEpics : fetchSprints)(spaceKey)
+    target.rows = res.rows
+    target.status = res.ok ? 'ready' : 'error'
+  }
 
   // The editor closes at once; the value shows "Saving…" until the server answers, and an error
   // stays under the row with the old value back.
@@ -126,10 +141,19 @@
       {#snippet editor()}<Select label={t.type} options={typeOptions} value={ticket.type} onchange={select('type')} />{/snippet}
     </FieldRow>
 
+    <FieldRow label={pt.sprint} {canEdit} editing={editing === 'sprint'} saving={saving === 'sprint'} error={errors.sprint} commitOn="none" onedit={() => lookup('sprint')} oncancel={cancel}>
+      {#snippet view()}{#if ticket.sprint}<span>{ticket.sprint_name}</span>{:else}<span class="muted">{pt.noSprint}</span>{/if}{/snippet}
+      {#snippet editor()}
+        <SprintPicker sprints={sprints.rows} status={sprints.status} current={ticket.sprint ? { id: ticket.sprint, name: ticket.sprint_name } : null} onpick={(id) => save('sprint', { sprint_id: id })} onretry={() => lookup('sprint')} />
+      {/snippet}
+    </FieldRow>
+
     {#if ticket.type !== 'epic'}
-      <FieldRow label={t.epic} {canEdit} editing={editing === 'epic'} saving={saving === 'epic'} error={errors.epic} onedit={() => begin('epic', ticket.epic?.key ?? '')} oncancel={cancel} oncommit={() => commit('epic')}>
+      <FieldRow label={t.epic} {canEdit} editing={editing === 'epic'} saving={saving === 'epic'} error={errors.epic} commitOn="none" onedit={() => lookup('epic')} oncancel={cancel}>
         {#snippet view()}{#if ticket.epic}{@render keyView(ticket.epic)}{:else}<span class="muted">{t.noEpic}</span>{/if}{/snippet}
-        {#snippet editor()}<Input label={t.keyLabel(t.epic)} hint={t.keyHint} bind:value={draft} />{/snippet}
+        {#snippet editor()}
+          <EpicPicker epics={epics.rows} status={epics.status} current={ticket.epic?.key ?? ''} onpick={(key) => save('epic', { epic: key })} onretry={() => lookup('epic')} />
+        {/snippet}
       </FieldRow>
     {/if}
 

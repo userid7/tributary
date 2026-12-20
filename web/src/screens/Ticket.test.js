@@ -28,6 +28,16 @@ const body = (role = 'editor', over = {}) => ({
   events: [{ id: 1, at: now - 300, actor: { username: 'rina', display_name: 'Rina Putri' }, via: null, field: 'status', old: 'To do', new: 'In progress' }],
 })
 
+const epicRows = [
+  { id: 205, key: 'ENG-5', title: 'Login rework', type: 'epic', status: statuses[0] },
+  { id: 209, key: 'ENG-9', title: 'Billing overhaul', type: 'epic', status: statuses[0] },
+]
+const sprintRows = [
+  { id: 3, name: 'Sprint 14', state: 'active' },
+  { id: 4, name: 'Sprint 15', state: 'planned' },
+  { id: 2, name: 'Sprint 13', state: 'closed' },
+]
+
 let calls
 let patches
 
@@ -46,6 +56,8 @@ function open({ role = 'editor', ticket = () => json(200, body(role)), patch = (
     }
     if (url === '/api/spaces/eng/tickets/42') return ticket()
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
+    if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return json(200, { tickets: epicRows, next_cursor: null })
+    if (url === '/api/spaces/eng/sprints') return json(200, { sprints: sprintRows })
     if (url === '/api/spaces/eng/pages/7/versions')
       return json(200, { versions: [{ version: 2, author: 'Ed', via: null, summary: '', created_at: now - 100 }, { version: 1, author: 'Ed', via: null, summary: '', created_at: now - 900 }], next_cursor: null })
     if (url === '/api/spaces/eng/pages/7/comments')
@@ -116,14 +128,89 @@ describe('Ticket view', () => {
     expect(screen.getByRole('button', { name: 'Edit points' })).toBeTruthy()
   })
 
-  it('shows the server reason under the field when the PATCH is refused, and keeps the old value', async () => {
+  it('picks an epic by key or title, shows the server reason when refused, and keeps the old value', async () => {
     open({ patch: () => json(422, { code: 'invalid', message: 'An epic cannot belong to an epic.' }) })
     await fireEvent.click(await screen.findByRole('button', { name: 'Edit epic' }))
-    const input = screen.getByLabelText('Epic (ticket key)')
+    const input = screen.getByLabelText('Find an epic')
+    await screen.findByRole('button', { name: /ENG-9/ })
+    await fireEvent.input(input, { target: { value: 'billing' } })
+    expect(screen.queryByRole('button', { name: /ENG-5/ })).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: /ENG-9/ }))
+    expect((await screen.findByRole('alert')).textContent).toContain('An epic cannot belong to an epic.')
+    expect(patches).toEqual([{ epic: 'ENG-9' }])
+    expect(screen.getByRole('button', { name: 'Edit epic' }).textContent).toContain('ENG-5')
+  })
+
+  it('picks an epic with Enter on the first match and takes the ticket out of its epic', async () => {
+    open()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit epic' }))
+    const input = screen.getByLabelText('Find an epic')
+    await screen.findByRole('button', { name: /ENG-9/ })
     await fireEvent.input(input, { target: { value: 'ENG-9' } })
     await fireEvent.keyDown(input, { key: 'Enter' })
-    expect((await screen.findByRole('alert')).textContent).toContain('An epic cannot belong to an epic.')
-    expect(screen.getByRole('button', { name: 'Edit epic' }).textContent).toContain('ENG-5')
+    await waitFor(() => expect(patches).toEqual([{ epic: 'ENG-9' }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit epic' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Remove from epic' }))
+    await waitFor(() => expect(patches.at(-1)).toEqual({ epic: null }))
+  })
+
+  it('says so when there is no match and when the space has no epics', async () => {
+    open()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit epic' }))
+    await screen.findByRole('button', { name: /ENG-9/ })
+    await fireEvent.input(screen.getByLabelText('Find an epic'), { target: { value: 'zzz' } })
+    expect(screen.getByText('No epic matches "zzz".')).toBeTruthy()
+  })
+
+  it('offers only planned and active sprints, sets one, and clears it', async () => {
+    open()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit sprint' }))
+    const select = await screen.findByLabelText('Sprint')
+    expect([...select.options].map((o) => o.textContent)).toEqual(['No sprint', 'Sprint 14 (active)', 'Sprint 15 (planned)'])
+    await fireEvent.change(select, { target: { value: '4' } })
+    await waitFor(() => expect(patches).toEqual([{ sprint_id: 4 }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit sprint' }))
+    await fireEvent.change(await screen.findByLabelText('Sprint'), { target: { value: '' } })
+    await waitFor(() => expect(patches.at(-1)).toEqual({ sprint_id: null }))
+  })
+
+  it('shows the server reason when the sprint is refused, and the sprint name of the ticket', async () => {
+    open({ ticket: () => json(200, body('editor', { sprint: 2, sprint_name: 'Sprint 13' })), patch: () => json(422, { code: 'invalid', message: 'Sprint 13 is closed.' }) })
+    const edit = await screen.findByRole('button', { name: 'Edit sprint' })
+    expect(edit.textContent).toContain('Sprint 13')
+    await fireEvent.click(edit)
+    const select = await screen.findByLabelText('Sprint')
+    expect([...select.options].map((o) => o.textContent)).toContain('Sprint 13')
+    await fireEvent.change(select, { target: { value: '3' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('Sprint 13 is closed.')
+    expect(screen.getByRole('button', { name: 'Edit sprint' }).textContent).toContain('Sprint 13')
+  })
+
+  it('says when the sprint or epic lists cannot be loaded, and Try again reloads them', async () => {
+    open()
+    const fetchOk = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => (url === '/api/spaces/eng/sprints' ? json(500, { code: 'storage', message: 'x' }) : fetchOk(url, init)))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit sprint' }))
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load the sprints.")
+    globalThis.fetch = fetchOk
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByLabelText('Sprint')
+  })
+
+  it('a viewer sees the sprint and epic but cannot edit them', async () => {
+    open({ role: 'viewer', ticket: () => json(200, body('viewer', { sprint: 3, sprint_name: 'Sprint 14' })) })
+    await screen.findByRole('region', { name: 'Ticket fields' })
+    expect(screen.getByText('Sprint 14')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit sprint' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit epic' })).toBeNull()
+  })
+
+  it('a sub-task names its parent in the header with a link', async () => {
+    open({ ticket: () => json(200, body('editor', { type: 'subtask', epic: null, parent: ref(12, { title: 'Fix login' }) })) })
+    await screen.findByRole('heading', { level: 1, name: 'Login fails' })
+    const link = await screen.findByRole('link', { name: 'Fix login' })
+    expect(link.getAttribute('href')).toBe('/s/eng/t/12')
+    expect(screen.getByText(/Sub-task of/)).toBeTruthy()
   })
 
   it('says "Not saved" when the connection fails', async () => {
