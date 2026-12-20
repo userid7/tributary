@@ -184,7 +184,7 @@
 
   .mark {
     display: inline-flex;
-    width: 12px;
+    width: var(--glyph);
     color: var(--action);
   }
 

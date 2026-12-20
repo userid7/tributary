@@ -209,7 +209,7 @@
 
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, var(--content-max)) 300px;
+    grid-template-columns: minmax(0, var(--content-max)) var(--field-panel-w);
     grid-template-areas:
       'head side'
       'body side';

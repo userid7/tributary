@@ -38,8 +38,8 @@
   let createHref = $derived(`${base}/new`)
   let info = $derived(spaceInfo(spaceKey))
   let isAdmin = $derived(info?.role === 'admin')
-  // The Tickets section shows only for a space with tickets on; GET /api/spaces/{key} does not carry
-  // `tickets_enabled` yet, so for now it never renders (DESIGN 4.7).
+  // The Tickets section shows only for a space with tickets on: `tickets_enabled` from
+  // GET /api/spaces/{key} (DESIGN 4.7).
   let ticketsOn = $derived(info?.tickets_enabled === true)
 
   $effect(() => {

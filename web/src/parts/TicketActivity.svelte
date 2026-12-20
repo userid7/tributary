@@ -76,7 +76,7 @@
     position: absolute;
     top: var(--s-2);
     bottom: var(--s-2);
-    left: 11px;
+    left: calc(var(--avatar-sm) / 2 - 1px);
     width: 1px;
     background: var(--line);
   }

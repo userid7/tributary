@@ -124,6 +124,10 @@
   --tip-w: 240px;
   --tip-w-mobile: 200px;
   --badge-h: 18px;
+  --lozenge-h: 22px;
+  --glyph: 12px;
+  --field-label-w: 96px;
+  --field-panel-w: 300px;
 }
 
 [data-theme="dark"] {

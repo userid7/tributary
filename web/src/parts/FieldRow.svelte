@@ -60,7 +60,7 @@
 <style>
   .row {
     display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: var(--field-label-w) minmax(0, 1fr);
     gap: var(--s-2);
     align-items: start;
     font-size: var(--t-ui);

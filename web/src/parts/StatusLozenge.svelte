@@ -24,7 +24,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    height: 22px;
+    height: var(--lozenge-h);
     padding: 0 var(--s-2);
     border-radius: var(--r-1);
     font-size: var(--t-small);

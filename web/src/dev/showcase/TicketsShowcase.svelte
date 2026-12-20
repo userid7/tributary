@@ -211,7 +211,7 @@
   }
 
   .fields > :global(*) {
-    width: 300px;
+    width: var(--field-panel-w);
   }
 
   .row {
