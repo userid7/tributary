@@ -293,6 +293,10 @@ pub fn router_with_files(
             "/spaces/{key}/tickets/{number}",
             get(tickets::get).patch(tickets::patch),
         )
+        .route(
+            "/spaces/{key}/tickets/{number}/move",
+            post(tickets::move_ticket),
+        )
         .route("/tickets/mine", get(tickets::mine))
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))

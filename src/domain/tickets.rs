@@ -407,7 +407,7 @@ pub fn delete_status(
 }
 
 struct Change {
-    field: &'static str,
+    field: String,
     old: Option<String>,
     new: Option<String>,
 }
@@ -426,7 +426,7 @@ fn write_events(
             at: now,
             actor_id: Some(actor.id),
             actor_via: client.via.clone(),
-            field: c.field.into(),
+            field: c.field,
             old: c.old,
             new: c.new,
         })?;
@@ -454,7 +454,7 @@ fn set_status(
         _ => {}
     }
     changes.push(Change {
-        field: "status",
+        field: "status".into(),
         old: Some(from.name.clone()),
         new: Some(to.name.clone()),
     });
@@ -879,7 +879,7 @@ pub fn update_ticket(
             ));
         }
         changes.push(Change {
-            field: "type",
+            field: "type".into(),
             old: Some(row.kind.as_str().into()),
             new: Some(kind.as_str().into()),
         });
@@ -907,7 +907,7 @@ pub fn update_ticket(
     }
     if new_parent != old_parent {
         changes.push(Change {
-            field: "parent",
+            field: "parent".into(),
             old: key_of(tx, old_parent)?,
             new: key_of(tx, new_parent)?,
         });
@@ -930,7 +930,7 @@ pub fn update_ticket(
     };
     if new_epic != row.epic_id {
         changes.push(Change {
-            field: "epic",
+            field: "epic".into(),
             old: key_of(tx, row.epic_id)?,
             new: key_of(tx, new_epic)?,
         });
@@ -961,7 +961,7 @@ pub fn update_ticket(
         };
         let (o, n) = (name(tx, old.assignee_id)?, name(tx, row.assignee_id)?);
         changes.push(Change {
-            field: "assignee",
+            field: "assignee".into(),
             old: o,
             new: n,
         });
@@ -971,7 +971,7 @@ pub fn update_ticket(
         && p != row.priority
     {
         changes.push(Change {
-            field: "priority",
+            field: "priority".into(),
             old: Some(row.priority.as_str().into()),
             new: Some(p.as_str().into()),
         });
@@ -984,7 +984,7 @@ pub fn update_ticket(
     }
     if row.due != old.due {
         changes.push(Change {
-            field: "due",
+            field: "due".into(),
             old: old.due.clone(),
             new: row.due.clone(),
         });
@@ -996,7 +996,7 @@ pub fn update_ticket(
     }
     if row.points != old.points {
         changes.push(Change {
-            field: "points",
+            field: "points".into(),
             old: old.points.map(points_text),
             new: row.points.map(points_text),
         });
@@ -1008,7 +1008,7 @@ pub fn update_ticket(
     };
     if labels != old_labels {
         changes.push(Change {
-            field: "labels",
+            field: "labels".into(),
             old: Some(old_labels.join(",")).filter(|s| !s.is_empty()),
             new: Some(labels.join(",")).filter(|s| !s.is_empty()),
         });
@@ -1033,6 +1033,125 @@ pub fn update_ticket(
                 now,
             )?;
         }
+    }
+    view_of(tx, actor, &space.key, row)
+}
+
+// ---- the board ------------------------------------------------------------------------------
+
+/// Ranks closer than this are renumbered (SPEC section 17.1).
+const MIN_RANK_GAP: f64 = 1e-9;
+const RANK_STEP: f64 = 1024.0;
+
+/// The rank that puts the card between `after` (the card that ends up above it) and `before`
+/// (the card that ends up below it). With one neighbour the card goes next to it and ahead of
+/// the next card in the column; with none it goes to the bottom. When the gap is under
+/// `MIN_RANK_GAP` the column is renumbered first.
+fn rank_between(
+    tx: &mut dyn Tx,
+    row: &TicketRow,
+    status: i64,
+    before: Option<PageId>,
+    after: Option<PageId>,
+) -> Result<f64> {
+    const BAD_ORDER: &str = "Drop the card between two neighbours, the one above first.";
+    let rank_of = |tx: &mut dyn Tx, p: PageId| -> Result<f64> {
+        Ok(tx.ticket(p)?.ok_or(Error::NotFound)?.rank)
+    };
+    for attempt in 0..2 {
+        let hi = match (before, after) {
+            (Some(b), _) => Some(rank_of(tx, b)?),
+            (None, Some(a)) => {
+                let r = rank_of(tx, a)?;
+                tx.neighbour_rank(row.space_id, status, r, true, row.page_id)?
+            }
+            (None, None) => None,
+        };
+        let lo = match (after, before) {
+            (Some(a), _) => Some(rank_of(tx, a)?),
+            (None, Some(b)) => {
+                let r = rank_of(tx, b)?;
+                tx.neighbour_rank(row.space_id, status, r, false, row.page_id)?
+            }
+            (None, None) => None,
+        };
+        return match (lo, hi) {
+            (Some(l), Some(h)) if h - l < MIN_RANK_GAP => {
+                if attempt == 1 {
+                    return Err(Error::Invalid(BAD_ORDER));
+                }
+                tx.renumber_column(row.space_id, status)?;
+                continue;
+            }
+            (Some(l), Some(h)) => Ok((l + h) / 2.0),
+            (Some(l), None) => Ok(l + RANK_STEP),
+            (None, Some(h)) => Ok(h - RANK_STEP),
+            (None, None) => tx.bottom_rank(row.space_id, status),
+        };
+    }
+    Err(Error::Invalid(BAD_ORDER))
+}
+
+/// Editors and above. Puts the ticket in the `status` column between two cards: `after` is the
+/// card that ends up directly above it and `before` the card that ends up directly below (keys
+/// of tickets of this space, both in that column). With neither the card goes to the bottom. A
+/// change of column writes the same event and notification as `update_ticket`; a move inside the
+/// column writes none.
+#[allow(clippy::too_many_arguments)]
+pub fn move_ticket(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    number: i64,
+    status: &StatusRef,
+    before: Option<&str>,
+    after: Option<&str>,
+    client: &Client,
+    now: i64,
+) -> Result<TicketView> {
+    let view = spaces::require_role(tx, actor, key, Role::Editor)?;
+    let space = view.space;
+    if !tx.ticket_settings(space.id)?.enabled {
+        return Err(Error::Invalid(OFF));
+    }
+    let mut row = tx
+        .ticket_by_number(space.id, number)?
+        .ok_or(Error::NotFound)?;
+    let statuses = tx.ticket_statuses(space.id)?;
+    let to = resolve_status(&statuses, status)?.clone();
+    let neighbour = |tx: &mut dyn Tx, k: Option<&str>| -> Result<Option<PageId>> {
+        let Some(k) = k else { return Ok(None) };
+        let n = resolve_ticket(tx, &space, k)?;
+        if n.page_id == row.page_id {
+            return Err(Error::Invalid("A card cannot be dropped next to itself."));
+        }
+        if n.status_id != to.id {
+            return Err(Error::Invalid(
+                "The neighbouring cards must be in the column you move to.",
+            ));
+        }
+        Ok(Some(n.page_id))
+    };
+    let before = neighbour(tx, before)?;
+    let after = neighbour(tx, after)?;
+    let rank = rank_between(tx, &row, to.id, before, after)?;
+    let mut changes = Vec::new();
+    let changed_column = to.id != row.status_id;
+    if changed_column {
+        let from = status_in(&statuses, row.status_id)?.clone();
+        set_status(tx, &mut row, &from, &to, now, &mut changes)?;
+    }
+    row.rank = rank;
+    tx.save_ticket(&row)?;
+    write_events(tx, actor, client, row.page_id, now, changes)?;
+    if changed_column {
+        notify::notify(
+            tx,
+            actor,
+            client,
+            Event::TicketStatus { page: row.page_id },
+            now,
+        )?;
     }
     view_of(tx, actor, &space.key, row)
 }

@@ -276,6 +276,19 @@ pub trait TicketStore {
     fn save_ticket(&mut self, t: &TicketRow) -> Result<()>;
     /// A rank that puts a card below every other card in the column.
     fn bottom_rank(&mut self, space: SpaceId, status: i64) -> Result<f64>;
+    /// The rank of the card next to `rank` in the column, below it (`below`) or above it, leaving
+    /// out `except` (the card being moved). `None` at the end of the column.
+    fn neighbour_rank(
+        &mut self,
+        space: SpaceId,
+        status: i64,
+        rank: f64,
+        below: bool,
+        except: PageId,
+    ) -> Result<Option<f64>>;
+    /// Gives the cards of the column the ranks 1024, 2048, ... in their current order, in one
+    /// statement.
+    fn renumber_column(&mut self, space: SpaceId, status: i64) -> Result<()>;
     /// Sorted.
     fn ticket_labels(&mut self, page: PageId) -> Result<Vec<String>>;
     fn set_ticket_labels(&mut self, page: PageId, labels: &[String]) -> Result<()>;

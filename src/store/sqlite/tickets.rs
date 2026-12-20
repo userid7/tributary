@@ -396,6 +396,40 @@ impl TicketStore for SqliteTx<'_> {
             .map_err(storage_err)
     }
 
+    fn neighbour_rank(
+        &mut self,
+        space: SpaceId,
+        status: i64,
+        rank: f64,
+        below: bool,
+        except: PageId,
+    ) -> Result<Option<f64>> {
+        let sql = if below {
+            "SELECT MIN(rank) FROM tickets WHERE space_id = ?1 AND status_id = ?2
+               AND rank > ?3 AND page_id != ?4"
+        } else {
+            "SELECT MAX(rank) FROM tickets WHERE space_id = ?1 AND status_id = ?2
+               AND rank < ?3 AND page_id != ?4"
+        };
+        self.conn
+            .query_row(sql, params![space.0, status, rank, except.0], |r| r.get(0))
+            .map_err(storage_err)
+    }
+
+    fn renumber_column(&mut self, space: SpaceId, status: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "WITH r AS (
+                   SELECT page_id, ROW_NUMBER() OVER (ORDER BY rank, page_id) AS n
+                   FROM tickets WHERE space_id = ?1 AND status_id = ?2)
+                 UPDATE tickets SET rank = 1024.0 * (SELECT n FROM r WHERE r.page_id = tickets.page_id)
+                 WHERE page_id IN (SELECT page_id FROM r)",
+                params![space.0, status],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
     fn ticket_labels(&mut self, page: PageId) -> Result<Vec<String>> {
         let mut stmt = self
             .conn

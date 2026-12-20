@@ -227,6 +227,27 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
         assert!(tx.ticket_by_key("ENG", 9)?.is_none());
         assert!(tx.bottom_rank(space, todo)? > 1.0);
 
+        // neighbours skip the card being moved; the column renumbers in rank order
+        let (r0, r1) = (1024.0, 2048.0);
+        assert_eq!(tx.neighbour_rank(space, todo, r0, true, ids[0])?, Some(r1));
+        assert_eq!(tx.neighbour_rank(space, todo, r0, true, ids[1])?, None);
+        assert_eq!(tx.neighbour_rank(space, todo, r1, false, ids[1])?, Some(r0));
+        assert_eq!(tx.neighbour_rank(space, todo, r0, false, ids[1])?, None);
+        let mut a = tx.ticket(ids[0])?.expect("alpha");
+        a.rank = 3.0;
+        tx.save_ticket(&a)?;
+        let mut b = tx.ticket(ids[1])?.expect("beta");
+        b.rank = 3.0 + 1e-12;
+        tx.save_ticket(&b)?;
+        tx.renumber_column(space, todo)?;
+        assert_eq!(tx.ticket(ids[0])?.expect("alpha").rank, 1024.0);
+        assert_eq!(tx.ticket(ids[1])?.expect("beta").rank, 2048.0);
+        assert_eq!(
+            tx.ticket(ids[2])?.expect("gamma").rank,
+            r0,
+            "other column untouched"
+        );
+
         // labels: sorted, de-duplicated, replaced
         tx.set_ticket_labels(ids[0], &["web".into(), "api".into(), "web".into()])?;
         assert_eq!(tx.ticket_labels(ids[0])?, ["api", "web"]);

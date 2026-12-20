@@ -255,3 +255,79 @@ async fn settings_statuses_and_the_ticket_flow() {
     let (st, _) = vw.get("/spaces/eng/tickets/99").await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+async fn enable(boss: &Client) {
+    let (st, _) = boss
+        .send(
+            Method::PUT,
+            "/spaces/eng/tickets/settings",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+async fn statuses(c: &Client) -> Vec<i64> {
+    let (_, l) = c.get("/spaces/eng/ticket-statuses").await;
+    l["statuses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_i64().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn move_puts_a_card_between_neighbours_and_changes_the_column() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    let ids = statuses(&vw).await;
+    for t in ["One", "Two", "Three"] {
+        let (st, _) = ed.post("/spaces/eng/tickets", json!({ "title": t })).await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let path = |n: i64| format!("/spaces/eng/tickets/{n}/move");
+
+    let (st, _) = vw
+        .post(&path(3), json!({ "status_id": ids[0], "after": "ENG-1" }))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "viewers cannot move cards");
+    let (st, t) = ed
+        .post(&path(3), json!({ "status_id": ids[0], "after": "ENG-1" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    assert_eq!(t["ticket"]["rank"], 1536.0);
+    let (_, l) = vw.get("/spaces/eng/tickets").await;
+    let keys: Vec<&str> = l["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["ENG-1", "ENG-3", "ENG-2"]);
+
+    // Another column: same event as a patch.
+    let (st, t) = ed
+        .post(&path(1), json!({ "status_id": ids[3], "before": null }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{t}");
+    assert_eq!(t["ticket"]["status"]["name"], "Done");
+    assert!(t["ticket"]["resolved_at"].is_i64());
+    assert_eq!(t["events"][0]["field"], "status");
+
+    // Refusals: neighbour in another column, unknown key, unknown status, unknown field.
+    for body in [
+        json!({ "status_id": ids[0], "before": "ENG-1" }),
+        json!({ "status_id": ids[0], "before": "XYZ-1" }),
+        json!({ "status_id": 9999 }),
+    ] {
+        let (st, _) = ed.post(&path(2), body).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (st, _) = ed
+        .post(&path(2), json!({ "status_id": ids[0], "colour": 1 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = ed.post(&path(99), json!({ "status_id": ids[0] })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

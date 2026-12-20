@@ -535,6 +535,49 @@ pub async fn patch(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveBody {
+    status_id: i64,
+    #[serde(default)]
+    before: Option<String>,
+    #[serde(default)]
+    after: Option<String>,
+}
+
+pub async fn move_ticket(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, n)): Path<(String, String)>,
+    Json(body): Json<MoveBody>,
+) -> Response {
+    let n = match number(&n) {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    match st
+        .db
+        .write(move |tx| {
+            tickets::move_ticket(
+                tx,
+                &user,
+                &key,
+                n,
+                &StatusRef::Id(body.status_id),
+                body.before.as_deref(),
+                body.after.as_deref(),
+                &client,
+                now(),
+            )
+        })
+        .await
+    {
+        Ok(v) => Json(ticket_json(&v)).into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct ListQuery {
     status: Option<String>,
     category: Option<String>,
