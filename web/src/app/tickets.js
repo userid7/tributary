@@ -4,7 +4,7 @@ import { go } from './router.svelte.js'
 import { isTypingTarget } from './shortcuts.js'
 import { pushToast } from '../ui/toast.svelte.js'
 
-const FILTER_KEYS = ['category', 'status', 'assignee', 'type', 'priority', 'label', 'sort', 'order']
+const FILTER_KEYS = ['category', 'status', 'assignee', 'type', 'priority', 'label', 'epic', 'sort', 'order']
 
 // What each sort starts as when `order` is not given (the server's own rule, SPEC 17.5).
 export const naturalOrder = { rank: 'asc', key: 'desc', updated: 'desc', priority: 'desc', due: 'asc', points: 'desc' }

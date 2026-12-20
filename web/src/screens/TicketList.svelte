@@ -152,7 +152,7 @@
         />
       {:else}
         {#if Filters}
-          <Filters {filters} {statuses} {fields} {columns} oncolumns={(ids) => (columns = ids)} onchange={change} onclear={narrowed ? clear : undefined} />
+          <Filters spaceKey={params.key} {filters} {statuses} {fields} {columns} oncolumns={(ids) => (columns = ids)} onchange={change} onclear={narrowed ? clear : undefined} />
         {/if}
         {#if listStatus === 'loading'}
           <Loading variant="rows" label={t.loading} />

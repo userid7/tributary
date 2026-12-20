@@ -54,7 +54,8 @@ function open({ role = 'editor', enabled = true, list = () => json(200, { ticket
   return render(App)
 }
 
-const listCalls = () => calls.filter((u) => u === '/api/spaces/eng/tickets' || u.startsWith('/api/spaces/eng/tickets?'))
+// The epic filter reads the epics once (`type=epic&sort=key`); the rest are list requests.
+const listCalls = () => calls.filter((u) => (u === '/api/spaces/eng/tickets' || u.startsWith('/api/spaces/eng/tickets?')) && !u.startsWith('/api/spaces/eng/tickets?type=epic&sort=key'))
 
 describe('Ticket list', () => {
   beforeEach(() => {
@@ -212,6 +213,37 @@ describe('Ticket list', () => {
       await screen.findByRole('table')
       expect(screen.getByRole('button', { name: 'Columns' })).toBeTruthy()
       expect(screen.getByLabelText('Environment')).toBeTruthy()
+    })
+  })
+
+  describe('epic filter', () => {
+    const epics = [
+      ticket(5, { type: 'epic', title: 'Login rework' }),
+      ticket(9, { type: 'epic', title: 'Billing overhaul' }),
+    ]
+    const list = (url) => json(200, { tickets: url.includes('type=epic') ? epics : [ticket(2), ticket(1)], next_cursor: null })
+
+    it('offers Any epic, No epic and each epic, and puts the choice in the address and the request', async () => {
+      open({ list })
+      await screen.findByRole('table')
+      await screen.findByRole('option', { name: 'ENG-5 Login rework' })
+      expect(within(screen.getByLabelText('Epic')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any epic', 'No epic', 'ENG-5 Login rework', 'ENG-9 Billing overhaul'])
+      await fireEvent.change(screen.getByLabelText('Epic'), { target: { value: 'ENG-5' } })
+      await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open&epic=ENG-5'))
+      expect(location.search).toBe('?epic=ENG-5')
+      await fireEvent.change(screen.getByLabelText('Epic'), { target: { value: 'none' } })
+      await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open&epic=none'))
+      await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+      await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open'))
+      expect(location.search).toBe('')
+      expect(screen.getByLabelText('Epic').value).toBe('')
+    })
+
+    it('reads the epic from the address', async () => {
+      open({ list, search: '?epic=ENG-9' })
+      await screen.findByRole('table')
+      expect(listCalls()[0]).toBe('/api/spaces/eng/tickets?category=open&epic=ENG-9')
+      await waitFor(() => expect(screen.getByLabelText('Epic').value).toBe('ENG-9'))
     })
   })
 })

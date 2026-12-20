@@ -35,6 +35,7 @@ function open({ role = 'editor', enabled = true, sprints = [sprint(), planned], 
     if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled, prefix: 'ENG' })
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
     if (url === '/api/spaces/eng/sprints' && (init?.method ?? 'GET') === 'GET') return json(200, { sprints })
+    if (url.startsWith('/api/spaces/eng/tickets?type=epic&sort=key')) return json(200, { tickets: [ticket(5, 0, { type: 'epic', title: 'Login rework' })], next_cursor: null })
     if (url.startsWith('/api/spaces/eng/tickets?')) return list ? list(url) : json(200, { tickets, next_cursor: null })
     if (post && init?.method === 'POST') {
       const r = post(url, JSON.parse(init.body))
@@ -48,6 +49,7 @@ function open({ role = 'editor', enabled = true, sprints = [sprint(), planned], 
   return render(App)
 }
 
+const boardCalls = () => calls.filter((c) => c.url.startsWith('/api/spaces/eng/tickets?') && !c.url.startsWith('/api/spaces/eng/tickets?type=epic&sort=key'))
 const card = (key) => document.querySelector(`[data-item="${key}"]`)
 const column = (name) => screen.getByRole('region', { name })
 const keysIn = (name) => within(column(name)).queryAllByRole('link').map((a) => a.textContent)
@@ -72,7 +74,7 @@ describe('Board', () => {
     open()
     expect(await screen.findByRole('heading', { name: 'Sprint 14' })).toBeTruthy()
     await screen.findByRole('region', { name: 'To do' })
-    expect(calls.find((c) => c.url.startsWith('/api/spaces/eng/tickets?')).url).toBe('/api/spaces/eng/tickets?sprint=active&limit=200')
+    expect(boardCalls()[0].url).toBe('/api/spaces/eng/tickets?sprint=active&limit=200')
     expect(keysIn('To do')).toEqual(['Ticket 1', 'Ticket 2'])
     expect(keysIn('In progress')).toEqual(['Ticket 3'])
     expect(within(column('In progress')).getByText('5 pts')).toBeTruthy()
@@ -86,7 +88,7 @@ describe('Board', () => {
   it('with no sprint running it lists all open tickets and says where to start one', async () => {
     open({ sprints: [planned] })
     expect(await screen.findByRole('heading', { name: 'All open tickets' })).toBeTruthy()
-    expect(calls.find((c) => c.url.startsWith('/api/spaces/eng/tickets?')).url).toBe('/api/spaces/eng/tickets?category=open&limit=200')
+    expect(boardCalls()[0].url).toBe('/api/spaces/eng/tickets?category=open&limit=200')
     expect(screen.getAllByRole('link', { name: 'Backlog' }).map((a) => a.getAttribute('href'))).toEqual(['/s/eng/tickets/backlog', '/s/eng/tickets/backlog'])
     expect(screen.queryByRole('button', { name: 'Complete sprint' })).toBeNull()
   })
@@ -167,11 +169,26 @@ describe('Board', () => {
   it('filters live in the address and the request; Clear filters removes them', async () => {
     open({ search: '?assignee=me&type=bug&label=web' })
     await screen.findByRole('region', { name: 'In progress' })
-    expect(calls.find((c) => c.url.startsWith('/api/spaces/eng/tickets?')).url).toBe('/api/spaces/eng/tickets?sprint=active&assignee=me&type=bug&label=web&limit=200')
+    expect(boardCalls()[0].url).toBe('/api/spaces/eng/tickets?sprint=active&assignee=me&type=bug&label=web&limit=200')
     await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'story' } })
     await waitFor(() => expect(location.search).toBe('?assignee=me&type=story&label=web'))
     await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     await waitFor(() => expect(location.search).toBe(''))
+  })
+
+  it('filters by epic: the address and the request carry it, and Clear filters removes it', async () => {
+    open()
+    await screen.findByRole('region', { name: 'In progress' })
+    await screen.findByRole('option', { name: 'ENG-5 Login rework' })
+    expect(within(screen.getByLabelText('Epic')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any epic', 'No epic', 'ENG-5 Login rework'])
+    await fireEvent.change(screen.getByLabelText('Epic'), { target: { value: 'ENG-5' } })
+    await waitFor(() => expect(location.search).toBe('?epic=ENG-5'))
+    await waitFor(() => expect(boardCalls().at(-1).url).toBe('/api/spaces/eng/tickets?sprint=active&epic=ENG-5&limit=200'))
+    await fireEvent.change(screen.getByLabelText('Epic'), { target: { value: 'none' } })
+    await waitFor(() => expect(boardCalls().at(-1).url).toBe('/api/spaces/eng/tickets?sprint=active&epic=none&limit=200'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(location.search).toBe(''))
+    await waitFor(() => expect(screen.getByLabelText('Epic').value).toBe(''))
   })
 
   it('says so when nothing is on the board, with the right next step', async () => {

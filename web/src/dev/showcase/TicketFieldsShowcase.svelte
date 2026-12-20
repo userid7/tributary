@@ -128,8 +128,8 @@
   </div>
 
   <div class="group">
-    <h3>TicketFilters with custom fields: a filter for each select and the Columns menu</h3>
-    <TicketFilters {filters} fields={[{ id: 11, name: 'Environment (sample)', kind: 'select', options: ['dev', 'staging', 'prod'] }, { id: 12, name: 'Estimate (sample)', kind: 'number', options: [] }]} {columns} oncolumns={(c) => (columns = c)} onchange={(f) => (filters = f)} />
+    <h3>TicketFilters with custom fields and the Epic filter: a filter for each select and the Columns menu</h3>
+    <TicketFilters spaceKey="eng" epics={epicRows} {filters} fields={[{ id: 11, name: 'Environment (sample)', kind: 'select', options: ['dev', 'staging', 'prod'] }, { id: 12, name: 'Estimate (sample)', kind: 'number', options: [] }]} {columns} oncolumns={(c) => (columns = c)} onchange={(f) => (filters = f)} />
   </div>
 
   <div class="group">

@@ -39,7 +39,7 @@
   let active = $derived(activeSprint(sprints))
   let activeId = $derived(active?.id ?? null)
   let filters = $derived(filtersFromSearch(route.search))
-  let narrowed = $derived(Boolean(filters.assignee || filters.type || filters.label))
+  let narrowed = $derived(Boolean(filters.assignee || filters.type || filters.label || filters.epic))
   let selected = $derived(statuses.some((s) => s.id === phoneColumn) ? phoneColumn : statuses[0]?.id)
   let ticking = 0 // the newest board request; an older answer is dropped
 
@@ -52,7 +52,7 @@
     const mine = ++ticking
     listStatus = 'loading'
     const q = new URLSearchParams(sprintRunning ? { sprint: 'active' } : { category: 'open' })
-    for (const k of ['assignee', 'type', 'label']) if (f[k]) q.set(k, f[k])
+    for (const k of ['assignee', 'type', 'label', 'epic']) if (f[k]) q.set(k, f[k])
     const res = await fetchTickets(spaceKey, q)
     if (mine !== ticking) return
     if (res.ok) {
@@ -136,7 +136,7 @@
   reportHref={active ? `/s/${enc}/tickets/sprints/${active.id}` : undefined}
 />
 <TicketsNav {spaceKey} current="board" />
-<BoardFilters {filters} onchange={change} onclear={narrowed ? clear : undefined} />
+<BoardFilters {spaceKey} {filters} onchange={change} onclear={narrowed ? clear : undefined} />
 {#if moveError}
   <p class="alert" role="alert">
     {moveError}

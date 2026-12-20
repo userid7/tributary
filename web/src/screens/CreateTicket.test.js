@@ -135,7 +135,8 @@ describe('Create ticket', () => {
     open('/s/eng/tickets', { epics, sprints })
     await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
     await fireEvent.input(await screen.findByLabelText(/^Title/), { target: { value: 'With epic' } })
-    const epic = await screen.findByLabelText('Epic')
+    // The list behind the dialog has its own Epic filter, so look inside the dialog.
+    const epic = await within(await screen.findByRole('dialog', { name: 'Create ticket' })).findByLabelText('Epic')
     await waitFor(() => expect(epic.disabled).toBe(false))
     expect([...screen.getByLabelText('Sprint').options].map((o) => o.textContent)).toEqual(['No sprint', 'Sprint 14'])
     await fireEvent.change(epic, { target: { value: 'ENG-5' } })
@@ -152,7 +153,7 @@ describe('Create ticket', () => {
     await screen.findByText("Couldn't load the epics. You can still create the ticket.")
     expect(screen.getByText("Couldn't load the sprints. You can still create the ticket.")).toBeTruthy()
     await fireEvent.click(screen.getByRole('radio', { name: 'Epic' }))
-    expect(screen.queryByLabelText('Epic')).toBeNull()
+    expect(within(screen.getByRole('dialog', { name: 'Create ticket' })).queryByLabelText('Epic')).toBeNull()
     await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: 'An epic' } })
     await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
     await waitFor(() => expect(posts).toHaveLength(1))

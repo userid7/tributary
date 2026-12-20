@@ -3,13 +3,14 @@
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import Popover from '../ui/Popover.svelte'
+  import EpicFilter from './EpicFilter.svelte'
   import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
   import { filters as t, list as c } from '../app/strings/ticketList.js'
 
   // The filter row of the ticket list (SPEC 17.5): status category (open by default), status,
-  // assignee (me, none, a person), type, priority, label, and the sort. `filters` is the object the
+  // assignee (me, none, a person), type, priority, label, epic, and the sort. `filters` is the object the
   // address holds; `onchange(next)` gets a new one with the changed key set or removed.
-  let { filters, statuses = [], fields = [], columns = [], oncolumns = undefined, onchange, onclear = undefined, sorts = Object.keys(t.sorts) } = $props()
+  let { spaceKey = undefined, epics = undefined, filters, statuses = [], fields = [], columns = [], oncolumns = undefined, onchange, onclear = undefined, sorts = Object.keys(t.sorts) } = $props()
 
   let columnsOpen = $state(false)
   // `fields` are the custom fields of the space: each select gets a filter, and any can be a column.
@@ -48,6 +49,7 @@
   <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={pick('type')} />
   <Select label={t.priority} options={priorityOptions} value={filters.priority ?? ''} onchange={pick('priority')} />
   <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  {#if spaceKey}<EpicFilter {spaceKey} {epics} value={filters.epic ?? ''} onchange={pick('epic')} />{/if}
   {#each selects as f (f.id)}
     <Select label={f.name} options={fieldOptions(f)} value={filters[`field:${f.id}`] ?? ''} onchange={pick(`field:${f.id}`)} />
   {/each}
