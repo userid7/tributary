@@ -71,8 +71,8 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    min-height: var(--row-h);
-    padding: var(--s-2) 0;
+    min-height: calc(var(--btn-h) + 2px);
+    padding: var(--s-1) 0;
     margin-bottom: -1px;
     background: none;
     border: 0;

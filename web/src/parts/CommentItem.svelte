@@ -200,7 +200,7 @@
     width: var(--avatar-md);
     height: var(--avatar-md);
     border: 1px solid var(--line);
-    border-radius: var(--r-1);
+    border-radius: var(--r-2);
   }
 
   .gone {
