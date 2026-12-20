@@ -75,6 +75,15 @@ describe('router', () => {
     expect(matchRoute(routes, '/unknown')).toBeNull()
   })
 
+  it('a trailing * matches the bare path and everything below it', () => {
+    const wild = [{ path: '/s/:key/tickets/*', component: Space }]
+    expect(matchRoute(wild, '/s/eng/tickets')).toEqual({ component: Space, params: { key: 'eng' } })
+    expect(matchRoute(wild, '/s/eng/tickets/board')?.params).toEqual({ key: 'eng' })
+    expect(matchRoute(wild, '/s/eng/tickets/sprints/3')?.params).toEqual({ key: 'eng' })
+    expect(matchRoute(wild, '/s/eng/other')).toBeNull()
+    expect(matchRoute(wild, '/s/eng')).toBeNull()
+  })
+
   it('tracks route.hash and scrolls to decoded heading and block anchors on go', async () => {
     const heading = document.createElement('h2')
     heading.id = 'rollback-plan'

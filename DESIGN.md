@@ -789,6 +789,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 ## 9. Implementation notes
 
 - Ticket size tokens (M4 ticket 04): `--lozenge-h` 22 px (status lozenge), `--glyph` 12 px (status glyph in the picker), `--field-label-w` 96 px and `--field-panel-w` 300 px (ticket fields column). The activity stream line sits at `calc(var(--avatar-sm) / 2 - 1px)`, the avatar centre.
+- Board size tokens (M4 tickets 05 and 07): `--board-col-w` 240 px (a board column's minimum width), `--col-empty-h` 64 px (the dashed empty column box), `--points-h` 20 px (the points chip), `--backlog-row-h` 36 px (a backlog row) and `--chart-h` 240 px (the burndown chart's height; its width is the container's).
 
 - **Component-based** (owner, 2026-12-14). Every component in §5 is a Svelte component; screens only compose them. Structure, rules and the component catalogue: [docs/FRONTEND.md](docs/FRONTEND.md).
 - **Tokens** are CSS custom properties in `web/src/styles/tokens.css`, the only file with colour values: `:root` for light, a dark block on `[data-theme="dark"]`, plus `@media (prefers-color-scheme: dark)` when no override is set. Component styles are scoped inside each `.svelte` file.
