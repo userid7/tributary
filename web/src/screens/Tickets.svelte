@@ -9,8 +9,10 @@
     mine: () => import('./MyTickets.svelte'),
     list: () => import('./TicketList.svelte'),
     view: () => import('./Ticket.svelte'),
+    board: () => import('./Board.svelte'),
   }
-  let which = $derived(route.path === '/tickets' ? 'mine' : route.path.endsWith('/tickets') ? 'list' : 'view')
+  const tail = (path) => ({ board: 'board' })[path.split('/')[4]] // the screens under /s/:key/tickets/: board, backlog, sprints
+  let which = $derived(route.path === '/tickets' ? 'mine' : /^\/s\/[^/]+\/t\//.test(route.path) ? 'view' : (tail(route.path) ?? 'list'))
   let Screen = $state(null)
 
   $effect(() => {
