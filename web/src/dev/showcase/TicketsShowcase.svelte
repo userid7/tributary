@@ -9,6 +9,8 @@
   import StatusPicker from '../../parts/StatusPicker.svelte'
   import TicketSubtasks from '../../parts/TicketSubtasks.svelte'
   import TicketActivity from '../../parts/TicketActivity.svelte'
+  import CreateTicketDialog from '../../parts/CreateTicketDialog.svelte'
+  import Button from '../../ui/Button.svelte'
   import { typeOrder, priorityOrder } from '../../app/strings/tickets.js'
 
   const now = Math.floor(Date.now() / 1000)
@@ -37,6 +39,9 @@
   const ok = async () => ({ ok: true })
   const fail = async () => ({ ok: false, message: 'An epic cannot belong to an epic.' })
   const slow = () => new Promise(() => {})
+  let createOpen = $state(false)
+  let subtaskOpen = $state(false)
+  let failOpen = $state(false)
   let filters = $state({ category: 'open' })
   let sort = $state('updated')
   const items = [
@@ -129,7 +134,20 @@
     <TicketActivity items={items.slice(2)} status="partial" />
     <TicketActivity items={[]} />
   </div>
+
+  <div class="group">
+    <h3>CreateTicketDialog: new ticket, sub-task (parent named), creation that fails (text kept)</h3>
+    <div class="row">
+      <Button onclick={() => (createOpen = true)}>Create ticket</Button>
+      <Button onclick={() => (subtaskOpen = true)}>Add sub-task</Button>
+      <Button onclick={() => (failOpen = true)}>Create ticket that fails</Button>
+    </div>
+  </div>
 </section>
+
+<CreateTicketDialog bind:open={createOpen} spaceKey="eng" {statuses} oncreate={ok} />
+<CreateTicketDialog bind:open={subtaskOpen} spaceKey="eng" {statuses} parent={{ key: 'ENG-42', title: 'Sample ticket 42' }} oncreate={ok} />
+<CreateTicketDialog bind:open={failOpen} spaceKey="eng" {statuses} oncreate={async () => ({ ok: false })} />
 
 <style>
   .panel {

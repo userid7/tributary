@@ -1,0 +1,138 @@
+<script>
+  import Dialog from '../ui/Dialog.svelte'
+  import Input from '../ui/Input.svelte'
+  import Textarea from '../ui/Textarea.svelte'
+  import Select from '../ui/Select.svelte'
+  import Button from '../ui/Button.svelte'
+  import ChoiceGroup from '../ui/ChoiceGroup.svelte'
+  import FormAlert from '../ui/FormAlert.svelte'
+  import AssigneePicker from './AssigneePicker.svelte'
+  import { typeName, priorityName, priorityOrder } from '../app/strings/tickets.js'
+  import { create as t } from '../app/strings/ticketCreate.js'
+
+  // The create ticket dialog (DESIGN 5.25). `parent` ({ key, title }) makes it a sub-task of that
+  // ticket. `oncreate(body)` answers { ok, message? }. What was typed stays when the dialog closes,
+  // so Escape never loses it; it is cleared after a ticket is created.
+  let { open = $bindable(false), spaceKey, statuses = [], me = undefined, parent = undefined, oncreate } = $props()
+
+  let type = $state('task')
+  let title = $state('')
+  let markdown = $state('')
+  let statusId = $state('')
+  let assignee = $state(null)
+  let priority = $state('medium')
+  let labels = $state('')
+  let points = $state('')
+  let due = $state('')
+  let titleError = $state(undefined)
+  let pointsError = $state(undefined)
+  let alert = $state(undefined)
+  let busy = $state(false)
+
+  let heading = $derived(parent ? t.subtaskTitle(parent.key) : t.title)
+  let typeOptions = $derived(
+    (parent ? ['subtask'] : ['task', 'story', 'bug', 'epic']).map((value) => ({ value, label: typeName(value) })),
+  )
+  let statusOptions = $derived(statuses.map((s) => ({ value: String(s.id), label: s.name })))
+  let priorityOptions = priorityOrder.map((value) => ({ value, label: priorityName(value) }))
+  let effectiveType = $derived(parent ? 'subtask' : type)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy) return
+    alert = undefined
+    titleError = title.trim() ? undefined : t.titleMissing
+    pointsError = !points.trim() || /^\d+(\.\d)?$/.test(points.trim()) ? undefined : t.pointsInvalid
+    if (titleError || pointsError) return
+    const body = { title: title.trim(), type: effectiveType, priority }
+    if (markdown.trim()) body.markdown = markdown
+    if (statusId) body.status_id = Number(statusId)
+    if (assignee) body.assignee = assignee
+    const list = labels.split(/[\s,]+/).filter(Boolean)
+    if (list.length) body.labels = list
+    if (points.trim()) body.points = Number(points)
+    if (due) body.due = due
+    if (parent) body.parent = parent.key
+    busy = true
+    const res = await oncreate(body)
+    busy = false
+    if (res.ok) {
+      title = markdown = labels = points = due = ''
+      assignee = null
+      priority = 'medium'
+      open = false
+    } else {
+      alert = { title: t.failTitle, message: res.message || t.failOffline }
+    }
+  }
+</script>
+
+<Dialog bind:open title={heading}>
+  <form class="form" onsubmit={submit} novalidate>
+    {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
+    {#if parent}
+      <p class="parent">{t.parent(parent.key, parent.title)}</p>
+    {:else}
+      <ChoiceGroup label={t.type} options={typeOptions} bind:value={type} />
+    {/if}
+    <Input label={t.name} autocomplete="off" bind:value={title} error={titleError} required />
+    <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} />
+    <div class="grid">
+      {#if statusOptions.length}
+        <Select label={t.status} options={statusOptions} bind:value={statusId} placeholder={t.statusDefault} />
+      {/if}
+      <Select label={t.priority} options={priorityOptions} bind:value={priority} />
+      <Input label={t.points} bind:value={points} error={pointsError} />
+      <Input label={t.due} type="date" bind:value={due} />
+    </div>
+    <Input label={t.labels} hint={t.labelsHint} bind:value={labels} />
+    {#if assignee}
+      <p class="assigned">
+        {t.assignedTo(assignee)}
+        <Button size="mini" variant="ghost" onclick={() => (assignee = null)}>{t.removeAssignee}</Button>
+      </p>
+    {:else}
+      <AssigneePicker {spaceKey} {me} onpick={(u) => (assignee = u)} />
+    {/if}
+    <div class="actions">
+      <Button variant="ghost" onclick={() => (open = false)}>{t.cancel}</Button>
+      <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
+    </div>
+  </form>
+</Dialog>
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-3);
+  }
+
+  .parent,
+  .assigned {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s-2);
+  }
+
+  @media (max-width: 639px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

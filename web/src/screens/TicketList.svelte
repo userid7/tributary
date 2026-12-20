@@ -12,7 +12,7 @@
   import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { list as t } from '../app/strings/ticketList.js'
-  import { filtersFromSearch, searchFromFilters, apiQuery, isFiltered, nextSort } from '../app/tickets.js'
+  import { filtersFromSearch, searchFromFilters, apiQuery, isFiltered, nextSort, watchCreateKey, createTicket } from '../app/tickets.js'
 
   let { params } = $props()
 
@@ -28,6 +28,8 @@
   let moreFailed = $state(false)
   let Filters = $state(null)
   let Table = $state(null)
+  let CreateDialog = $state(null)
+  let createOpen = $state(false)
 
   let enc = $derived(encodeURIComponent(params.key))
   let path = $derived(`/s/${enc}/tickets`)
@@ -90,12 +92,20 @@
     }
   }
 
+  function openCreate() {
+    if (!canEdit || !enabled) return
+    createOpen = true
+    if (!CreateDialog) import('../parts/CreateTicketDialog.svelte').then((m) => (CreateDialog = m.default))
+  }
+
   const change = (next) => go(`${path}${searchFromFilters(next)}`, { replace: true })
   const clear = () => change({ category: 'open' })
 
   $effect(() => {
     loadBase(params.key)
   })
+
+  $effect(() => watchCreateKey(openCreate))
 
   $effect(() => {
     if (status === 'ready' && enabled) loadList(params.key, filters)
@@ -124,7 +134,10 @@
     {:else if status === 'error'}
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => loadBase(params.key) }} />
     {:else}
-      <h1 class="title">{t.heading}</h1>
+      <div class="title-row">
+        <h1 class="title">{t.heading}</h1>
+        {#if enabled && canEdit}<Button variant="primary" onclick={openCreate}>{t.createTicket}</Button>{/if}
+      </div>
       {#if !enabled}
         <EmptyState
           title={t.offTitle}
@@ -147,7 +160,7 @@
           {#if narrowed}
             <EmptyState cause={t.filteredEmpty} action={{ label: t.clearFilters, onclick: clear }} />
           {:else}
-            <EmptyState title={t.emptyTitle} cause={canEdit ? t.emptyEditor : t.emptyViewer} />
+            <EmptyState title={t.emptyTitle} cause={canEdit ? t.emptyEditor : t.emptyViewer} action={canEdit ? { label: t.createTicket, variant: 'primary', onclick: openCreate } : undefined} />
           {/if}
         {:else if Table}
           <Table {rows} sort={filters.sort ?? 'rank'} order={filters.order} onsort={(key) => change(nextSort(filters, key))} />
@@ -160,6 +173,10 @@
     {/if}
   </main>
 </div>
+
+{#if CreateDialog && enabled}
+  <CreateDialog bind:open={createOpen} spaceKey={params.key} {statuses} me={session.user?.username} oncreate={(body) => createTicket(params.key, body)} />
+{/if}
 
 <style>
   .space-shell {
@@ -174,6 +191,14 @@
     flex-direction: column;
     gap: var(--s-4);
     padding: var(--main-pad-top) var(--main-pad-x);
+  }
+
+  .title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
   }
 
   .title {

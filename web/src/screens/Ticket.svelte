@@ -5,6 +5,7 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
+  import { watchCreateKey, createTicket } from '../app/tickets.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/bar.js'
@@ -28,6 +29,9 @@
   let PageComments = $state(null)
   let AttachmentsPanel = $state(null)
   let merge = $state(null)
+  let CreateDialog = $state(null)
+  let createOpen = $state(false)
+  let createParent = $state(undefined)
   let partial = $state(false) // versions or comments could not be read
   let c = $state(null) // the PageContent strings, loaded with it
 
@@ -95,6 +99,14 @@
     return { ok: false, message: res.status === 0 || res.status >= 500 ? (await import('../app/strings/ticketView.js')).fields.saveFailed : res.message }
   }
 
+  // `c` makes a ticket; Add sub-task makes one under this ticket.
+  function openCreate(parent) {
+    if (!canEdit || status !== 'ready') return
+    createParent = parent
+    createOpen = true
+    if (!CreateDialog) import('../parts/CreateTicketDialog.svelte').then((m) => (CreateDialog = m.default))
+  }
+
   function addAttachment(att) {
     if (!att || (page.attachments ?? []).some((a) => a.id === att.id)) return
     page = { ...page, attachments: [att, ...(page.attachments ?? [])] }
@@ -104,6 +116,8 @@
   $effect(() => {
     load(params.number)
   })
+
+  $effect(() => watchCreateKey(() => openCreate(undefined)))
 </script>
 
 <Header
@@ -155,7 +169,7 @@
             <p class="muted">{t.noText}</p>
           {/if}
           {#if Subtasks && (ticket.type !== 'subtask')}
-            <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} />
+            <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} canAdd={canEdit} onadd={() => openCreate({ key: ticket.key, title: page.title })} />
           {/if}
           {#if AttachmentsPanel}
             <AttachmentsPanel
@@ -176,6 +190,10 @@
     {/if}
   </main>
 </div>
+
+{#if CreateDialog && canEdit}
+  <CreateDialog bind:open={createOpen} spaceKey={params.key} {statuses} me={session.user?.username} parent={createParent} oncreate={(body) => createTicket(params.key, body)} />
+{/if}
 
 <style>
   .space-shell {

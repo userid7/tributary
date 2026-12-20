@@ -1,4 +1,8 @@
 // Ticket helpers shared by the list, My tickets and the ticket view (SPEC 17.5). No markup.
+import { api } from './api.js'
+import { go } from './router.svelte.js'
+import { isTypingTarget } from './shortcuts.js'
+import { pushToast } from '../ui/toast.svelte.js'
 
 const FILTER_KEYS = ['category', 'status', 'assignee', 'type', 'priority', 'label', 'sort', 'order']
 
@@ -42,4 +46,28 @@ export function nextSort(f, key, fallback = 'rank') {
   if (sort !== key) return { ...f, sort: key, order: undefined }
   const order = f.order ?? naturalOrder[sort]
   return { ...f, sort: key, order: order === 'asc' ? 'desc' : 'asc' }
+}
+
+/** `c` opens the create dialog on ticket screens, unless the person is typing or a dialog is open. */
+export function watchCreateKey(open) {
+  const onKey = (e) => {
+    if (e.key !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+    e.preventDefault()
+    open()
+  }
+  window.addEventListener('keydown', onKey)
+  return () => window.removeEventListener('keydown', onKey)
+}
+
+/** POST a new ticket; on success a toast names it and the ticket opens. Answers { ok, message? }. */
+export async function createTicket(spaceKey, body) {
+  const res = await api.post(`/api/spaces/${encodeURIComponent(spaceKey)}/tickets`, body)
+  if (!res.ok) return { ok: false, message: res.status === 0 || res.status >= 500 ? undefined : res.message }
+  const { ticket } = res.data
+  const { create } = await import('./strings/ticketCreate.js')
+  pushToast({ message: create.created(ticket.key) })
+  go(ticketPath(spaceKey, ticket.number))
+  return { ok: true }
 }

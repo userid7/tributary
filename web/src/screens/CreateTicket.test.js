@@ -1,0 +1,127 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import App from '../App.svelte'
+import { route } from '../app/router.svelte.js'
+import { session } from '../app/session.svelte.js'
+import { clearTreeCache } from '../app/spaceTree.svelte.js'
+import { clearToasts } from '../ui/toast.svelte.js'
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const me = { id: 2, username: 'bob', display_name: 'Bob', is_site_admin: false }
+const now = Math.floor(Date.now() / 1000)
+const statuses = [
+  { id: 1, name: 'To do', category: 'todo', position: 0 },
+  { id: 4, name: 'Done', category: 'done', position: 3 },
+]
+const created = { page: { id: 9, kind: 'ticket', space_key: 'eng', title: 'New', slug: 'new', html: '', role: 'editor', attachments: [] }, ticket: { key: 'ENG-54', number: 54, type: 'task', status: statuses[0], labels: [], subtasks: [], assignee: null, reporter: null, priority: 'medium' }, events: [] }
+
+let posts
+
+function open(path, { role = 'editor', post = () => json(201, created), tickets = [] } = {}) {
+  session.status = 'in'
+  session.user = me
+  posts = []
+  globalThis.fetch = vi.fn(async (url, init) => {
+    if (url === '/api/me') return json(200, { user: me })
+    if (url === '/api/spaces/eng') return json(200, { space: { key: 'eng', name: 'Engineering', role } })
+    if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled: true, prefix: 'ENG' })
+    if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
+    if (url === '/api/spaces/eng/tickets' && init?.method === 'POST') {
+      posts.push(JSON.parse(init.body))
+      return post()
+    }
+    if (url.startsWith('/api/spaces/eng/tickets?')) return json(200, { tickets, next_cursor: null })
+    if (url === '/api/spaces/eng/tickets/54') return json(200, created)
+    if (url === '/api/spaces/eng/tickets/42')
+      return json(200, { ...created, page: { ...created.page, id: 7, title: 'Parent ticket', slug: 'parent-ticket' }, ticket: { ...created.ticket, key: 'ENG-42', number: 42 } })
+    if (url.endsWith('/versions')) return json(200, { versions: [], next_cursor: null })
+    if (url.endsWith('/comments')) return json(200, { comments: [] })
+    return json(404, { code: 'not_found', message: 'x' })
+  })
+  history.replaceState(null, '', path)
+  route.path = path
+  route.search = ''
+  route.hash = ''
+  return render(App)
+}
+
+describe('Create ticket', () => {
+  beforeEach(() => {
+    clearTreeCache()
+    clearToasts()
+    document.body.innerHTML = ''
+  })
+
+  it('creates a ticket from the button and opens it', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    expect(dialog).toBeTruthy()
+    await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: ' Fix login ' } })
+    await fireEvent.input(screen.getByLabelText('Description'), { target: { value: 'Steps' } })
+    await fireEvent.input(screen.getByLabelText('Labels'), { target: { value: 'auth, web' } })
+    await fireEvent.input(screen.getByLabelText('Points'), { target: { value: '3' } })
+    await fireEvent.click(screen.getByRole('radio', { name: 'Bug' }))
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toEqual({ title: 'Fix login', type: 'bug', priority: 'medium', markdown: 'Steps', labels: ['auth', 'web'], points: 3 })
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/t/54'))
+    await screen.findByText('Created ENG-54.')
+    await screen.findByRole('heading', { level: 1, name: 'New' })
+  })
+
+  it('asks for a title and sends nothing', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    await screen.findByRole('dialog')
+    const buttons = screen.getAllByRole('button', { name: 'Create ticket' })
+    await fireEvent.click(buttons.at(-1))
+    await screen.findByText('Give the ticket a title.')
+    expect(posts).toEqual([])
+  })
+
+  it('keeps what was typed and shows the server reason or the connection line when it fails', async () => {
+    let n = 0
+    open('/s/eng/tickets', { post: () => (++n === 1 ? json(422, { code: 'invalid', message: 'Tickets are turned off in this space.' }) : json(500, { code: 'storage', message: 'x' })) })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    await fireEvent.input(await screen.findByLabelText(/^Title/), { target: { value: 'Keep me' } })
+    const submit = () => fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+    await submit()
+    expect((await screen.findByRole('alert')).textContent).toContain('Tickets are turned off in this space.')
+    await submit()
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Your text is kept. Check your connection and try again.'))
+    expect(screen.getByLabelText(/^Title/).value).toBe('Keep me')
+    expect(location.pathname).toBe('/s/eng/tickets')
+  })
+
+  it('c opens the dialog, but not while typing, with a dialog open, or for a viewer', async () => {
+    const a = open('/s/eng/tickets')
+    await screen.findByLabelText('Label')
+    const label = screen.getByLabelText('Label')
+    label.focus()
+    await fireEvent.keyDown(label, { key: 'c' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    label.blur()
+    await fireEvent.keyDown(document.body, { key: 'c' })
+    await screen.findByRole('dialog', { name: 'Create ticket' })
+    a.unmount()
+    document.body.innerHTML = ''
+    open('/s/eng/tickets', { role: 'viewer' })
+    await screen.findByLabelText('Label')
+    await fireEvent.keyDown(document.body, { key: 'c' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create ticket' })).toBeNull()
+  })
+
+  it('Add sub-task opens it under the ticket with the parent key and a Sub-task type', async () => {
+    open('/s/eng/t/42')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add sub-task' }))
+    await screen.findByRole('dialog', { name: 'Add a sub-task to ENG-42' })
+    expect(screen.getByText('Parent: ENG-42 Parent ticket')).toBeTruthy()
+    await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: 'Write tests' } })
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ title: 'Write tests', type: 'subtask', parent: 'ENG-42' })
+  })
+})
