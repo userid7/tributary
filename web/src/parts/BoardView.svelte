@@ -4,6 +4,7 @@
   import BoardColumn from './BoardColumn.svelte'
   import BoardFilters from './BoardFilters.svelte'
   import ColumnTabs from './ColumnTabs.svelte'
+  import CompleteSprintDialog from './CompleteSprintDialog.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
@@ -31,7 +32,6 @@
   let target = $state(null)
   let phoneColumn = $state(null)
   let CreateDialog = $state(null)
-  let CompleteDialog = $state(null)
   let createOpen = $state(false)
   let completeOpen = $state(false)
 
@@ -108,10 +108,7 @@
     if (!CreateDialog) import('./CreateTicketDialog.svelte').then((m) => (CreateDialog = m.default))
   }
 
-  async function openComplete() {
-    completeOpen = true
-    if (!CompleteDialog) CompleteDialog = (await import('./CompleteSprintDialog.svelte')).default
-  }
+  const openComplete = () => (completeOpen = true)
 
   async function complete(moveTo) {
     const res = await api.post(`${spaceApi(spaceKey)}/sprints/${active.id}/close`, { move_to: moveTo })
@@ -186,8 +183,8 @@
 {#if CreateDialog}
   <CreateDialog bind:open={createOpen} {spaceKey} {statuses} me={session.user?.username} oncreate={(body) => createTicket(spaceKey, body)} />
 {/if}
-{#if CompleteDialog && active}
-  <CompleteDialog bind:open={completeOpen} sprint={active} totals={active.totals} planned={sprints.filter((s) => s.state === 'planned')} oncomplete={complete} />
+{#if active}
+  <CompleteSprintDialog bind:open={completeOpen} sprint={active} totals={active.totals} planned={sprints.filter((s) => s.state === 'planned')} oncomplete={complete} />
 {/if}
 
 <style>

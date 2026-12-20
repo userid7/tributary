@@ -16,10 +16,12 @@
   let { ticket, targets = [], canMove = false, dragging = false, dnd = undefined, onmove = undefined } = $props()
 
   let open = $state(false)
+  let el = $state(null)
+  $effect(() => (el ? drag(el, () => dnd) : undefined))
   let labels = $derived(ticket.labels ?? [])
 </script>
 
-<div class="row" data-item={ticket.key} data-dragging={dragging ? 'true' : undefined} data-menu={open ? 'open' : undefined} use:drag={dnd}>
+<div class="row" data-item={ticket.key} data-dragging={dragging ? 'true' : undefined} data-menu={open ? 'open' : undefined} bind:this={el}>
   {#if canMove}<span class="grip" aria-hidden="true" title={t.grip}>⋮⋮</span>{/if}
   <TicketTypeIcon type={ticket.type} />
   <TicketKey ticketKey={ticket.key} />

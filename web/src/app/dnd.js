@@ -1,5 +1,7 @@
-// Drag with pointer events (mouse, touch, pen), no package. A Svelte action for the thing you pick up:
-//   use:drag={{ enabled, onstart(key), ontarget(target | null), ondrop(target), onend() }}
+// Drag with pointer events (mouse, touch, pen), no package. For the thing you pick up, from an effect
+// (not a Svelte action: the action runtime would sit in the shared first load):
+//   $effect(() => (el ? drag(el, () => ({ enabled, onstart(key), ontarget(target | null), ondrop(target), onend() })) : undefined))
+// The options come from a function, read at each event, so they can change in the middle of a drag.
 // The dragged node carries `data-item="<key>"`. Anything it can be dropped on is an element with
 // `data-drop="<container id>"` that holds `[data-item]` children. A target is
 // { container, index, before, after }: `index` counts the container's items without the dragged one,
@@ -23,8 +25,8 @@ export function findTarget(x, y, dragged) {
   return { container: box.dataset.drop, index, before: items[index]?.dataset.item ?? null, after: items[index - 1]?.dataset.item ?? null }
 }
 
-export function drag(node, initial) {
-  let o = initial
+export function drag(node, options) {
+  const opts = () => options() ?? {}
   let s = null // the press in progress: { id, x, y, touch, active, ghost, dx, dy, target, timer }
 
   const blockScroll = (e) => s?.active && e.cancelable && e.preventDefault()
@@ -65,14 +67,14 @@ export function drag(node, initial) {
     s.dx = s.x - r.left
     s.dy = s.y - r.top
     s.active = true
-    o.onstart?.(node.dataset.item)
+    opts().onstart?.(node.dataset.item)
     place(s.x, s.y)
   }
 
   function place(x, y) {
     s.ghost.style.transform = `translate(${x - s.dx}px, ${y - s.dy}px)`
     s.target = findTarget(x, y, node)
-    o.ontarget?.(s.target)
+    opts().ontarget?.(s.target)
   }
 
   function finish(dropped) {
@@ -82,9 +84,9 @@ export function drag(node, initial) {
     s = null
     if (!was.active) return
     was.ghost.remove()
-    o.ontarget?.(null)
-    if (dropped && was.target) o.ondrop?.(was.target)
-    o.onend?.()
+    opts().ontarget?.(null)
+    if (dropped && was.target) opts().ondrop?.(was.target)
+    opts().onend?.()
     // The browser fires a click after the pointer goes up; that click must not open the card.
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
@@ -113,7 +115,7 @@ export function drag(node, initial) {
   const onKey = (e) => e.key === 'Escape' && s && finish(false)
 
   function onDown(e) {
-    if (!o?.enabled || s || e.button > 0 || e.isPrimary === false || e.target.closest?.(SKIP)) return
+    if (!opts().enabled || s || e.button > 0 || e.isPrimary === false || e.target.closest?.(SKIP)) return
     const touch = e.pointerType === 'touch' || e.pointerType === 'pen'
     s = { id: e.pointerId, x: e.clientX, y: e.clientY, touch, active: false }
     if (touch) s.timer = setTimeout(() => s && !s.active && start(), HOLD)
@@ -124,14 +126,9 @@ export function drag(node, initial) {
   node.addEventListener('dragstart', blockNative) // a link would start the browser's own drag
   node.addEventListener('contextmenu', (e) => s?.touch && e.preventDefault()) // a long press must not open the menu
 
-  return {
-    update(next) {
-      o = next
-    },
-    destroy() {
-      if (s) finish(false)
-      node.removeEventListener('pointerdown', onDown)
-      node.removeEventListener('dragstart', blockNative)
-    },
+  return () => {
+    if (s) finish(false)
+    node.removeEventListener('pointerdown', onDown)
+    node.removeEventListener('dragstart', blockNative)
   }
 }

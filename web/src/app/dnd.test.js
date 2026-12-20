@@ -18,7 +18,7 @@ function build(opts) {
     return col
   })
   const cards = Object.fromEntries([...document.querySelectorAll('[data-item]')].map((c) => [c.dataset.item, c]))
-  const handle = Object.fromEntries(Object.entries(cards).map(([k, c]) => [k, drag(c, opts)]))
+  const handle = Object.fromEntries(Object.entries(cards).map(([k, c]) => [k, drag(c, () => opts)]))
   return { cols, cards, handle }
 }
 

@@ -16,11 +16,13 @@
   let { ticket, statuses = [], first = false, last = false, canMove = false, dragging = false, dnd = undefined, onmove = undefined } = $props()
 
   let open = $state(false)
+  let el = $state(null)
+  $effect(() => (el ? drag(el, () => dnd) : undefined))
   let others = $derived(statuses.filter((s) => s.id !== ticket.status.id))
   let labels = $derived(ticket.labels ?? [])
 </script>
 
-<div class="card" data-item={ticket.key} data-dragging={dragging ? 'true' : undefined} data-menu={open ? 'open' : undefined} use:drag={dnd}>
+<div class="card" data-item={ticket.key} data-dragging={dragging ? 'true' : undefined} data-menu={open ? 'open' : undefined} bind:this={el}>
   <a class="title" href={ticketPath(ticket.space_key, ticket.number)} draggable="false">{ticket.title}</a>
   {#if labels.length}
     <ul class="labels" aria-label={t.labels}>

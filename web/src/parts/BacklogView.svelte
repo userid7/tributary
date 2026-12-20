@@ -1,6 +1,8 @@
 <script>
   import { untrack } from 'svelte'
   import SprintBox from './SprintBox.svelte'
+  import SprintDialog from './SprintDialog.svelte'
+  import CompleteSprintDialog from './CompleteSprintDialog.svelte'
   import TicketsNav from './TicketsNav.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -27,8 +29,6 @@
   let draggingKey = $state(null)
   let target = $state(null)
   let CreateDialog = $state(null)
-  let SprintDialog = $state(null)
-  let CompleteDialog = $state(null)
   let createOpen = $state(false)
   let sprintOpen = $state(false)
   let completeOpen = $state(false)
@@ -99,10 +99,9 @@
     onend: () => (draggingKey = null),
   })
 
-  async function openSprint(mode, sprint = null) {
+  function openSprint(mode, sprint = null) {
     dialog = { mode, sprint }
     sprintOpen = true
-    if (!SprintDialog) SprintDialog = (await import('./SprintDialog.svelte')).default
   }
 
   async function saveSprint(values) {
@@ -120,10 +119,7 @@
     return { ok: true }
   }
 
-  async function openComplete() {
-    completeOpen = true
-    if (!CompleteDialog) CompleteDialog = (await import('./CompleteSprintDialog.svelte')).default
-  }
+  const openComplete = () => (completeOpen = true)
 
   async function complete(moveToId) {
     const res = await api.post(`${spaceApi(spaceKey)}/sprints/${active.id}/close`, { move_to: moveToId })
@@ -197,11 +193,9 @@
 {#if CreateDialog}
   <CreateDialog bind:open={createOpen} {spaceKey} {statuses} me={session.user?.username} oncreate={(body) => createTicket(spaceKey, body)} />
 {/if}
-{#if SprintDialog}
-  <SprintDialog bind:open={sprintOpen} mode={dialog.mode} sprint={dialog.sprint} onsubmit={saveSprint} />
-{/if}
-{#if CompleteDialog && active}
-  <CompleteDialog bind:open={completeOpen} sprint={active} totals={totalsOf(inBox(active))} {planned} oncomplete={complete} />
+<SprintDialog bind:open={sprintOpen} mode={dialog.mode} sprint={dialog.sprint} onsubmit={saveSprint} />
+{#if active}
+  <CompleteSprintDialog bind:open={completeOpen} sprint={active} totals={totalsOf(inBox(active))} {planned} oncomplete={complete} />
 {/if}
 
 <style>
