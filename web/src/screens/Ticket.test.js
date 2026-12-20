@@ -41,7 +41,7 @@ const sprintRows = [
 let calls
 let patches
 
-function open({ role = 'editor', ticket = () => json(200, body(role)), patch = (b) => json(200, (() => { const d = body(role); Object.assign(d.ticket, b.points !== undefined ? { points: b.points } : {}); return d })()) } = {}) {
+function open({ role = 'editor', children = () => json(200, { tickets: [], next_cursor: null }), ticket = () => json(200, body(role)), patch = (b) => json(200, (() => { const d = body(role); Object.assign(d.ticket, b.points !== undefined ? { points: b.points } : {}); return d })()) } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
@@ -58,6 +58,7 @@ function open({ role = 'editor', ticket = () => json(200, body(role)), patch = (
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
     if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return json(200, { tickets: epicRows, next_cursor: null })
     if (url === '/api/spaces/eng/sprints') return json(200, { sprints: sprintRows })
+    if (url.startsWith('/api/spaces/eng/tickets?epic=ENG-42')) return children()
     if (url === '/api/spaces/eng/pages/7/versions')
       return json(200, { versions: [{ version: 2, author: 'Ed', via: null, summary: '', created_at: now - 100 }, { version: 1, author: 'Ed', via: null, summary: '', created_at: now - 900 }], next_cursor: null })
     if (url === '/api/spaces/eng/pages/7/comments')
@@ -203,6 +204,31 @@ describe('Ticket view', () => {
     expect(screen.getByText('Sprint 14')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Edit sprint' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Edit epic' })).toBeNull()
+  })
+
+  it('an epic lists its tickets with the progress, and says so when there are none or they cannot load', async () => {
+    const row = (n, status, points) => ({ id: 400 + n, key: `ENG-${n}`, number: n, space_key: 'eng', title: `Child ${n}`, type: 'task', status, points })
+    const epicTicket = () => json(200, body('editor', { type: 'epic', epic: null }))
+    const a = open({ ticket: epicTicket, children: () => json(200, { tickets: [row(50, statuses[2], 2), row(51, statuses[0], 6)], next_cursor: null }) })
+    const section = await screen.findByRole('region', { name: 'Tickets in this epic' })
+    await waitFor(() => expect(section.textContent).toContain('1 of 2 done, 2 of 8 points'))
+    expect(within(section).getByRole('link', { name: 'Child 51' }).getAttribute('href')).toBe('/s/eng/t/51')
+    expect(screen.queryByRole('button', { name: 'Edit epic' })).toBeNull()
+    a.unmount()
+    document.body.innerHTML = ''
+    const b = open({ ticket: epicTicket })
+    await screen.findByText('No tickets in this epic yet.')
+    b.unmount()
+    document.body.innerHTML = ''
+    open({ ticket: epicTicket, children: () => json(500, { code: 'storage', message: 'x' }) })
+    await screen.findByText("Couldn't load the tickets of this epic.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('a task has no epic ticket list', async () => {
+    open()
+    await screen.findByRole('region', { name: 'Ticket fields' })
+    expect(screen.queryByRole('region', { name: 'Tickets in this epic' })).toBeNull()
   })
 
   it('a sub-task names its parent in the header with a link', async () => {

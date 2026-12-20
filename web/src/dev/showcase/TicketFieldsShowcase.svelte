@@ -1,6 +1,9 @@
 <script>
   import EpicPicker from '../../parts/EpicPicker.svelte'
   import SprintPicker from '../../parts/SprintPicker.svelte'
+  import EpicProgress from '../../parts/EpicProgress.svelte'
+  import EpicList from '../../parts/EpicList.svelte'
+  import EpicTickets from '../../parts/EpicTickets.svelte'
 
   const todo = { id: 1, name: 'To do', category: 'todo' }
   const epics = [
@@ -12,6 +15,17 @@
     { id: 4, name: 'Sprint 15', state: 'planned' },
   ]
   const none = () => {}
+  const done = { id: 4, name: 'Done', category: 'done' }
+  const rows = [
+    { id: 401, key: 'ENG-50', number: 50, type: 'task', title: 'Write the form (sample)', status: done, points: 2 },
+    { id: 402, key: 'ENG-51', number: 51, type: 'bug', title: 'Fix the redirect (sample)', status: todo, points: 6 },
+  ]
+  const epicRows = epics.map((e, i) => ({ ...e, number: [5, 9][i] }))
+  const stats = { total: 9, done: 4, points: 30, donePoints: 12 }
+  const progress = {
+    'ENG-5': { status: 'ready', stats },
+    'ENG-9': { status: 'loading' },
+  }
 </script>
 
 <section class="panel">
@@ -36,6 +50,32 @@
       <div class="cell"><SprintPicker {sprints} current={{ id: 2, name: 'Sprint 13' }} onpick={none} /></div>
       <div class="cell"><SprintPicker status="loading" onpick={none} /></div>
       <div class="cell"><SprintPicker status="error" onpick={none} onretry={none} /></div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>EpicProgress: with points, no points, no tickets, loading, error</h3>
+    <div class="row">
+      <div class="cell"><EpicProgress {stats} label="Progress of ENG-5" /></div>
+      <div class="cell"><EpicProgress stats={{ total: 3, done: 2, points: 0, donePoints: 0 }} label="Progress of ENG-9" /></div>
+      <div class="cell"><EpicProgress stats={{ total: 0, done: 0, points: 0, donePoints: 0 }} label="Progress of ENG-12" /></div>
+      <div class="cell"><EpicProgress status="loading" label="Progress" /></div>
+      <div class="cell"><EpicProgress status="error" label="Progress" /></div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>EpicList (Epics screen): one epic ready, one still loading, one that failed</h3>
+    <EpicList epics={[...epicRows, { ...epicRows[0], id: 212, key: 'ENG-12', number: 12, title: 'Reporting (sample)' }]} spaceKey="eng" progress={{ ...progress, 'ENG-12': { status: 'error' } }} />
+  </div>
+
+  <div class="group">
+    <h3>EpicTickets (an epic's ticket view): ready, empty, loading, error</h3>
+    <div class="row">
+      <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" {rows} /></div>
+      <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" rows={[]} /></div>
+      <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" status="loading" /></div>
+      <div class="cell wide"><EpicTickets spaceKey="eng" epicKey="ENG-5" status="error" onretry={none} /></div>
     </div>
   </div>
 </section>
@@ -88,5 +128,10 @@
 
   .cell {
     width: var(--field-panel-w);
+  }
+
+  .cell.wide {
+    width: var(--content-max);
+    max-width: 100%;
   }
 </style>
