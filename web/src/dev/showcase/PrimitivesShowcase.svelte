@@ -115,7 +115,7 @@
 <section class="panel">
   <h2>IconButton</h2>
   <p class="note">
-    34 px square ghost buttons (44 px on touch) with required label (aria-label and title), pressed, expanded, and disabled states.
+    32 px square ghost buttons (44 px on touch) with required label (aria-label and title), pressed, expanded, and disabled states.
   </p>
   <div class="row">
     <IconButton icon="bell" label="Notifications" onclick={() => pushToast({ message: 'Opened notifications.' })} />
