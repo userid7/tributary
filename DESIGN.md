@@ -710,6 +710,14 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - Sort headers are on Key, Priority, Points and Updated; the Sort by select in the filter row also offers Rank and Due date.
 - Done is the Show filter's "Done"; the filter row has no custom field filters yet.
 
+**Built in M4 tickets 05 and 07, and where it differs from the text above**
+- **Keyboard move** is a menu on each card and row, not Space and arrow keys: **Move** on a card (Move to <status>, Move up, Move down) and **Move to** on a backlog row (each other sprint, the Backlog). It shows on hover and focus, always on touch. A live region still announces a move ("ENG-42 moved to In progress, position 2 of 3."). A failed move shows an inline alert with a Dismiss button (the server's reason for a refusal), not a toast.
+- **Avatar** is the 24 px one from the primitives, not 22 px. A card has no "Mentions you" chip (list rows carry no mention data) and a backlog row has no epic chip (rows carry only `epic_id`); the board has no epic filter. Both wait for the epics ticket.
+- **Phone:** the column tabs are as drawn; drag still works by a long press, and the Move menu is the sure way.
+- **Backlog:** the API keeps no order inside a sprint or the backlog, so a drop is onto a box (outlined in `--action`), with no insertion line. Starting a sprint always opens a dialog with the dates (prefilled), so the dates are checked and the server's reason can be shown in one place. The sprint name in a box header links to the sprint report; the Board's sprint header has a Sprint report link.
+- **Burndown** has no hover tooltip: **Show as table** is how exact numbers are read. When "Left" and "Ideal" would land on top of each other they are pushed 14 px apart.
+- **Board size:** up to 1,000 tickets load; past that a note asks for a filter.
+
 **Ticket list, epics and activity** reuse existing parts: the List screen is a data table (§5.17) with sortable headers (`aria-sort`, a chevron on the sorted column); the Epics screen shows each epic with a progress bar (`--action` on a `--sunken` track, 6 px, `--r-1`) and the words "4 of 9 done, 12 of 30 points"; the ticket activity list uses the streams motif (§3) with an avatar for people's actions and a 22 px event glyph on the line for field changes.
 
 ## 6. States (R-27)
