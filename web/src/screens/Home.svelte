@@ -46,6 +46,12 @@
     }
   })
 
+  // "Assigned to you": after Home has rendered, and it draws nothing when nothing is assigned.
+  let Assigned = $state(null)
+  $effect(() => {
+    if (status === 'ready' && spaces.length && !Assigned) import('../parts/AssignedTickets.svelte').then((m) => (Assigned = m.default))
+  })
+
   const openUnread = (n) => import('../app/inbox.js').then((m) => m.markRead([n.id]))
 
   async function loadRecent() {
@@ -161,6 +167,7 @@
           {/if}
         </div>
         <SpaceList {spaces} label={t.heading} />
+        {#if Assigned}<Assigned />{/if}
       </section>
 
       <section class="recent-col" aria-labelledby="recent-heading">

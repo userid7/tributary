@@ -118,6 +118,7 @@ describe('Home recent changes', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     as(member, (url) => {
       if (url === '/api/spaces') return json(200, { spaces })
+      if (url.startsWith('/api/tickets/mine')) return json(200, { tickets: [] })
       if (url === '/api/recent') return new Promise(() => {})
     })
     render(App)
@@ -130,6 +131,7 @@ describe('Home recent changes', () => {
     let recentCalls = 0
     as(member, (url) => {
       if (url === '/api/spaces') return json(200, { spaces })
+      if (url.startsWith('/api/tickets/mine')) return json(200, { tickets: [] })
       if (url === '/api/recent') {
         recentCalls++
         return recentCalls === 1

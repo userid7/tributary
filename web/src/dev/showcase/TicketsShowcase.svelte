@@ -9,6 +9,7 @@
   import StatusPicker from '../../parts/StatusPicker.svelte'
   import TicketSubtasks from '../../parts/TicketSubtasks.svelte'
   import TicketActivity from '../../parts/TicketActivity.svelte'
+  import AssignedBlock from '../../parts/AssignedBlock.svelte'
   import CreateTicketDialog from '../../parts/CreateTicketDialog.svelte'
   import Button from '../../ui/Button.svelte'
   import { typeOrder, priorityOrder } from '../../app/strings/tickets.js'
@@ -133,6 +134,13 @@
     <TicketActivity items={items.slice(2)} status="loading" />
     <TicketActivity items={items.slice(2)} status="partial" />
     <TicketActivity items={[]} />
+  </div>
+
+  <div class="group">
+    <h3>AssignedBlock (Home): ready, error; renders nothing when empty or loading</h3>
+    <AssignedBlock status="ready" items={rows} />
+    <AssignedBlock status="error" onretry={() => {}} />
+    <AssignedBlock status="ready" items={[]} />
   </div>
 
   <div class="group">

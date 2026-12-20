@@ -56,3 +56,12 @@ export const mine = {
   back: 'Your spaces',
   tableLabel: 'Tickets assigned to you',
 }
+
+export const assigned = {
+  heading: 'Assigned to you',
+  viewAll: 'All my tickets',
+  errorTitle: "Couldn't load your tickets.",
+  error: 'Your spaces and recent changes still work.',
+  retry: 'Try again',
+  listLabel: 'Tickets assigned to you',
+}
