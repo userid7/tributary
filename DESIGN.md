@@ -1,8 +1,8 @@
 # Tributary design system
 
-Status: **proposed direction, v0.1 (2026-12-14).** The agent wrote this direction at the owner's request, from the owner's answers below. Agent-written direction tends toward generic taste, so treat every choice here as a proposal to react to, not a settled brand. Things to replace are marked `[DECIDE]`.
+Status: **v1.0, owner approved 2026-12-20.** Direction "Reed" with a serif wordmark, picked on the M4 design board (https://claude.ai/artifact/UsNipBLHDwKkqAXs1PDyN5; a copy is in `.scratch/m4-work-tracking/design/board.html`). The v0.1 direction (Atkinson Hyperlegible, Kingfisher blue and orange) is in git history before this change.
 
-**M4 restyle (owner, 2026-12-20):** the current look is fine but reads as an open-source project. M4 makes it more professional and elegant, with the density, hierarchy and polish of Confluence and Jira, while keeping Tributary's own identity: no Atlassian blue, logo, icons or copied screens (R-30: the owner asked for the reference; the brand stays ours). Font, colour, density and the app frame (sidebar, header, section headers, tables) are all open. The direction is picked from a design board that shows 2 or 3 options on the same real screens, including the new ticket screens (SPEC §17); this file is rewritten when the owner approves one. Until then the v0.1 direction below stands.
+**M4 restyle, decided (owner, 2026-12-20):** v0.1 was fine but read as an open-source project. The owner compared four directions on the same screens (Estuary, Ledger, Reed, and a combined Delta) and chose **Reed unchanged, with only the "Tributary" wordmark set in Estuary's serif (Source Serif 4)**. Page and ticket titles stay in Public Sans. **R-30 owner override:** the owner asked for Confluence and Jira level density, hierarchy and polish as the reference; Tributary keeps its own identity: no Atlassian blue (#0052CC / #0C66E4 family), logo, icons or copied screens. Every token keeps its v0.1 name and only its value changes (§4), so the restyle is mostly `tokens.css` plus components (ticket 03).
 
 Product and data rules live in [`docs/SPEC.md`](docs/SPEC.md). This file covers only how Tributary looks, sounds and behaves.
 
@@ -13,33 +13,33 @@ Product and data rules live in [`docs/SPEC.md`](docs/SPEC.md). This file covers 
 - **Personality:** precise, reliable, knowledgeable.
 - **Feel:** like a good code editor, but easy for non-technical people. Developers, product and QA should all understand a screen in one look.
 - **Theme:** light and dark, with a toggle.
-- **Reference feeling:** Confluence, but fresher and more modern. Same mental model (spaces, a tree, pages). Not the same look.
-- **Logo:** the word "Tributary" for now.
+- **Reference feeling:** Confluence and Jira level density, hierarchy and polish (M4), with Tributary's own colour, type and screens. Same mental model (spaces, a tree, pages, a board). Not the same look.
+- **Logo:** the word "Tributary" in Source Serif 4 600 (§5.2). No drawn mark yet.
 
 ### Design Read
 
-> Reading this as: a daily-use knowledge workspace (an app, not a landing page) for mixed teams of developers, product and QA, in a calm, precise, editorial-tool style, dial **ENERGY 1 / RHYTHM 2 / MOTION 1**.
+> Reading this as: a daily-use knowledge and work-tracking app (not a landing page) for mixed teams of developers, product and QA, in a calm, structured, public-service-tool style, dial **ENERGY 1 / RHYTHM 2 / MOTION 1**.
 
 | Dial | Value | Why |
 |---|---|---|
 | ENERGY | 1, calm | People spend hours inside it. The content is the loud part, not the chrome. |
-| RHYTHM | 2, consistent with a few breaks | Every screen shares one shell. The page view, the diff and the inbox each get their own composition, because they do different jobs. |
+| RHYTHM | 2, consistent with a few breaks | Every screen shares one shell. The page view, the board, the diff and the inbox each get their own composition, because they do different jobs. |
 | MOTION | 1, hover and focus only | Motion costs attention in a tool you read in. State changes are instant or near-instant. |
 
 ### What Tributary is not
 
-- **Not a Confluence clone (R-30).** We keep the *structure* people know: spaces, a left page tree, breadcrumbs, a content column. We do not take its colour (Atlassian blue), its icons or its typography.
+- **Not a Confluence or Jira clone (R-30, owner override recorded above).** We keep the *structure* people know: spaces, a left tree, breadcrumbs, a content column, a board with status columns. We do not take Atlassian's colour, icons, typography or screens.
 - **Not "AI-looking".** No gradients, glow, sparkle icons or "AI" badges. Agents are first-class here, so they are shown plainly, as people's tools, with a text label (see §5.3).
 
 ## 2. Principles
 
 Each one is a tie-breaker for a design argument.
 
-1. **The page is the product.** Chrome steps back. Each screen has one focal point: the page text, the diff, or the notification you came for.
+1. **The page is the product.** Chrome steps back. Each screen has one focal point: the page text, the board, the diff, or the notification you came for.
 2. **Readable in one look.** Every screen answers three questions without scrolling: *Where am I?* (breadcrumbs), *What is this?* (title and status), *Who touched it and when?* (actor line).
 3. **Humans and agents are both visible, and never confused.** Every change says who made it. Work done through an API key carries the key mark (§5.3), which names the key. It is never hidden, and it is never dressed up.
 4. **Quiet until it is about you.** Ordinary activity is neutral grey and ink. Only things addressed to *you* (mentions, unread notifications) use the accent colour.
-5. **Precise feedback.** Every action says what happened ("Saved as version 14"), and every empty or failed screen says why and what to do next.
+5. **Precise feedback.** Every action says what happened ("Saved as version 14", "Created ENG-54"), and every empty or failed screen says why and what to do next.
 
 ## 3. Identity motif: streams
 
@@ -48,226 +48,248 @@ Each one is a tie-breaker for a design argument.
 - **Page tree:** children hang off a vertical line from their parent, like tributaries joining a river. The line shows nesting depth better than indentation alone, which matters in deep trees.
 - **History timeline:** versions sit on one vertical line. Versions made by an agent join the line from a short side branch, so a glance down the history shows where agents contributed.
 - **Comment threads:** replies hang off their parent comment with the same line.
+- **Ticket activity (M4):** field changes, versions and comments of a ticket sit on one line, each with its avatar or a small event glyph on the line (§5.25).
 
 **Rules:**
 - 1 px only, colour `--line`.
 - Square ends, no curves, no animation.
-- Use it only where it shows real structure (tree, lineage, thread). It is never decoration. A line that connects nothing gets removed (R-31).
+- Use it only where it shows real structure (tree, lineage, thread, activity). It is never decoration. A line that connects nothing gets removed (R-31).
 
 ## 4. Foundations
 
 ### 4.1 Colour
 
-**Palette logic (R-29): two core colours, one accent, plus neutrals.**
+**Palette logic (R-29): one core colour, tinted neutrals, one accent.**
 
 | Role | Name | Why |
 |---|---|---|
-| Core 1 | **Kingfisher blue** (`--action`) | The bright river blue of the kingfisher, the bird that lives on riverbanks. Used for everything you can act on: links, primary buttons, focus, selected tree item. Brighter and fresher than a navy, and clearly not Confluence blue. |
-| Core 2 | **Slate** (cool neutrals) | White work surface with cool greys tuned toward the Kingfisher blue. Crisp and calm for all-day use. Chosen over the warm "Silt" set (owner, 2026-12-14), which read as a notebook rather than a work tool. |
-| Accent | **Kingfisher orange** (`--accent`) | The bird's orange breast. Used only for "this is for you": the unread count, mentions of you, your unread inbox rows. Nowhere else. Blue and orange stay distinct for colour-blind readers. |
+| Core | **Reed green** (`--action`) | Reed grows at the river's edge, and it has nothing in common with Atlassian blue. Used for everything you can act on: links, primary buttons, focus, the selected sidebar row, the In progress lozenge. |
+| Neutrals | **Sedge** (greys with a slight green tilt) | White work surface, a tinted sidebar and board columns, greys tuned toward the reed so the whole screen reads as one family. |
+| Accent | **Berry** (`--accent`) | Reed's complement, so "this is for you" can never be mistaken for an action. Used only for the unread count, mentions of you, your unread inbox rows and the "Mentions you" chip on a card. Nowhere else. |
 
-**Semantic colours** (green and red) appear only in diffs and alert boxes. They are never decoration.
+**Semantic colours:** green (`--add-*`) only in diffs and the TIP alert, and red (`--del-*`) only in diffs, the CAUTION alert, destructive text, the high and highest priority icons and the bug type icon. The diff green is yellower than reed so an insertion is never read as a selection. Neither is ever decoration.
+
+**Done is grey, not green:** the Done status lozenge is `--ink-muted` with `--surface` text. Finished work recedes, and it does not compete with the reed core. No new token is needed for it.
+
+Every token keeps its v0.1 name. The "was" column is the v0.1 value, so ticket 03 changes values, not names.
 
 #### Light theme
 
-| Token | Hex | Use |
-|---|---|---|
-| `--surface` | `#FFFFFF` | Content area, header, inputs, menus |
-| `--chrome` | `#F6F7F8` | Sidebar, search field, small tags |
-| `--sunken` | `#F0F2F4` | Code blocks, inline code, table header, avatars |
-| `--hover` | `#EEF1F3` | Hover and open state of rows, icon buttons, ghost buttons |
-| `--line` | `#E1E5E8` | Dividers, stream lines, card edges (decorative only) |
-| `--line-strong` | `#8A949C` | Input and button borders (3.09:1 on white, meets the 3:1 non-text rule) |
-| `--ink` | `#161B1F` | Body text, titles |
-| `--ink-muted` | `#57616A` | Metadata, timestamps, labels, icons at rest |
-| `--sel-bg` / `--sel-line` | `#E3F1F6` / `#BFDDE8` | Selected tree row, pressed toolbar button, NOTE alert |
-| `--action` | `#0A6A86` | Links, primary button background, focus ring, selected tree item |
-| `--action-hover` | `#08576E` | Hover on primary |
-| `--on-action` | `#FFFFFF` | Text on primary buttons |
-| `--accent` | `#C2541A` | Unread badge background |
-| `--on-accent` | `#FFFFFF` | Text on unread badge |
-| `--accent-tint` / `--accent-ink` | `#FBE7DA` / `#8C3A0E` | Mention-of-you chip, unread inbox row |
-| `--add-bg` / `--add-ink` | `#E3F1E4` / `#1F5A2A` | Diff insertions, TIP alert |
-| `--del-bg` / `--del-ink` | `#F8E1E0` / `#8B1E1E` | Diff deletions, CAUTION alert, destructive button text |
+| Token | Hex | Was | Use |
+|---|---|---|---|
+| `--surface` | `#FFFFFF` | `#FFFFFF` | Content area, header, inputs, menus, board cards |
+| `--chrome` | `#F5F6F2` | `#F6F7F8` | Sidebar, board columns, small tags |
+| `--sunken` | `#EDEFEA` | `#F0F2F4` | Search field, code blocks, inline code, table header, avatars, points chip, To do lozenge, chart and progress tracks |
+| `--hover` | `#E7EBE3` | `#EEF1F3` | Hover and open state of rows, icon buttons, ghost buttons, editable field values |
+| `--line` | `#DCE0D8` | `#E1E5E8` | Dividers, stream lines, card and panel edges, section header hairlines (decorative only) |
+| `--line-strong` | `#848C80` | `#8A949C` | Input and button borders, card hover border (3.47:1 on surface, 3.20:1 on chrome) |
+| `--ink` | `#1A1D18` | `#161B1F` | Body text, titles, the wordmark |
+| `--ink-muted` | `#586054` | `#57616A` | Metadata, labels, icons at rest; Done lozenge background |
+| `--sel-bg` / `--sel-line` | `#E3EFE4` / `#BFD8C3` | `#E3F1F6` / `#BFDDE8` | Selected sidebar and tree row, In progress lozenge, pressed toolbar button, NOTE alert |
+| `--action` | `#2F6B3F` | `#0A6A86` | Links, primary button, focus ring, selected row text, progress fill |
+| `--action-hover` | `#24552F` | `#08576E` | Hover on primary |
+| `--on-action` | `#FFFFFF` | `#FFFFFF` | Text on primary buttons and the space tile |
+| `--accent` | `#B02E66` | `#C2541A` | Unread badge, unread marker |
+| `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text on the unread badge |
+| `--accent-tint` / `--accent-ink` | `#F8E3EC` / `#861F4C` | `#FBE7DA` / `#8C3A0E` | Mention-of-you chip, unread inbox row, "Mentions you" card chip |
+| `--accent-line` | `#E9B7CC` | `#ECC2A8` | Edge of a highlighted comment (decorative) |
+| `--add-bg` / `--add-ink` / `--add-line` | `#E8F2DA` / `#2E5516` / `#C5DDA8` | `#E3F1E4` / `#1F5A2A` / `#B8DAB9` | Diff insertions, TIP alert |
+| `--del-bg` / `--del-ink` / `--del-line` | `#F8E1E0` / `#8B1E1E` / `#E8BCB9` | unchanged | Diff deletions, CAUTION alert, destructive text, high priority and bug icons |
+| `--shadow-float` | `0 8px 24px rgb(26 29 24 / 0.10), 0 1px 2px rgb(26 29 24 / 0.06)` | same with `22 27 31` | Menus, dialogs, toasts, the key tooltip, a card being dragged |
+| `--backdrop` | `rgb(26 29 24 / 0.35)` | `rgb(22 27 31 / 0.35)` | Dialog backdrop |
 
 #### Dark theme
 
-| Token | Hex |
-|---|---|
-| `--surface` | `#151A1E` |
-| `--chrome` | `#0F1316` |
-| `--sunken` | `#0F1316` |
-| `--hover` | `#1E252A` |
-| `--line` | `#262E34` |
-| `--line-strong` | `#65717A` (3.50:1 on surface) |
-| `--ink` | `#E5E9EC` |
-| `--ink-muted` | `#98A3AB` |
-| `--sel-bg` / `--sel-line` | `#12313B` / `#1D4756` |
-| `--action` | `#4FB8D6` |
-| `--action-hover` | `#74C8E0` |
-| `--on-action` | `#06222B` |
-| `--accent` | `#F08A4B` |
-| `--on-accent` | `#1F0D03` |
-| `--accent-tint` / `--accent-ink` | `#3B2414` / `#F5A877` |
-| `--add-bg` / `--add-ink` | `#17311D` / `#9FD8A8` |
-| `--del-bg` / `--del-ink` | `#3A1A1A` / `#F2A7A7` |
+| Token | Hex | Was |
+|---|---|---|
+| `--surface` | `#141813` | `#151A1E` |
+| `--chrome` | `#10130F` | `#0F1316` |
+| `--sunken` | `#1B2019` | `#0F1316` |
+| `--hover` | `#21271F` | `#1E252A` |
+| `--line` | `#293026` | `#262E34` |
+| `--line-strong` | `#687265` (3.58:1 on surface, 3.73:1 on chrome) | `#65717A` |
+| `--ink` | `#E4E9E1` | `#E5E9EC` |
+| `--ink-muted` | `#A0A99B` | `#98A3AB` |
+| `--sel-bg` / `--sel-line` | `#1C3322` / `#2D4D35` | `#12313B` / `#1D4756` |
+| `--action` | `#86C795` | `#4FB8D6` |
+| `--action-hover` | `#A3D6AE` | `#74C8E0` |
+| `--on-action` | `#0B1F10` | `#06222B` |
+| `--accent` | `#EE7FAE` | `#F08A4B` |
+| `--on-accent` | `#2A0716` | `#1F0D03` |
+| `--accent-tint` / `--accent-ink` | `#3A1A28` / `#F4A9C8` | `#3B2414` / `#F5A877` |
+| `--accent-line` | `#6A2E48` | `#613C22` |
+| `--add-bg` / `--add-ink` / `--add-line` | `#1E3115` / `#B5D99A` / `#3A5428` | `#17311D` / `#9FD8A8` / `#285432` |
+| `--del-bg` / `--del-ink` / `--del-line` | `#3A1A1A` / `#F2A7A7` / `#632C2C` | unchanged |
+| `--shadow-float` / `--backdrop` | unchanged | `0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line)` / `rgb(0 0 0 / 0.6)` |
 
-The old Silt values are in git history (before 2026-12-14) and on the canvas's "Neutrals: Slate or Silt" board.
+In dark, `--sunken` is no longer the same as `--chrome`: the search field, code and tracks sit a step above the sidebar, so they stay visible on it.
 
 **Why dark is not the default:** Tributary is for reading and writing documents, and most of its users are not developers. The theme follows the operating system setting (`prefers-color-scheme`), and a toggle in the header overrides it, remembered per browser (R-21, R-34).
 
 #### Measured contrast (WCAG AA)
 
-Checked with the antislop contrast tool on 2026-12-14.
+Checked with the antislop contrast checker on 2026-12-20. Text needs 4.5:1; rows marked 3:1 are non-text parts.
 
-| Pair | Ratio | Result |
+| Pair | Light | Dark |
 |---|---|---|
-| ink on surface (light) | 17.35 | pass |
-| ink-muted on surface (light) | 6.32 | pass |
-| ink-muted on chrome (light) | 5.89 | pass |
-| ink-muted on sunken (light) | 5.63 | pass |
-| ink-muted on hover (light) | 5.57 | pass |
-| action on surface (light) | 6.14 | pass |
-| action on chrome (light) | 5.73 | pass |
-| action on sunken (light) | 5.47 | pass |
-| action on sel-bg (light) | 5.32 | pass |
-| on-action on action (light) | 6.14 | pass |
-| on-action on action-hover (light) | 8.08 | pass |
-| on-accent on accent (light) | 4.59 | pass |
-| accent-ink on accent-tint (light) | 6.43 | pass |
-| add-ink on add-bg (light) | 7.04 | pass |
-| del-ink on del-bg (light) | 7.31 | pass |
-| line-strong on surface (light, non-text) | 3.09 | pass 3:1 |
-| ink on surface (dark) | 14.35 | pass |
-| ink on chrome (dark) | 15.29 | pass |
-| ink-muted on surface (dark) | 6.81 | pass |
-| ink-muted on chrome (dark) | 7.25 | pass |
-| ink-muted on hover (dark) | 6.03 | pass |
-| action on surface (dark) | 7.64 | pass |
-| action on chrome (dark) | 8.14 | pass |
-| action on sel-bg (dark) | 5.99 | pass |
-| on-action on action (dark) | 7.20 | pass |
-| on-action on action-hover (dark) | 8.72 | pass |
-| accent on surface (dark) | 7.04 | pass |
-| on-accent on accent (dark) | 7.56 | pass |
-| accent-ink on accent-tint (dark) | 7.42 | pass |
-| add-ink on add-bg (dark) | 8.61 | pass |
-| del-ink on del-bg (dark) | 8.09 | pass |
-| line-strong on surface (dark, non-text) | 3.50 | pass 3:1 |
+| ink on surface (also the wordmark) | 17.03 | 14.57 |
+| ink on chrome | 15.69 | 15.19 |
+| ink on sel-bg | 14.38 | 11.02 |
+| ink on accent-tint | 13.94 | 12.55 |
+| ink-muted on surface | 6.53 | 7.39 |
+| ink-muted on chrome | 6.02 | 7.70 |
+| ink-muted on sunken | 5.64 | 6.82 |
+| ink-muted on hover | 5.41 | 6.29 |
+| ink-muted on sel-bg | 5.51 | 5.59 |
+| ink-muted on accent-tint | 5.35 | 6.36 |
+| action on surface | 6.37 | 9.08 |
+| action on chrome | 5.87 | 9.46 |
+| action on sunken | 5.50 | 8.38 |
+| action on sel-bg (selected row, In progress lozenge) | 5.38 | 6.87 |
+| action on accent-tint | 5.22 | 7.82 |
+| on-action on action | 6.37 | 8.72 |
+| on-action on action-hover | 8.69 | 10.50 |
+| on-accent on accent | 6.12 | 7.26 |
+| accent-ink on accent-tint | 7.43 | 8.36 |
+| surface on ink-muted (Done lozenge) | 6.53 | 7.39 |
+| add-ink on add-bg | 7.48 | 8.87 |
+| del-ink on del-bg | 7.31 | 8.09 |
+| del-ink on surface (destructive text, priority and bug icons) | 9.12 | 9.28 |
+| line-strong on surface (3:1) | 3.47 | 3.58 |
+| line-strong on chrome (3:1) | 3.20 | 3.73 |
+| accent badge on surface (3:1) | 6.12 | 7.08 |
+| accent marker on accent-tint (3:1) | 5.01 | 6.10 |
+| action progress fill on sunken track (3:1) | 5.50 | 8.38 |
 
-Added for the M3 board (unread rows, highlighted comment, error text), checked with the antislop contrast tool on 2026-12-19:
-
-| Pair | Ratio | Result |
-|---|---|---|
-| ink on accent-tint (light / dark) | 14.49 / 11.87 | pass |
-| ink-muted on accent-tint (light / dark) | 5.28 / 5.64 | pass |
-| action on accent-tint (light / dark) | 5.13 / 6.32 | pass |
-| accent marker on accent-tint (light / dark, non-text) | 3.83 / 5.83 | pass 3:1 |
-| accent badge on surface (light / dark, non-text) | 4.59 / 7.04 | pass 3:1 |
-| ink on sel-bg (light / dark) | 15.02 / 11.25 | pass |
-| ink-muted on sel-bg (light / dark) | 5.47 / 5.34 | pass |
-| del-ink on surface (light / dark) | 9.12 / 9.06 | pass |
-
-Still to check in M0: Mermaid's theme colours.
+Still to check in ticket 03: Mermaid's theme colours with the new values.
 
 ### 4.2 Typography
 
-**Decided (owner, 2026-12-14): Atkinson Hyperlegible Next + Atkinson Hyperlegible Mono.** Chosen over IBM Plex and Source after comparing all three in the design mock.
+**Decided (owner, 2026-12-20): Public Sans for the UI and text, Red Hat Mono for code and keys, and Source Serif 4 for the wordmark only.** Replaces Atkinson Hyperlegible Next and Mono.
 
-- **Reason:** it was designed by the Braille Institute for maximum legibility, so every letter is easy to tell apart (`Il1`, `O0`, `rn`/`m`). That fits a tool read all day by developers, product and QA alike, and it gives Tributary a clear accessibility story. Its Mono gives code, versions and API keys the code-editor precision.
-- **Licence:** SIL Open Font License.
-- **Delivery:** self-hosted WOFF2, Latin and Latin Extended subsets, embedded in the binary. Files: Next 400, 500, 700; Mono 400. Budget about 150 KB total. No font CDN (runtime network dependency, privacy).
-- **No serif.** Page titles and the wordmark get their weight from **Next 700**, not from a second family. This keeps one voice across the product.
+- **Public Sans:** made for government interfaces (USWDS). Neutral and sturdy, clear at 14 px, with tabular figures for points, dates and counts. It reads like a dependable public-service tool, which is the "professional, not open-source" feel the owner asked for.
+- **Red Hat Mono:** open, wide forms that keep keys like `ENG-101`, version numbers and API keys easy to read and copy.
+- **Source Serif 4 600, wordmark only:** one serif word gives the product a name with presence (the owner picked it from Estuary) without a second voice in the UI. It is never used for titles, headings or text.
+- **Licence:** all three are SIL Open Font License 1.1. Ship `OFL.txt` with the font files.
+- **Delivery:** self-hosted WOFF2, embedded in the binary, with `unicode-range` so the Latin Extended file loads only when a page needs it. No font CDN (runtime network dependency, privacy).
+
+**Files and budget** (sizes measured on 2026-12-20 from the Google Fonts WOFF2 builds; the packages ticket 03 installs may differ by a few KB):
+
+| Family | File | Weights used | Latin | Latin Ext | Total |
+|---|---|---|---|---|---|
+| Public Sans | one variable file (`wght` axis) | 400, 600, 700 | 26.8 KB | 18.5 KB | 45.3 KB |
+| Red Hat Mono | static | 400 | 9.7 KB | 5.7 KB | 15.4 KB |
+| Source Serif 4 | static, subset to the glyphs of "Tributary" (T r i b u t a y) | 600 | 1.9 KB | n/a | 1.9 KB |
+| **All fonts** | | | | | **62.6 KB** |
+
+That is about 35 % less than today's Atkinson set (96.7 KB in `web/dist`). Weight 500 is dropped: where v0.1 used 500 (names in actor lines and comments, unread rows), use 600. The wordmark subset is made once (fonttools `pyftsubset`, or the Google Fonts `text=` subset) and committed as a file; if the wordmark text ever changes, it is regenerated.
 
 **Where each style goes:**
-- Next 700: page titles (`h1` on the page view) and the wordmark.
-- Next 600: headings inside page content, and emphasis in the UI.
-- Mono 400: code, inline code, version numbers (`v14`), API keys, usernames in `@mentions`, the key name in the key mark's tooltip.
-- Next 400 / 500: everything else.
+- Serif 600: the wordmark "Tributary", in the header and on the sign-in pages. Nowhere else.
+- Sans 700: page and ticket titles (`h1`), headings inside page content.
+- Sans 600: UI emphasis, buttons, the selected sidebar row, field labels in forms, names in actor lines, column headers, status lozenges.
+- Mono 400: code, inline code, ticket keys (`ENG-42`), version numbers (`v14`), points, API keys, usernames in `@mentions`, the key name in the key mark's tooltip.
+- Sans 400: everything else.
 
 **Scale** (rem, base 16 px):
 
 | Token | Size / line-height | Use |
 |---|---|---|
-| `--t-title` | 2.0 / 1.2, Next 700, tracking -0.015em | Page title |
-| `--t-h2` | 1.5 / 1.3, Sans 600, tracking -0.01em | Heading 2 in page content |
-| `--t-h3` | 1.25 / 1.35, Sans 600 | Heading 3 |
-| `--t-h4` | 1.0625 / 1.4, Sans 600 | Heading 4 |
-| `--t-body` | 1.0 / 1.6, Sans 400 | Page text, comments |
-| `--t-ui` | 0.875 / 1.45, Sans 400 or 500 | Buttons, sidebar, metadata |
-| `--t-small` | 0.8125 / 1.4, Sans 400 | Timestamps, helper text |
+| `--t-wordmark` (new) | 1.3125 (21 px) / 1, Serif 600, tracking -0.015em | Header wordmark (1.0625, 17 px, in the phone header; 2.0, 32 px, on sign-in pages) |
+| `--t-title` | 1.75 / 1.2, Sans 700, tracking -0.01em | Page and ticket title |
+| `--t-h2` | 1.375 / 1.3, Sans 700 | Heading 2 in page content |
+| `--t-h3` | 1.125 / 1.35, Sans 700 | Heading 3 |
+| `--t-h4` | 1.0 / 1.4, Sans 700 | Heading 4 |
+| `--t-body` | 1.0 / 1.6, Sans 400 | Page text, comments, ticket text |
+| `--t-ui` | 0.875 / 1.45, Sans 400 or 600 | Buttons, sidebar, metadata, cards, fields |
+| `--t-small` | 0.8125 / 1.4, Sans 400 | Timestamps, helper text, lozenges, tags, keys on cards |
 | `--t-code` | 0.875 / 1.55, Mono 400 | Code |
+
+New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmark`. `--font-sans` becomes `'Public Sans', system-ui, -apple-system, sans-serif`; `--font-mono` becomes `'Red Hat Mono', ui-monospace, monospace`.
 
 **Rules:**
 - Sentence case everywhere.
 - No uppercase labels with wide letter-spacing (R-06).
 - Reading width is at most 72 characters (content column 720 px).
-- **Only the sizes in this table.** The review found seven ad-hoc sizes in the v0.1 mock; that drift is the first thing that makes a tool look unfinished.
+- **Only the sizes in this table.** Nothing below 13 px.
 - **Headings sit with what follows them:** h2 has 40 px above and 12 px below, h3 32 and 8. Equal space above and below makes headings float.
 
-### 4.3 Spacing
+### 4.3 Spacing and density
 
-A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`).
+A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchanged.
+
+| Thing | Size | Was |
+|---|---|---|
+| Page text | 16 / 1.6 | same |
+| UI text | 14 px | same |
+| Sidebar, tree and menu rows (`--row-h`) | 30 px | same |
+| Buttons (`--btn-h`) and icon buttons | 32 px (28 px mini), 44 px on touch | 34 px |
+| Header (`--header-h`) | 48 px | 52 px |
+| Table rows | 8 px top and bottom padding, 12 px sides (36 px with one line) | 12 px padding |
+| Board card padding | 12 px (`--s-3`) | new |
+| Board column gap | 12 px | new |
 
 - **Inside components:** 4 to 12.
 - **Between related blocks:** 16 to 24.
 - **Between sections of a page** (content, then backlinks, then comments): 48, with a `--line` divider. That bigger gap is the rhythm break that says "new part of the page" (RHYTHM 2).
+- **Why this density:** close to v0.1, a little tighter in lists and buttons, so current users feel at home and a sprint board still fits a laptop screen. The owner found Ledger's 13 px and 28 px rows too dense.
 
 ### 4.4 Radius, borders, elevation
 
 | Token | Value | Use |
 |---|---|---|
-| `--r-1` | 4 px | Chips, tags, tree rows, inline code, avatars, toolbar buttons |
-| `--r-2` | 6 px | Buttons, inputs, search, alert boxes, code blocks, figures |
-| `--r-3` | 8 px | Menus, popovers, dialogs, toasts |
-| none | 0 | Sidebar, header, content column, tables |
+| `--r-1` | 4 px | Chips, tags, lozenges, key chips, points chips, inline code, the key mark |
+| `--r-2` | 6 px | Buttons, inputs, search, sidebar and tree rows, avatars (rounded squares), board cards, alert boxes, code blocks, figures, the data table box |
+| `--r-3` | 8 px | Board columns, the ticket field panel, menus, popovers, dialogs, toasts |
+| none | 0 | Header, sidebar, content column |
 
-- **Why small:** sharp, small corners read as precise. Large, round corners read as playful (R-11). Nothing is pill-shaped.
-- **Borders** separate things. **Shadows** mean "floating above the page" and appear only on menus, the mention picker, dialogs and toasts (R-12). Light: `0 8px 24px rgb(22 27 31 / 0.10), 0 1px 2px rgb(22 27 31 / 0.06)`. Dark: `0 8px 24px rgb(0 0 0 / 0.45)` plus a 1 px `--line` ring, because a shadow alone disappears on a dark ground.
-- The sticky editor toolbar and save bar also float, so they carry the same shadow.
+- **Why:** 6 px on controls and cards is a little softer than v0.1 (avatars move from 4 to 6 px), friendly while staying precise (R-11). Nothing is pill-shaped; the only round shape is the unread badge.
+- **Borders** separate things. Cards on the board have a 1 px `--line` border and no shadow at rest.
+- **Shadows** mean "floating above the page" and appear only on menus, pickers, dialogs, toasts, the key tooltip, the sticky editor toolbar and save bar, and a card while it is dragged (R-12). Dark adds a 1 px `--line` ring, because a shadow alone disappears on a dark ground.
 - No glass, no blur, no glow (R-10, R-13).
 
 ### 4.5 Icons
 
-- Labels come first. An icon appears only where space is tight and the meaning is universal.
+- Labels come first. An icon appears only where space is tight and the meaning is universal, or where it repeats a label (sidebar rows).
 - **The set:** a small custom inline-SVG set, drawn on a 16 px grid, 1.5 px stroke, square caps and mitred joins. The square ends echo the stream lines and avoid the rounded "default library" look (R-04).
-- **Phase 1 list (12 icons):**
-  - search
-  - bell (notifications)
-  - eye / eye-off (watch)
-  - comment
-  - paperclip (attachment)
-  - clock (history)
-  - chevron (tree expand)
-  - plus (new page)
-  - pencil (edit)
-  - trash
-  - gear (settings)
-  - sun / moon (theme)
-  - key (the key mark on work done through an API key, §5.3; added 2026-12-19)
+- **Phase 1 icons:** search, bell, eye / eye-off, comment, paperclip, clock, chevron, plus, pencil, trash, gear, sun / moon, key (the key mark, §5.3).
+- **Added for M4 (sidebar and tickets):** board (three columns), backlog (stacked lines), list (table), epics (stacked layers, never a lightning bolt), sliders (space settings), home, spaces, my tickets (person), menu, filter, copy, more (⋯), check, drag grip (six dots).
+  - **Type icons:** task (checked square), story (bookmark), bug (`--del-ink`), epic (layers), sub-task (two linked squares).
+  - **Priority icons:** highest (double chevron up), high (chevron up), medium (two bars), low (chevron down), lowest (double chevron down); highest and high in `--del-ink`, the rest `--ink-muted`.
+  - **Status glyphs:** ring (To do category), half-filled circle (In progress category), check (Done category).
 - No sparkles, robots or magic wands for agents. The key glyph names the mechanism (an API key), not a claim about who or what was on the other end; its tooltip and accessible name carry the words (§5.3).
-- **Decided 2026-12-15: the custom set, no Phosphor.** The design boards already draw icons in this style, 12 to 14 paths is little work, and it adds no dependency. The `Icon` primitive holds every path inline in one file; ⋯ (more), check, close and copy may be added the same way when a screen needs them. Recorded by the lead while the owner was away, open for the owner to reverse (ticket 06).
+- Every icon that stands alone has an `aria-label` and a `title`; icons next to a word are `aria-hidden`.
 
 ### 4.6 Motion (MOTION 1)
 
 - Allowed:
   - `120ms ease-out` on colour, background and border for hover, focus and press
   - `160ms` opacity for menus opening
-  - nothing else
+  - nothing else (a dragged card follows the pointer; it does not animate into place)
 - No entrance animations, no skeleton shimmer, no pulsing (R-19).
 - With `prefers-reduced-motion: reduce`, all transitions are `0ms`.
 
-### 4.7 Layout grid
+### 4.7 App frame
 
-| Part | Size |
+| Part | Size and look |
 |---|---|
-| Header | 52 px tall, `--surface`, 1 px `--line` bottom |
-| Sidebar | 264 px, `--chrome`, 1 px `--line` right |
+| Header | 48 px, `--surface`, 1 px `--line` bottom. Left to right: the serif wordmark, the search field (centred, up to 420 px), theme toggle, bell with the berry badge, avatar menu (§5.2). |
+| Sidebar | 248 px (`--sidebar-w`), `--chrome`, 1 px `--line` right. Space header, then labelled sections, then the foot rows (below). |
 | Content column | 720 px max |
 | Right rail | 224 px, 56 px gap from the content, sticky |
-| Main padding | 24 px top, 40 px sides (16 px under 860 px) |
+| Main padding | 20 px top, 32 px sides (16 px under 860 px) |
 
-All spacing comes from the 4 px scale in §4.3. Rows in the sidebar are 30 px tall, buttons 34 px, icon buttons 34 px square.
+**Sidebar contents, top to bottom:**
+1. **Space header:** a 32 px `--action` tile (`--r-2`) with the space's first letter in `--on-action`, the space name (15 px, 600, `--ink`) and "Space · 42 pages" (13 px, `--ink-muted`). A 1 px `--line` under it. The tile and name open the space switcher.
+2. **Tickets** section (only when tickets are on, SPEC §17): Board (with the active sprint's name on the right, muted), Backlog, List, Epics.
+3. **Pages** section with a New page (+) icon button, then the page tree (§5.4).
+4. **Foot**, above a 1 px `--line`: Recent changes, Trash, Space settings (space admins only).
+
+- **Section headers** in the sidebar: 13 px, 600, `--ink-muted`, sentence case, 18 px above, a 1 px `--line` hairline under them with 6 px between. This hairline is what gives the frame its structure without a darker column.
+- **Rows:** 30 px, 8 px side padding, `--r-2`, a 16 px icon in `--ink-muted` before every nav label, `--hover` on hover. Selected: `--sel-bg`, `--action` text and icon, weight 600; a count or sprint name on the right turns `--action` too.
+- **Section headers in content** (right rail blocks, "Sub-tasks", "Activity", ticket field groups): `--t-ui`, 600, `--ink-muted`, 8 px below.
+- **Tables:** see §5.17 (filled `--sunken` header row, 36 px rows).
+- **Tabs** (Board / Backlog / List / Epics, settings tabs): 34 px, `--ink-muted` text; selected `--action` text, weight 600, 2 px `--action` bottom border.
 
 ## 5. Components
 
@@ -279,27 +301,27 @@ Every component below has written states. "Default, hover, focus, active, disabl
 
 | Variant | Look | Use |
 |---|---|---|
-| Primary | `--action` background, `--on-action` text | **One per screen:** Edit page in the page view, Save page in the editor, Create page in dialogs |
-| Secondary | `--surface` background, `--line-strong` border, `--ink` text | Cancel, Post comment, Mark all read |
+| Primary | `--action` background, `--on-action` text, weight 600 | **One per screen:** Edit page in the page view, Save page in the editor, Create ticket on the board, Create page in dialogs |
+| Secondary | `--surface` background, `--line-strong` border, `--ink` text | Cancel, Post comment, Mark all read, Complete sprint |
 | Ghost | No border, `--ink-muted` text, `--hover` background on hover | Watch, History, Reply, Copy, Open full size |
-| Icon | 34 px square, ghost look, `aria-label` and `title` | More actions (⋯), theme, bell |
+| Icon | 32 px square, ghost look, `aria-label` and `title` | More actions (⋯), theme, bell |
 | Destructive | Secondary look with `--del-ink` text | Move to trash. Always followed by a confirm. |
 
-- Height 34 px on desktop (28 px "mini" inside figures, toasts and comment rows), **44 px tap target on touch** (R-03).
+- Height 32 px on desktop (28 px "mini" inside figures, toasts and comment rows), **44 px tap target on touch** (R-03). Corners `--r-2`.
 - Every button has a visible hover state. A control that does not react to the pointer reads as broken.
 - Labels are verb + object: "Save page", "Create API key", "Restore this version". Never "Submit", "OK" or "Get started" (R-15).
 - No arrows on buttons (R-08).
 
 ### 5.2 Header (app shell)
 
-Left to right:
-1. Wordmark "Tributary" (Atkinson Next 700, 17 px, `--ink`), which links home
-2. Search field, centred, up to 420 px, on `--chrome`, with a `/` key hint (`/` focuses it)
+48 px, `--surface`, 1 px `--line` bottom, 16 px side padding. Left to right:
+1. **Wordmark and logo:** "Tributary" in Source Serif 4 600 (`--font-wordmark`, `--t-wordmark`: 21 px, tracking -0.015em, `--ink`), which links home. This is the logo for now (owner, 2026-12-20). It is text, not an image, so it follows the theme; its accessible name is "Tributary, home". 17 px in the phone header.
+2. Search field, centred, up to 420 px, on `--sunken` with a 1 px `--line` border and `--r-2`, with a `/` key hint (`/` focuses it)
 3. Theme toggle
 4. Bell with unread count (a `--accent` badge, shown only when the count is above 0). The bell is a link to the Inbox, not a popover (§5.24).
 5. Avatar menu
 
-The space switcher lives at the top of the sidebar: a 28 px `--action` tile with the space's first letter, the space name, and its page count.
+The space switcher lives at the top of the sidebar: a 32 px `--action` tile with the space's first letter, the space name, and its page count (§4.7).
 
 The avatar is the user's **initials** on `--sunken`, never a generated face (R-23).
 
@@ -311,21 +333,21 @@ Shown under every page title, on every version, comment and notification. It is 
 Edited by Hanan Abiyyi [key] · v14 · 2 hours ago
 ```
 
-- **Name:** `--ink`, weight 500.
+- **Name:** `--ink`, weight 600.
 - **Key mark** (replaces the "via Claude Code" tag, owner feedback 2026-12-19): when the change came through an API key, a small key glyph sits right after the name. It says "this wasn't typed by hand in the web app" without taking a line of text.
-  - **Look:** the §4.5 key icon, 14 px, `--ink-muted`, inside a 20 px borderless button (`--r-1`); hover and open: `--hover` background, `--ink` glyph. No border at rest: a `--line-strong` outline measured 2.58:1 on `--accent-tint` and 2.67:1 on `--sel-bg` in light (2.90 and 2.75 in dark), under the 3:1 non-text bar on unread and highlighted rows. The glyph itself is `--ink-muted`, which passes 3:1 on every background it sits on (5.28 on `--accent-tint`, 5.47 on `--sel-bg`, 5.89 on `--chrome` in light; 5.64, 5.34 and 7.25 in dark).
+  - **Look:** the §4.5 key icon, 14 px, `--ink-muted`, inside a 20 px borderless button (`--r-1`); hover and open: `--hover` background, `--ink` glyph. No border at rest: a `--line-strong` outline measures 2.84:1 on `--accent-tint` and 2.93:1 on `--sel-bg` in light (3.08 and 2.71 in dark), under the 3:1 non-text bar on unread and highlighted rows (re-measured for v1.0 on 2026-12-20). The glyph itself is `--ink-muted`, which passes 3:1 on every background it sits on (5.35 on `--accent-tint`, 5.51 on `--sel-bg`, 6.02 on `--chrome` in light; 6.36, 5.59 and 7.70 in dark).
   - **Tooltip:** "Made by <key name> with <owner>'s API key." (the key name in Mono; "with your API key" on your own work). `--surface`, `--ink`, 1 px `--line`, the floating shadow, 13 px, up to 240 px wide (200 on phone), below the glyph. The audit log adds a second muted line "Agent: <client name and version>, as it named itself." because only the audit log stores the client (SPEC §13); everywhere else the key name is the agent's identity (SPEC §12).
   - **Reaching it:** hover shows the tooltip; keyboard focus shows it (`:focus-visible`); a tap or click pins it open and a second tap closes it; Escape hides it while focus stays on the glyph; blur closes it. In the app, Escape anywhere in the document closes an open tooltip, hovered or pinned (WCAG 1.4.13); the board can only show Escape on the focused glyph. On touch the hit area grows to 44 px with an invisible `::after`.
   - **Accessible name:** the button's `aria-label` is the full sentence ("Made by Claude Code with Bayu Santoso's API key"), so screen readers never depend on the tooltip, which is `aria-hidden`.
   - **Where it appears:** page actor line, History rows (with the side branch of §5.22), diff header actor lines, recent changes and search results (they use the actor line), comments and replies, inbox and Home unread rows, attachment rows when the uploader used a key, and the audit log Actor column. Every one is the same `AgentMarker` component.
-- **`v14`:** Atkinson Mono, links to that version once the history screen exists (until then plain text). Version 1 reads "Created by" instead of "Edited by".
+- **`v14`:** Red Hat Mono, links to that version once the history screen exists (until then plain text). Version 1 reads "Created by" instead of "Edited by".
 - **Time:** relative ("2 hours ago"), with the exact time in a `title` attribute and `<time datetime>`.
 
 ### 5.4 Page tree
 
-- Sits in the left sidebar on `--chrome`, 264 px wide, under the space switcher, the "Recent changes" and "Trash" links, and a "Pages" label with a New page (+) icon button.
+- Sits in the left sidebar on `--chrome`, 248 px wide, under the space header and the Tickets section, in the "Pages" section with a New page (+) icon button; Recent changes, Trash and Space settings sit in the sidebar foot (§4.7).
 - Each item is a disclosure (`<details>`) with a chevron, its title and a stream line to its children.
-- **Rows:** 30 px, `--r-1`, `--hover` on hover.
+- **Rows:** 30 px, `--r-2`, `--hover` on hover.
 - **Selected page:** `--sel-bg` row, `--action` text, weight 600, plus a 2 px `--action` mark on the stream line at that level. The mark sits on the line, so it marks real state, not decoration.
 - **Keyboard:** arrow keys move between items, Right and Left expand and collapse, Enter opens.
 - **Built in ticket 19:** `PageTree` built on `ui/Tree` (ARIA `tree`/`treeitem`/`group`, 1 px `--line` stream lines, `aria-current="page"` on the current page's link, ancestors auto-expanded). At `< 1024 px` a "Pages" button opens it as a focus-trapped drawer that closes on Escape or after a page is opened and returns focus to the button. Empty, loading (300 ms delayed skeleton rows) and error states match §6.
@@ -399,7 +421,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - the actor line ("Rina Putri", plus the key mark when the change came through an API key)
   - what happened ("mentioned you in *Deployment Guide*")
   - the time
-  - unread rows have a `--accent-tint` background, weight 500 and an 8 px square `--accent` marker, so unread never depends on the tint alone
+  - unread rows have a `--accent-tint` background, weight 600 and an 8 px square `--accent` marker, so unread never depends on the tint alone
 - **Mark all read** is a secondary button above the list.
 - Full inbox, bell and Home rules: §5.24.
 
@@ -410,13 +432,13 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - Example values are honest placeholders (`eng`, `you@company.com`), never fake people (R-38).
 - An invalid field gets a `--del-ink` border and `aria-invalid`; its message is linked by `aria-describedby`. A failed check moves focus to the first field that needs fixing.
 - A form-level failure ("Not saved") sits by the primary button in `--del-ink` with `role="alert"` and keeps everything typed. A failure that blocks the whole form uses the **form alert**: the CAUTION look (`--del-bg`, `--del-ink`, `--r-2`, warning icon) at the top of the form, a title word and one sentence naming the next step.
-- A value the user can't change (a username, a space key) is plain text in Atkinson Mono under its label, with a hint that says why. Never a disabled input.
+- A value the user can't change (a username, a space key) is plain text in Red Hat Mono under its label, with a hint that says why. Never a disabled input.
 - Each form has its own save button. A setting that applies at once (theme) has none and says so.
 - Busy buttons say what they are doing ("Saving…", "Resetting…") and ignore further clicks.
 
 ### 5.11 Secret reveal (API keys, temporary passwords)
 
-- Atkinson Mono on `--sunken`, with a "Copy key" or "Copy password" button.
+- Red Hat Mono on `--sunken`, with a "Copy key" or "Copy password" button.
 - The text "Copy it now. You won't see this key again." (or "this password") in `--ink`, not hidden in muted grey.
 
 ### 5.12 Quick switcher
@@ -437,11 +459,11 @@ Built in ticket 07: `MentionedIn` renders under `LinkedFrom` in `RightRail` (hid
 
 Login and "Choose a new password". Owner picked **Option A, column** on the canvas (board 01).
 - **No card.** One 360 px column on the `--surface` page, centred, starting about 96 px from the top (stacked from the top on phone).
-- Wordmark at title size (Next 700, 32 px), "Your team's wiki." in `--ink-muted`, then a 1 px `--line` hairline.
-- An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Kingfisher appears only on that button and the focus ring.
+- Wordmark in Source Serif 4 600 at 32 px (`--font-wordmark`), "Your team's wiki." in `--ink-muted`, then a 1 px `--line` hairline.
+- An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Reed green appears only on that button and the focus ring.
 - The help line ("Forgot your password? Ask a site admin to reset it.") sits below its own hairline.
 - Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
-- "Choose a new password" has a minimal 52 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
+- "Choose a new password" has a minimal 48 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
 - No illustration, side panel or marketing line.
 
 Built in tickets 10 and 11:
@@ -482,7 +504,7 @@ Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 
 
 ### 5.17 Data table
 
-A box with a 1 px `--line` border. Header row `--sunken`, 13 px, weight 600, `--ink-muted`. Rows have 12 px padding and `--line` dividers, no row hover (only the links and buttons inside react). Row actions sit on the right. Under 640 px the header hides and each row stacks, with each cell's column name above its value. Used by members, trash, users, groups, spaces and both audit logs.
+A box with a 1 px `--line` border and `--r-2` corners. Header row `--sunken`, 13 px, weight 600, `--ink-muted`. Rows have 8 px top and bottom and 12 px side padding (36 px with one line) and `--line` dividers, no row hover (only the links and buttons inside react). Row actions sit on the right. Under 640 px the header hides and each row stacks, with each cell's column name above its value. Used by members, trash, users, groups, spaces and both audit logs.
 
 ### 5.18 Confirming destructive actions
 
@@ -519,7 +541,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 
 ### 5.23 API keys and Connect an agent (M2)
 
-- **API keys** is a data table (§5.17) with three columns and the actions cell: **Key**, Created, Last used ("Never used" in `--ink-muted` until the first call), and Revoke. Revised 2026-12-19 (owner feedback, M2 01 board): the Key cell leads with a 28 px `--sunken` tile holding the key glyph (§4.5), then the key name (500) over one muted 13 px line "Agent: <client last seen>" (the client name without its version; for "mcp-remote" it adds ", the bridge Claude Desktop and T3 Code use"), or "No agent has connected yet" before the first call. The separate Client last seen column is gone. Revoke uses the inline confirm (§5.18): "Agents using <name> stop working at once. Their past edits keep the key mark that names <name>." One muted line under the table shows the key glyph and says "Your edits made with a key show [key] beside your name; pointing at it, tapping it or tabbing to it shows the key's name. "Agent" is the name the agent gave itself when it last connected; site admins see it in the audit log." **Connect an agent** is the one primary.
+- **API keys** is a data table (§5.17) with three columns and the actions cell: **Key**, Created, Last used ("Never used" in `--ink-muted` until the first call), and Revoke. Revised 2026-12-19 (owner feedback, M2 01 board): the Key cell leads with a 28 px `--sunken` tile holding the key glyph (§4.5), then the key name (600) over one muted 13 px line "Agent: <client last seen>" (the client name without its version; for "mcp-remote" it adds ", the bridge Claude Desktop and T3 Code use"), or "No agent has connected yet" before the first call. The separate Client last seen column is gone. Revoke uses the inline confirm (§5.18): "Agents using <name> stop working at once. Their past edits keep the key mark that names <name>." One muted line under the table shows the key glyph and says "Your edits made with a key show [key] beside your name; pointing at it, tapping it or tabbing to it shows the key's name. "Agent" is the name the agent gave itself when it last connected; site admins see it in the audit log." **Connect an agent** is the one primary.
 - **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" (Search and read pages you can open; Create, edit and move pages you can edit; Comment, watch and read your notifications; Attach files to pages) and "It can't" (Delete anything; Manage users, groups or spaces), ending "Same permissions as you, never more." Attach files was added with M3 ticket 11.
 - **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
   1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
@@ -567,7 +589,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 
 **Comments.**
 - A section under Attachments: h2 "Comments" with the count of live comments in `--ink-muted`. Threads in order of their first comment, oldest first, so a thread reads top to bottom.
-- **Comment:** 30 px initials avatar, name (500), the key mark for comments made through an API key (§5.3), relative time with the exact time in `title`, and "· Edited" in `--ink-muted` once edited (exact time in `title`). The body is Markdown rendered like pages, at body size. Under it, ghost mini text buttons: **Reply**, then **Edit** and **Delete** on your own comments; a space admin also gets **Delete** on everyone's (SPEC §8). Actions are text, not icons: the words are short and Delete must never be guessed from a glyph.
+- **Comment:** 30 px initials avatar, name (600), the key mark for comments made through an API key (§5.3), relative time with the exact time in `title`, and "· Edited" in `--ink-muted` once edited (exact time in `title`). The body is Markdown rendered like pages, at body size. Under it, ghost mini text buttons: **Reply**, then **Edit** and **Delete** on your own comments; a space admin also gets **Delete** on everyone's (SPEC §8). Actions are text, not icons: the words are short and Delete must never be guessed from a glyph.
 - **One level of replies:** replies hang 24 px in from a 1 px `--line` stream line that starts under the parent's avatar (§3). Reply on a reply answers in the same thread and starts the box with "@<their username> ", so the person still hears about it.
 - **Composer:** the user's avatar, the visible label "Add a comment" (reply boxes: "Reply to <name>", or "Reply in this thread" under a deleted comment), a textarea at body size, the hint "Markdown works. Type @ to mention someone. Attach a file, or drop or paste one here. Ctrl+Enter posts." (viewers get the hint without the file sentence), for editors and space admins a ghost **Attach file** button with the paperclip icon and its visible label, left of Post comment (it opens the file picker and goes through the same upload states as a drop), and the secondary **Post comment** (**Post reply** in a thread, with Cancel). Viewers comment too (SPEC §8).
 - **Files in a comment** (editors and space admins, who can upload; SPEC §8): Attach file, or dropping or pasting a file on the comment box, shows the drop look over the textarea, "Drop to attach to <page title>" and "It joins the page's files and a link goes in your comment. Up to 25 MB." The file uploads as a page attachment. While it uploads, a row under the box shows the name, the progress bar ("Uploading rollout-plan.pdf, 1.1 of 2.4 MB") and **Cancel upload**; posting meanwhile says "Wait for <name> to finish uploading, or cancel it." Done: the link `[<name>](<url>)` is added at the end of the draft and a status line says "Attached <name> to this page and linked it in your comment." Too large (checked before upload): "Not attached: <name> is 180 MB. Files can be up to 25 MB on this wiki. Your comment is kept; share a link to the file instead." + Dismiss. Failed: "Couldn't upload <name>. Your comment is kept. Check your connection and try again." + Try again, Dismiss. A viewer's drop is stopped (the browser must not open the file) and a status line says "Viewers can't attach files to this page. Your comment is kept." Viewers get no Attach file button, no drop look and no file hint. Phone has no drag and drop, so Attach file is the way there (paste works too).
@@ -589,7 +611,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 **Bell and inbox.**
 - The bell is a link to `/inbox`, labelled "Inbox, 3 unread" or "Inbox, nothing unread" (`aria-label` and `title`), with `aria-current="page"` on the Inbox. The count refreshes when the tab regains focus and on every in-app navigation, never on a timer (owner, 2026-12-19). The badge is `--accent` with `--on-accent` text, 18 px tall, `--r-1`, and reads "99+" above 99. No popover: a popover would load notifications on every screen.
 - **Inbox page:** one 720 px column, no sidebar. h1 "Inbox", **Mark all read** (secondary) on the right, and the line "Mentions of you, replies, and comments and edits on pages you watch. Newest first." Rows are grouped under day labels (Today, Yesterday, then the date) in a bordered list like §5.17.
-- **Row:** the 8 px marker, a 24 px initials avatar, one sentence (actor name, the key mark when it came through an API key, what happened, and the page title as an `--action` link, weight 600), a one-line snippet in `--ink-muted` (the comment's first words, or for edits "Compare v12 and v17"), and the time on the right (on phone, under the text). Unread: `--accent-tint` background, weight 500, the `--accent` marker and a hidden "Unread:" for screen readers. The link goes to the comment anchor, or to the diff for edits and page mentions, and opening it marks the row read.
+- **Row:** the 8 px marker, a 24 px initials avatar, one sentence (actor name, the key mark when it came through an API key, what happened, and the page title as an `--action` link, weight 600), a one-line snippet in `--ink-muted` (the comment's first words, or for edits "Compare v12 and v17"), and the time on the right (on phone, under the text). Unread: `--accent-tint` background, weight 600, the `--accent` marker and a hidden "Unread:" for screen readers. The link goes to the comment anchor, or to the diff for edits and page mentions, and opening it marks the row read.
 - **Sentences:** "mentioned you in <page>" (page mention, opens the diff of that version), "mentioned you in a comment on <page>", "replied to your comment on <page>", "replied to <name>'s comment on <page>", "commented on <page>", and collapsed edits "Rina Putri and 2 others edited <page> 5 times" with the snippet "Compare v12 and v17". An agent's action reads "Bayu Santoso" plus the key mark, whose tooltip says "Made by Claude Code with Bayu Santoso's API key."
 - **Mark all read:** "Marking read…" while busy; then every row loses the tint, the badge goes, and a toast says "Marked 3 notifications read." Failure: "Not marked read. Check your connection and try again." under the title row.
 - "Show older notifications" at the end ("Loading…" while busy), then "That's every notification."
@@ -601,6 +623,80 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 - **Email:** a Switch (§5.21) "Email me about unread notifications", with the hint "At most one email every 5 minutes, listing what's still unread, mentions first. Sent to <email>. Applies at once." It has no save button; after a change, "Saved." and what it means ("You'll get emails about unread notifications." or "No more emails. Your inbox still fills up."). A failed save puts the switch back and says "Not saved, so the switch is back where it was. Check your connection and try again."
 - **No mail server** (`TRIB_SMTP_URL` unset): the switch is disabled and a NOTE says "This wiki can't send email yet, because no mail server is set up. A site admin can add one with TRIB_SMTP_URL. The bell and your inbox work without it." **No email address** on the profile: disabled, with the NOTE "Your profile has no email address. Add one in Profile to get these emails."
 - **Watched pages:** h2 with the count, the hint "You watch a page when you create it, edit it or comment on it. You get a notification when someone else edits or comments.", then a bordered list: page title (an `--action` link) over the space name, and a ghost mini **Unwatch** ("Unwatch <title>" for screen readers). Unwatching removes the row and shows a toast "Stopped watching <title>." with the action **Watch again**.
+
+### 5.25 Tickets (M4, designed, not built)
+
+The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (chosen)" tab shows the board and the ticket view, on desktop and at phone width. Each part below is one component in `web/src/parts/` (names in docs/FRONTEND.md §5). Viewers see every part read-only: no drag handles, no hover on field values, no create button. Controls a viewer cannot use are hidden, never disabled.
+
+**Key chip (`TicketKey`)**
+- The key (`ENG-42`) in Red Hat Mono, `--t-small`: `--ink-muted` on cards and rows, `--ink` 600 at the top of the ticket view next to the type icon.
+- As a link (in text, `[[ENG-42]]`, and in the epic field): `--action`, underlined on hover, focus ring. A resolved ticket's link gets the check glyph after the key, so "done" never depends on colour.
+- Missing or no access: plain `--ink-muted` text with the title "Not found, or you don't have access." (same rule as a missing wiki link).
+- Ticket view: a ghost mini **Copy key** beside the key, "Copied" for 1.5 s.
+
+**Status lozenge (`StatusLozenge`)**
+- 22 px tall, `--r-1`, `--t-small` 600, an 11 px status glyph before the name. The look follows the status category, so custom status names still read correctly:
+
+| Category | Background / text | Glyph | Measured (light / dark) |
+|---|---|---|---|
+| To do | `--sunken` / `--ink-muted` | ring | 5.64 / 6.82 |
+| In progress (also In review and any custom status in that category) | `--sel-bg` / `--action` | half-filled circle | 5.38 / 6.87 |
+| Done | `--ink-muted` / `--surface` | check | 6.53 / 7.39 |
+
+- Names longer than 16 characters are cut with an ellipsis and keep the full name in `title`.
+- **Interactive variant** (ticket view, phone ticket view): a button at button height (32 px, 44 px on touch) with a chevron after the name. Hover: inset 1 px `--line-strong` ring. Focus: the focus ring. Open: a menu of the space's statuses grouped by category, the current one checked. Saving: the new lozenge shows at once with the name and "Saving…" for screen readers (`aria-live`). Error: it goes back and a toast says "Status not changed. Check your connection and try again." Viewers get the plain lozenge.
+
+**Priority icon (`PriorityIcon`) and type icon (`TicketTypeIcon`)**
+- 16 px glyphs from §4.5. Priority: highest and high in `--del-ink` (9.12 / 9.28 on surface), medium, low and lowest in `--ink-muted`. Type: bug in `--del-ink`, the rest `--ink-muted`.
+- Always with an accessible name ("Highest priority", "Bug") and a `title`. On cards and rows the icon stands alone; in the field panel it sits before the word.
+
+**Board card (`TicketCard`)**
+- `--surface`, 1 px `--line`, `--r-2`, 12 px padding, 8 px between cards. The whole card is one link to the ticket.
+- Title: `--t-ui` 400 `--ink`, up to three lines, then an ellipsis.
+- Labels row (when the ticket has labels or mentions you): tags in `--sunken` / `--ink-muted`, `--r-1`, `--t-small`; first three, then "+2". The **"Mentions you"** chip (`--accent-tint` / `--accent-ink`, 600) shows only while an unread mention of you is on the ticket. It is the board's only accent.
+- Meta row: type icon, key, priority icon, points chip (Mono `--t-small`, `--sunken`, 20 px tall, `--r-1`; hidden when the ticket has no points), and on the right the assignee's 22 px initials avatar (unassigned: a dashed `--line-strong` outline with "?" and the title "Unassigned").
+- **States:** hover: border `--line-strong`. Focus: the focus ring. Dragging: the card gets the floating shadow and follows the pointer; where it came from shows a dashed `--line-strong` outline of the same height. Drop target: a 2 px `--action` line between the cards where it will land (it marks real state). Saving: the card stays where it was dropped, no spinner. Error: it goes back and a toast says "Not moved. Check your connection and try again."
+- **Keyboard move:** Space picks the focused card up, arrow keys move it between positions and columns, Space drops, Escape cancels. A live region says each step ("ENG-42, In review, position 2 of 3").
+
+**Board column (`BoardColumn`)**
+- `--chrome`, 1 px `--line`, `--r-3`, 8 px padding, at least 240 px wide; columns sit 12 px apart, and more than fit scroll sideways in their own box.
+- Header: the status name (`--t-ui` 600), the ticket count in `--ink-muted`, and on the right the points of the cards shown (Mono `--t-small`, `--ink-muted`, "10 pts"; hidden when no card has points).
+- **States:** empty: "No tickets" in `--ink-muted` inside a 64 px dashed `--line` box, which is also the drop target. Loading: three static card outlines after 300 ms. Error: shown once for the board, not per column (§6).
+- **Phone:** one column at a time. Above it, a row of 44 px column tabs ("In progress 3") that scrolls sideways; the selected tab is `--sel-bg` with `--action` text. Cards move between columns through the status lozenge on the ticket, not by drag.
+
+**Sprint header (`SprintHeader`)**
+- On the Board: breadcrumbs, then the sprint name as the `h1` (`--t-title`), then one `--t-ui` line in `--ink-muted`: clock icon and dates ("Dec 14 to Dec 25, 2026", with the dates in `--ink`), the goal, and "11 tickets · 9 of 30 points done". On the right: **Complete sprint** (secondary) and **Create ticket** (the screen's primary). Under it the Board / Backlog / List / Epics tabs (§4.7).
+- No active sprint: the `h1` is "All open tickets" and the line says "No sprint is running. Start one from the Backlog." with Backlog as a link.
+- Past its end date: the dates read "Ended Dec 25, 2026" in `--del-ink`; the word "Ended" carries the meaning, not the colour.
+- **Complete sprint dialog:** "Complete Sprint 14?", the counts ("8 done, 3 not done"), a choice group "Move the 3 unfinished tickets to" Backlog / Sprint 15, then Cancel and **Complete Sprint 14** (primary). Error: "Sprint not completed. Nothing changed. Check your connection and try again."
+
+**Field side panel (`TicketFields`)**
+- A 300 px column right of the ticket text: 1 px `--line` box, `--r-3`, 16 px padding. At the top the interactive status lozenge, then a `--line` hairline, then a two-column grid: labels (96 px, `--t-ui`, `--ink-muted`) and values (`--t-ui`, `--ink`).
+- Fields in this order: Assignee (avatar and name), Reporter (read-only), Priority (icon and word), Type (icon and word), Sprint (link), Epic (key chip and title), Points (Mono chip), Labels (tags), Due (date). Custom fields follow under a hairline, in the space's order.
+- **Editing in place:** a value row has `--hover` on hover and a focus ring; Enter or a click opens its editor in the same place (a menu for selects, the mention picker's people list for users, a date field, a number field with one decimal, a tag field with suggestions). Enter or leaving the field saves, Escape cancels.
+- **States:** empty values say what is missing in `--ink-muted` ("Unassigned", "No sprint", "No epic", "No points", "No labels", "No due date"). Saving: "Saving…" in `--ink-muted` beside the value. Error: the value goes back, and one line under it in `--del-ink` says "Not saved. Check your connection and try again." Validation, under the field: "Points are a number with at most one decimal." / "Labels have no spaces and are up to 40 characters." Overdue due date: "Dec 23, 2026, overdue" in `--del-ink` (the word carries it).
+- **Under 1024 px** the panel moves above the text, full width; on phone the status lozenge comes first, then the fields, then the text and the activity list.
+
+**Burndown chart (`Burndown`)**, in the sprint report
+- The title states the question: "Points left in Sprint 14, Dec 14 to Dec 25". A sprint whose tickets have no points says "Tickets left in Sprint 14" and adds the line "These tickets have no points, so this counts tickets."
+- An SVG drawn at its container width: remaining work as a 2 px `--action` stepped line (one step per day); the ideal line from the start total to zero as a 1 px dashed `--ink-muted` line; today as a 1 px `--line-strong` vertical line labelled "Today"; axes in `--line`; axis labels `--t-small` `--ink-muted`, days as "Dec 14". No fill, no gradient, no legend: the two lines are labelled at their right ends ("Left", "Ideal").
+- `role="img"` with a summary as its name ("9 of 30 points done, 21 left, 3 days to go"), and a ghost **Show as table** that swaps in a data table (§5.17) of day, points left and ideal.
+- **States:** loading: "Loading the burndown…". Not started: "Sprint 15 hasn't started. The burndown begins on its first day." Error: "Couldn't load the burndown. Reload the page, or check that the server is running." + Try again.
+- Measured: `--action` line on surface 6.37 / 9.08, dashed `--ink-muted` 6.53 / 7.39, today line `--line-strong` 3.47 / 3.58 (all pass 3:1).
+
+**Create ticket dialog (`CreateTicketDialog`)**
+- Opens from **Create ticket** and from `c` on ticket screens (not while typing). A dialog with the quick switcher's look (§5.12: `--surface`, `--r-3`, the floating shadow, 560 px wide); a full-height sheet on phone.
+- Fields: Type (a choice group: Task, Story, Bug, Epic; Sub-task only when opened from a ticket, with its parent named), **Title** (required, focused first), Description (the editor's compact mode), Status (the first To do status), Assignee (none, with a ghost "Assign to me"), Priority (Medium), Sprint (the active sprint when opened from the Board, otherwise none), Epic, Points, Labels, Due. Custom fields sit under a "More fields" disclosure.
+- Buttons: Cancel (secondary) and **Create ticket** (primary), with a "Create another" checkbox that keeps the dialog open and clears the title.
+- **States:** empty title: "Give the ticket a title." under the field. Creating: "Creating…" on the button. Done: the dialog closes and a toast says "Created ENG-54." with **Open ENG-54**. Error: "Ticket not created. Your text is kept. Check your connection and try again." Escape or Cancel with anything typed asks "Discard this ticket?" first.
+
+**Backlog row (`BacklogRow`)**
+- The Backlog lists each planned or active sprint as a box (1 px `--line`, `--r-3`) with a header row (sprint name 600, dates or "No dates yet", ticket count, points, and **Start sprint** or **Complete sprint**), then the Backlog box for open tickets without a sprint.
+- A row is 36 px: a drag grip (shown on hover and focus, always on touch), type icon, key, title (one line, ellipsis), up to two label tags and "+N", the epic key chip, the status lozenge, the points chip and the assignee avatar.
+- **States:** hover: `--hover`. Focus: the focus ring on the row link. Dragging and drop target: as on the board (floating shadow, 2 px `--action` insertion line), between rows and between boxes. Keyboard move: Space, arrow keys up and down (and into the next box), Space, Escape, with the live region. Empty sprint box: "No tickets in this sprint. Drag tickets here from the backlog." Empty backlog: "The backlog is empty. Open tickets without a sprint show up here." + Create ticket. Start sprint blocked: disabled, with a NOTE "Sprint 14 is running. Complete it before starting another."
+- **Phone:** each row wraps to two lines: key and title, then lozenge, points and avatar. Moving uses a "Move to" menu on the row instead of drag.
+
+**Ticket list, epics and activity** reuse existing parts: the List screen is a data table (§5.17) with sortable headers (`aria-sort`, a chevron on the sorted column); the Epics screen shows each epic with a progress bar (`--action` on a `--sunken` track, 6 px, `--r-1`) and the words "4 of 9 done, 12 of 30 points"; the ticket activity list uses the streams motif (§3) with an avatar for people's actions and a 22 px event glyph on the line for field changes.
 
 ## 6. States (R-27)
 
@@ -642,6 +738,14 @@ Every list and every data view has three states written out. Each one names the 
 | API keys | "No API keys yet. A key lets an agent like Claude Code or Codex search, read and edit this wiki for you, with exactly your permissions. Everything it changes carries a key mark beside your name, and the mark names the key, like Claude Code." + Connect an agent | "Loading your API keys…" | "Couldn't load your API keys. Reload the page, or check that the server is running." + Load keys again |
 | Create key | n/a | "Creating key…" | "Key not created. Your choices are kept. Check your connection and try again." |
 | Connection check | "Waiting for the first call from <key name>. Leave this page open; it checks every 5 seconds." | Same waiting line (the check is the loading state) | After 2 minutes with no call: the four causes with fixes, still checking. Poll failed: "Couldn't check the key just now, because this page lost touch with the wiki. It tries again every 5 seconds." |
+| Board (M4) | Column: "No tickets" in a dashed drop box. Whole board with no tickets: "No tickets in Sprint 14 yet. Plan some from the Backlog, or create one." + Create ticket. Filtered to nothing: "No tickets match these filters." + Clear filters | Static card outlines in each column after 300 ms | "Couldn't load the board. Reload the page, or check that the server is running." + Try again. Move failed: "Not moved. Check your connection and try again." |
+| Backlog (M4) | Empty sprint: "No tickets in this sprint. Drag tickets here from the backlog." Empty backlog: "The backlog is empty. Open tickets without a sprint show up here." + Create ticket | Static rows after 300 ms | As for the board. Start or complete failed: "Sprint not started." / "Sprint not completed. Nothing changed." + "Check your connection and try again." |
+| Ticket list (M4) | "No tickets yet. Create the first one, or import from Jira or Taiga with trib import." + Create ticket. Filtered: "No tickets match these filters." + Clear filters | "Loading tickets…" | "Couldn't load tickets. Reload the page, or check that the server is running." + Try again |
+| My tickets (M4) | "Nothing is assigned to you. Tickets assigned to you in any space show up here." | "Loading your tickets…" | "Couldn't load your tickets. Your spaces and recent changes still work." + Try again |
+| Ticket fields (M4) | "Unassigned", "No sprint", "No epic", "No points", "No labels", "No due date" | "Saving…" beside the value | "Not saved. Check your connection and try again." under the value, which goes back |
+| Burndown (M4) | "Sprint 15 hasn't started. The burndown begins on its first day." | "Loading the burndown…" | "Couldn't load the burndown. Reload the page, or check that the server is running." + Try again |
+| Create ticket (M4) | n/a (empty form; title required: "Give the ticket a title.") | "Creating…" | "Ticket not created. Your text is kept. Check your connection and try again." |
+| Tickets off in a space | Space admins: "Tickets are off in this space. Turn them on in Space settings, Tickets." Others: the Tickets section is not shown | n/a | n/a |
 
 Tributary is a single-page app, so every data view needs its own loading state. Show it only after 300 ms, so fast loads never flash.
 
@@ -676,15 +780,18 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 - **Editor styles:** Tiptap is headless. Style its content with the same CSS as the page view, so the editor and the rendered page cannot drift.
 - **Mermaid theme:** use `theme: 'base'` with `themeVariables` taken from the tokens. Pass the light or dark values when the theme changes.
 - **No CSS framework.** No Tailwind, no component library. The CSS for phase 1 should stay under about 25 KB before gzip.
+- **Fonts (M4 restyle, ticket 03).** Self-hosted WOFF2 only, no font CDN, so the CSP stays same-origin. Public Sans comes from `@fontsource-variable/public-sans` (latin and latin-ext), Red Hat Mono 400 from `@fontsource/red-hat-mono`. The wordmark is a committed WOFF2 of Source Serif 4 600 subset to the letters of "Tributary", with its `OFL.txt` beside it; it loads only where the wordmark shows. The two Atkinson packages are removed in the same change. Budget and sizes: §4.2.
+- **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark` and `--t-wordmark` only. No token is renamed.
 
 ## 10. Open decisions
 
 | Item | Owner decides |
 |---|---|
-| Logo: replace the wordmark with a real mark (a stream joining a river would fit the motif) | `[DECIDE]` later. No logo is invented until then (R-23). |
-| Typography | Decided: Atkinson Hyperlegible (2026-12-14) |
+| Logo: a drawn mark next to the wordmark (a stream joining a river would fit the motif) | The Source Serif 4 wordmark is the logo from 2026-12-20. A drawn mark is still `[DECIDE]` later; none is invented until then (R-23). |
+| Typography | Decided 2026-12-20: Public Sans for all text, Red Hat Mono for code and keys, Source Serif 4 for the wordmark only (§4.2). Replaces Atkinson Hyperlegible (2026-12-14). |
 | Custom icons vs Phosphor stopgap | Decided 2026-12-15: custom set (§4.5) |
-| Colours | Decided: Kingfisher palette with Slate neutrals (2026-12-14). Kingfisher chosen over Riverbed, Ink and vermilion, and Nightfall; Slate over Silt. |
+| Colours | Decided 2026-12-20: Reed palette, reed green action and berry accent on warm neutrals (§4.1), from the M4 board. Replaces the Kingfisher and Slate palette (2026-12-14). |
+| Visual direction (M4) | Decided 2026-12-20: Reed, unchanged except the serif wordmark from Estuary. Chosen over Estuary, Ledger and the combined Delta. Board: the status line at the top. |
 
 ## 11. Delivery gate
 
