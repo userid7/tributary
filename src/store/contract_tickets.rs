@@ -219,6 +219,7 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
                 Priority::Low
             };
             r.points = (i == 1).then_some(2.5);
+            r.external_key = (i == 1).then(|| "PROJ-9".to_string());
             tx.insert_ticket(&r)?;
             ids.push(page.id);
         }
@@ -226,6 +227,13 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
         assert_eq!(tx.ticket_by_number(space, 2)?.expect("2").page_id, ids[1]);
         assert_eq!(tx.ticket_by_key("ENG", 3)?.expect("3").page_id, ids[2]);
         assert!(tx.ticket_by_key("ENG", 9)?.is_none());
+        let ext = tx.ticket_external_keys(space)?;
+        assert_eq!(ext.len(), 1);
+        assert_eq!(
+            (ext[0].key.as_str(), ext[0].number, ext[0].live),
+            ("PROJ-9", 2, true)
+        );
+        assert_eq!(ext[0].kind, TicketType::Task);
         assert!(tx.bottom_rank(space, todo)? > 1.0);
 
         // neighbours skip the card being moved; the column renumbers in rank order

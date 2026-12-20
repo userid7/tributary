@@ -30,7 +30,7 @@ const BAD_CURSOR: &str = "Invalid cursor.";
 const OFF: &str = "Tickets are turned off in this space.";
 
 /// The statuses a space starts with (SPEC section 17.1).
-const DEFAULT_STATUSES: [(&str, StatusCategory); 4] = [
+pub const DEFAULT_STATUSES: [(&str, StatusCategory); 4] = [
     ("To do", StatusCategory::Todo),
     ("In progress", StatusCategory::InProgress),
     ("In review", StatusCategory::InProgress),
@@ -711,6 +711,8 @@ pub struct NewTicket {
     pub parent: Option<String>,
     /// Custom field values; `None` leaves the field empty.
     pub fields: Vec<(FieldRef, Option<String>)>,
+    /// The Jira or Taiga key of an import. Only the importers set it.
+    pub external_key: Option<String>,
 }
 
 /// What `update_ticket` changes. The title and the text save through `pages::update_page`.
@@ -857,7 +859,10 @@ pub fn create_ticket(
         epic_id: epic.map(|e| e.page_id),
         rank: tx.bottom_rank(space.id, status.id)?,
         resolved_at: (status.category == StatusCategory::Done).then_some(now),
-        external_key: None,
+        external_key: n
+            .external_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty()),
     };
     tx.insert_ticket(&row)?;
     tx.set_ticket_labels(page, &labels)?;

@@ -1,0 +1,18 @@
+Summary,Issue key,Issue id,Issue Type,Status,Status Category,Priority,Assignee,Reporter,Created,Resolved,Due date,Labels,Labels,Sprint,Sprint,Custom field (Story point estimate),Custom field (Epic Link),Parent,Custom field (Severity),Custom field (Effort),Comment,Comment,Attachment,Description
+Checkout revamp,PROJ-1,10001,Epic,In Progress,In Progress,High,Jane Doe,Admin One,18/Dec/26 9:00 AM,,,,,,,,,,,,,,,"h1. Why
+Checkout is slow. Children: PROJ-2 and [[PROJ-4]]."
+Pay by card,PROJ-2,10002,Story,Done,Done,Highest,Jane Doe,Pat Unknown,18/Dec/26 9:30 AM,19/Dec/26 5:00 PM,,payments,web,Sprint 1,Sprint 2,5,PROJ-1,,Major,3,"19/Dec/26 4:36 PM;Jane Doe;Looks *good*, the sub-task is PROJ-3.","19/Dec/26 4:50 PM;Pat Unknown;Shipped
+in two parts; ok?",19/Dec/26 4:40 PM;Jane Doe;spec.pdf;https://jira.example.com/secure/attachment/1/spec.pdf,"h2. Goal
+Pay with a {{Visa}} card. See [[PROJ-4]] and the [docs|https://example.com/docs].
+* one
+* two
+
+{code:java}
+int x = 1;
+{code}"
+Validate card number,PROJ-3,10003,Sub-task,Blocked,To Do,Medium,Nobody Known,Jane Doe,18/Dec/26 10:00 AM,,,,,Sprint 2,Sprint 2,,,10002,,,,,,"Luhn check, then
+bq. fail early."
+Crash on empty cart,PROJ-4,10004,Bug,Done,Done,Lowest,,jane,15/Dec/26 8:00 AM,17/Dec/26 6:00 PM,,cart,,Sprint 1,Sprint 1,,,PROJ-1,,2,,,,"||Step||Result||
+|open cart|crash|"
+Update docs,PROJ-5,10005,Improvement,Code Review,In Progress,Trivial,,Admin One,18/Dec/26 11:00 AM,,05/Jan/27 12:00 AM,docs,,,,,,,,,"20/Dec/26 1:00 PM;Pat Unknown;Thanks, I will start.",,,Mention PROJ-2.
+No key on this row,,,Task,,,,,,,,,,,,,,,,,,,,,

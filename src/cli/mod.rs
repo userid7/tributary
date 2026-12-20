@@ -22,6 +22,20 @@ pub enum Command {
         space: String,
         as_user: Option<String>,
     },
+    ImportTracker {
+        tracker: Tracker,
+        file: PathBuf,
+        space: String,
+        as_user: Option<String>,
+        users: Option<PathBuf>,
+        dry_run: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tracker {
+    Jira,
+    Taiga,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -153,14 +167,52 @@ where
                 as_user,
             })
         }
+        ["import", "jira", rest @ ..] => parse_tracker(Tracker::Jira, rest),
+        ["import", "taiga", rest @ ..] => parse_tracker(Tracker::Taiga, rest),
         _ => Err(()),
     }
+}
+
+/// `<file> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]`.
+fn parse_tracker(tracker: Tracker, rest: &[&str]) -> Result<Command, ()> {
+    let (mut file, mut space, mut as_user, mut users, mut dry_run) =
+        (None, None, None, None::<PathBuf>, false);
+    let mut it = rest.iter();
+    while let Some(&arg) = it.next() {
+        match arg {
+            "--dry-run" => dry_run = true,
+            "--space" | "--as" | "--users" => {
+                let val = it.next().ok_or(())?;
+                if val.starts_with('-') || val.trim().is_empty() {
+                    return Err(());
+                }
+                let taken = match arg {
+                    "--space" => space.replace((*val).to_string()).is_some(),
+                    "--as" => as_user.replace((*val).to_string()).is_some(),
+                    _ => users.replace(PathBuf::from(val)).is_some(),
+                };
+                if taken {
+                    return Err(());
+                }
+            }
+            a if !a.starts_with('-') && file.is_none() => file = Some(PathBuf::from(a)),
+            _ => return Err(()),
+        }
+    }
+    Ok(Command::ImportTracker {
+        tracker,
+        file: file.ok_or(())?,
+        space: space.ok_or(())?,
+        as_user,
+        users,
+        dry_run,
+    })
 }
 
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
         eprintln!(
-            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>]"
+            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>] | trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run] | trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]"
         );
         return 2;
     };
@@ -199,6 +251,30 @@ pub fn run() -> i32 {
             space,
             as_user,
         } => match import_obsidian(&vault_dir, &space, as_user.as_deref()) {
+            Ok(report) => {
+                print!("{}", report.format());
+                0
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                1
+            }
+        },
+        Command::ImportTracker {
+            tracker,
+            file,
+            space,
+            as_user,
+            users,
+            dry_run,
+        } => match import_tracker(
+            tracker,
+            &file,
+            &space,
+            as_user.as_deref(),
+            users.as_deref(),
+            dry_run,
+        ) {
             Ok(report) => {
                 print!("{}", report.format());
                 0
@@ -301,6 +377,53 @@ fn import_obsidian(
             vault_dir,
             space_key: space,
             as_user,
+            max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
+            now: api::now(),
+        },
+    ))?;
+    Ok(report)
+}
+
+/// Reads the export file and the optional `--users` file, then plans and (unless `dry_run`)
+/// writes the import. Nothing here opens a network connection.
+fn import_tracker(
+    tracker: Tracker,
+    file: &std::path::Path,
+    space: &str,
+    as_user: Option<&str>,
+    users: Option<&std::path::Path>,
+    dry_run: bool,
+) -> Result<crate::import::tracker::Report, Box<dyn std::error::Error>> {
+    use crate::import::{jira, taiga, tracker as t};
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let source = match tracker {
+        Tracker::Jira => jira::read(&text)?,
+        Tracker::Taiga => taiga::read(&text)?,
+    };
+    let users = match users {
+        Some(p) => {
+            let raw = std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+            t::parse_user_map(&String::from_utf8_lossy(&raw))?
+        }
+        None => Vec::new(),
+    };
+    let cfg = Config::from_env()?;
+    let db = Db::open(cfg.data_dir.join("tributary.db"))?;
+    db.migrate()?;
+    let blobs = crate::store::blobs::FsBlobs::new(cfg.data_dir.join("files"));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let report = rt.block_on(t::run(
+        &db,
+        Some(&blobs),
+        source,
+        t::Options {
+            space_key: space,
+            as_user,
+            users,
+            dry_run,
             max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
             now: api::now(),
         },
@@ -653,5 +776,76 @@ mod tests {
             ]),
             Err(())
         );
+    }
+
+    #[test]
+    fn parse_import_tracker_flags() {
+        assert_eq!(
+            parse_command([
+                "trib",
+                "import",
+                "jira",
+                "x.csv",
+                "--space",
+                "eng",
+                "--as",
+                "bob",
+                "--users",
+                "map.csv",
+                "--dry-run"
+            ]),
+            Ok(Command::ImportTracker {
+                tracker: Tracker::Jira,
+                file: PathBuf::from("x.csv"),
+                space: "eng".into(),
+                as_user: Some("bob".into()),
+                users: Some(PathBuf::from("map.csv")),
+                dry_run: true,
+            })
+        );
+        assert_eq!(
+            parse_command(["trib", "import", "jira", "--space", "eng", "x.csv"]),
+            Ok(Command::ImportTracker {
+                tracker: Tracker::Jira,
+                file: PathBuf::from("x.csv"),
+                space: "eng".into(),
+                as_user: None,
+                users: None,
+                dry_run: false,
+            })
+        );
+        assert_eq!(
+            parse_command(["trib", "import", "taiga", "p.json", "--space", "eng"]),
+            Ok(Command::ImportTracker {
+                tracker: Tracker::Taiga,
+                file: PathBuf::from("p.json"),
+                space: "eng".into(),
+                as_user: None,
+                users: None,
+                dry_run: false,
+            })
+        );
+        for bad in [
+            vec!["trib", "import", "jira"],
+            vec!["trib", "import", "jira", "x.csv"],
+            vec!["trib", "import", "jira", "--space", "eng"],
+            vec!["trib", "import", "jira", "x.csv", "--space"],
+            vec![
+                "trib", "import", "jira", "x.csv", "--space", "eng", "--space", "ops",
+            ],
+            vec![
+                "trib",
+                "import",
+                "jira",
+                "x.csv",
+                "--space",
+                "eng",
+                "--users",
+                "--dry-run",
+            ],
+            vec!["trib", "import", "jira", "x.csv", "--space", "eng", "extra"],
+        ] {
+            assert_eq!(parse_command(bad.clone()), Err(()), "{bad:?}");
+        }
     }
 }

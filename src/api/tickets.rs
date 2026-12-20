@@ -454,6 +454,7 @@ pub async fn create(
                     .unwrap_or_default(),
                 epic: body.epic,
                 parent: body.parent,
+                external_key: None,
             };
             tickets::create_ticket(tx, &user, &key, new, &client, now())
         })
