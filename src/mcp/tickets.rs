@@ -232,6 +232,33 @@ pub struct TicketRowItem {
     url: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct ListSprints {
+    /// Space key, from `list_spaces`.
+    space_key: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct SprintRow {
+    id: i64,
+    name: String,
+    goal: String,
+    /// `YYYY-MM-DD`.
+    starts_on: Option<String>,
+    ends_on: Option<String>,
+    /// `planned`, `active` or `closed`.
+    state: String,
+    tickets: i64,
+    done_tickets: i64,
+    points: f64,
+    done_points: f64,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct SprintList {
+    sprints: Vec<SprintRow>,
+}
+
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct TicketList {
     tickets: Vec<TicketRowItem>,
@@ -270,7 +297,41 @@ impl Wiki {
 #[tool_router(router = tickets_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status is a name such as `In progress`; assignee is a username or `me`. Returns the key (such as ENG-42), the page id and the URL."
+        description = "List the sprints of a space with their dates, state (planned, active, closed) and totals (tickets, points, done points). Use a sprint's name as `sprint` in create_ticket, update_ticket and list_tickets.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_sprints(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<ListSprints>,
+    ) -> Result<Json<SprintList>, ErrorData> {
+        let (user, _client) = self.acting(&context).await?;
+        let list = self
+            .db
+            .read(move |tx| tickets::list_sprints(tx, &user, &p.space_key))
+            .await
+            .map_err(tool_error)?;
+        Ok(Json(SprintList {
+            sprints: list
+                .into_iter()
+                .map(|v| SprintRow {
+                    id: v.sprint.id,
+                    name: v.sprint.name,
+                    goal: v.sprint.goal,
+                    starts_on: v.sprint.starts_on,
+                    ends_on: v.sprint.ends_on,
+                    state: v.sprint.state.as_str().into(),
+                    tickets: v.totals.tickets,
+                    done_tickets: v.totals.done_tickets,
+                    points: v.totals.points,
+                    done_points: v.totals.done_points,
+                })
+                .collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status and sprint are names such as `In progress`; assignee is a username or `me`; `fields` sets custom fields by name. Returns the key (such as ENG-42), the page id and the URL."
     )]
     async fn create_ticket(
         &self,
@@ -304,7 +365,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Change fields of a ticket by its key: status (by name), assignee, priority, labels, due date, points, type, epic, parent. Only the fields you pass change; list fields to empty in `clear`. Needs the editor role. To change the text use update_page or edit_section with the page_id."
+        description = "Change fields of a ticket by its key: status (by name), assignee, priority, labels, due date, points, sprint (by name), custom `fields` (by name), type, epic, parent. Only the fields you pass change; list fields to empty in `clear`. Needs the editor role. To change the text use update_page or edit_section with the page_id."
     )]
     async fn update_ticket(
         &self,
@@ -380,7 +441,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full.",
+        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full. `sprint` filters by sprint name, `active` or `backlog`.",
         annotations(read_only_hint = true)
     )]
     async fn list_tickets(
