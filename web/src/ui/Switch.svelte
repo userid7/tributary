@@ -60,7 +60,7 @@
   .label {
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink);
     cursor: pointer;
   }
@@ -136,7 +136,7 @@
 
   .switch[aria-checked="true"] + .state {
     color: var(--ink);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   @media (pointer: coarse) {

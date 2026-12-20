@@ -178,7 +178,7 @@
   }
 
   .actor-name {
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .event-btn {
@@ -226,7 +226,7 @@
 
   .space-link {
     display: block;
-    font-weight: 500;
+    font-weight: 600;
     text-decoration: none;
   }
 

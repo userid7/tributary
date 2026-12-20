@@ -161,7 +161,7 @@ Checked with the antislop contrast checker on 2026-12-20. Text needs 4.5:1; rows
 | accent marker on accent-tint (3:1) | 5.01 | 6.10 |
 | action progress fill on sunken track (3:1) | 5.50 | 8.38 |
 
-Still to check in ticket 03: Mermaid's theme colours with the new values.
+Mermaid (checked in ticket 03): its theme variables are read from these tokens at render time (`web/src/app/mermaid.js`), so nothing is hard-coded. Node text is `--ink` on `--sel-bg` (14.38 light, 11.02 dark), note text is `--accent-ink` on `--accent-tint` (7.43, 8.36), and lines and node borders use `--line-strong` on `--surface` (3.47, 3.58), all from the table above.
 
 ### 4.2 Typography
 
@@ -173,16 +173,18 @@ Still to check in ticket 03: Mermaid's theme colours with the new values.
 - **Licence:** all three are SIL Open Font License 1.1. Ship `OFL.txt` with the font files.
 - **Delivery:** self-hosted WOFF2, embedded in the binary, with `unicode-range` so the Latin Extended file loads only when a page needs it. No font CDN (runtime network dependency, privacy).
 
-**Files and budget** (sizes measured on 2026-12-20 from the Google Fonts WOFF2 builds; the packages ticket 03 installs may differ by a few KB):
+**Files and budget** (measured on 2026-12-20 from the built `@fontsource` WOFF2 files that ticket 03 ships, in bytes of the file):
 
 | Family | File | Weights used | Latin | Latin Ext | Total |
 |---|---|---|---|---|---|
-| Public Sans | one variable file (`wght` axis) | 400, 600, 700 | 26.8 KB | 18.5 KB | 45.3 KB |
-| Red Hat Mono | static | 400 | 9.7 KB | 5.7 KB | 15.4 KB |
-| Source Serif 4 | static, subset to the glyphs of "Tributary" (T r i b u t a y) | 600 | 1.9 KB | n/a | 1.9 KB |
-| **All fonts** | | | | | **62.6 KB** |
+| Public Sans | one variable file (`wght` axis) | 400, 600, 700 | 26.2 KB (26,832 B) | 18.0 KB (18,472 B) | 44.3 KB |
+| Red Hat Mono | static | 400 | 9.5 KB (9,728 B) | 5.6 KB (5,732 B) | 15.1 KB |
+| Source Serif 4 | static, full latin file | 600 | 21.0 KB (21,532 B) | n/a | 21.0 KB |
+| **All fonts** | | | | | **80.4 KB** |
 
-That is about 35 % less than today's Atkinson set (96.7 KB in `web/dist`). Weight 500 is dropped: where v0.1 used 500 (names in actor lines and comments, unread rows), use 600. The wordmark subset is made once (fonttools `pyftsubset`, or the Google Fonts `text=` subset) and committed as a file; if the wordmark text ever changes, it is regenerated.
+`shortcut: full latin 600 file, subset to the wordmark letters when fonttools is available`. The planned 1.9 KB subset of "Tributary" needs `pyftsubset`, which was not available when ticket 03 was built, so the full latin 600 file (21.5 KB decimal, 21.0 KiB) ships instead. That makes the font set 80.4 KB, not the planned 62.6 KB, still below today's Atkinson set (96.7 KB in `web/dist`). The browser fetches only the files a screen's glyphs need (`unicode-range`), and fonts are not part of the JS first-load budget. Upgrade path: subset once, replace the `@font-face` source in `web/src/styles/fonts.css`, and the saving is 19.1 KB.
+
+Weight 500 is dropped: where v0.1 used 500 (names in actor lines and comments, unread rows), use 600.
 
 **Where each style goes:**
 - Serif 600: the wordmark "Tributary", in the header and on the sign-in pages. Nowhere else.
@@ -205,7 +207,7 @@ That is about 35 % less than today's Atkinson set (96.7 KB in `web/dist`). Weigh
 | `--t-small` | 0.8125 / 1.4, Sans 400 | Timestamps, helper text, lozenges, tags, keys on cards |
 | `--t-code` | 0.875 / 1.55, Mono 400 | Code |
 
-New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmark`. `--font-sans` becomes `'Public Sans', system-ui, -apple-system, sans-serif`; `--font-mono` becomes `'Red Hat Mono', ui-monospace, monospace`.
+New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmark`, with its line height and tracking as `--t-wordmark-lh` and `--t-wordmark-ls` (the same pattern as `--t-title-ls`). The phone and sign-in sizes are `calc(var(--t-wordmark) * 0.81)` and `* 1.52`, so no further size token is needed. `--font-sans` becomes `'Public Sans', system-ui, -apple-system, sans-serif`; `--font-mono` becomes `'Red Hat Mono', ui-monospace, monospace`.
 
 **Rules:**
 - Sentence case everywhere.
@@ -290,6 +292,12 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 - **Section headers in content** (right rail blocks, "Sub-tasks", "Activity", ticket field groups): `--t-ui`, 600, `--ink-muted`, 8 px below.
 - **Tables:** see §5.17 (filled `--sunken` header row, 36 px rows).
 - **Tabs** (Board / Backlog / List / Epics, settings tabs): 34 px, `--ink-muted` text; selected `--action` text, weight 600, 2 px `--action` bottom border.
+
+**Built in M4 ticket 03 (and where it differs from the text above):**
+- The sidebar's name and count lines use `--t-ui` (14 px) and `--t-small` (13 px), because 15 px is not in the type scale (§4.2). The tile and name link to the space home; the space switcher is not built, so nothing opens a list of spaces yet.
+- Foot rows: Recent changes for everyone; Trash and Space settings only for space admins, because the Trash tab is admin-only (§5.16). Recent changes goes to `/s/<key>#recent-heading`, the block under the page list on the space home; the hash scrolls only when you are already on the space home.
+- The Tickets section renders only when `GET /api/spaces/<key>` sends `tickets_enabled: true`. It does not send it yet, so no space shows the section. Until the ticket screens exist it is a single "Tickets" link to `/s/<key>/tickets`; Board, Backlog, List and Epics rows come with their screens.
+- Header: the theme toggle is still a ghost text button and the person's name, Administration and Log out are still separate ghost buttons. The icon toggle and the avatar menu of §5.2 are not built: loading the icon set in the header put every first load over its budget by 1.4 KB gzipped. They need the header to load them lazily first.
 
 ## 5. Components
 
@@ -786,8 +794,8 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 - **Editor styles:** Tiptap is headless. Style its content with the same CSS as the page view, so the editor and the rendered page cannot drift.
 - **Mermaid theme:** use `theme: 'base'` with `themeVariables` taken from the tokens. Pass the light or dark values when the theme changes.
 - **No CSS framework.** No Tailwind, no component library. The CSS for phase 1 should stay under about 25 KB before gzip.
-- **Fonts (M4 restyle, ticket 03).** Self-hosted WOFF2 only, no font CDN, so the CSP stays same-origin. Public Sans comes from `@fontsource-variable/public-sans` (latin and latin-ext), Red Hat Mono 400 from `@fontsource/red-hat-mono`. The wordmark is a committed WOFF2 of Source Serif 4 600 subset to the letters of "Tributary", with its `OFL.txt` beside it; it loads only where the wordmark shows. The two Atkinson packages are removed in the same change. Budget and sizes: §4.2.
-- **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark` and `--t-wordmark` only. No token is renamed.
+- **Fonts (M4 restyle, ticket 03).** Self-hosted WOFF2 only, no font CDN, so the CSP stays same-origin. `web/src/styles/fonts.css` declares the `@font-face` rules and points at the files inside `@fontsource-variable/public-sans` (latin and latin-ext, family name `Public Sans`, weight range 400 to 700), `@fontsource/red-hat-mono` (400, latin and latin-ext) and `@fontsource/source-serif-4` (600, latin only, wordmark only). Own `@font-face` rules were used instead of the packages' CSS because the variable package's CSS also pulls in the Vietnamese file. The two Atkinson packages are removed in the same change. The wordmark ships the full latin file, not the subset (§4.2).
+- **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark`, `--t-wordmark`, `--t-wordmark-lh` and `--t-wordmark-ls` only. No token is renamed.
 
 ## 10. Open decisions
 

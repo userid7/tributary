@@ -1,6 +1,7 @@
 <script>
   import Button from '../ui/Button.svelte'
   import { session } from '../app/session.svelte.js'
+  import { bar } from '../app/strings/bar.js'
 
   // App bar: wordmark on the left, optional centred search, signed-in person and Log out on the right.
   // `profileHref` makes the name a link to Profile. `ontheme` shows the theme toggle.
@@ -18,7 +19,7 @@
 </script>
 
 <header class="bar">
-  <a class="wordmark" href={profileHref ? '/' : undefined}>Tributary</a>
+  <a class="wordmark" href={profileHref ? '/' : undefined} aria-label={profileHref ? bar.home : undefined}>Tributary</a>
   {#if profileHref && session.search}
     <session.search />
   {/if}
@@ -42,14 +43,18 @@
     justify-content: space-between;
     gap: var(--s-4);
     height: var(--header-h);
-    padding: 0 var(--main-pad-x);
-    background: var(--chrome);
+    padding: 0 var(--s-4);
+    background: var(--surface);
     border-bottom: 1px solid var(--line);
   }
 
+  /* The logo (DESIGN 5.2): serif 600, wordmark only. */
   .wordmark {
-    font-weight: 700;
-    font-size: var(--t-h4);
+    font-family: var(--font-wordmark);
+    font-weight: 600;
+    font-size: var(--t-wordmark);
+    line-height: var(--t-wordmark-lh);
+    letter-spacing: var(--t-wordmark-ls);
     color: var(--ink);
     text-decoration: none;
     border-radius: var(--r-1);
@@ -71,7 +76,10 @@
   @media (max-width: 639px) {
     .bar {
       gap: var(--s-2);
-      padding: 0 var(--main-pad-x-mobile);
+    }
+
+    .wordmark {
+      font-size: calc(var(--t-wordmark) * 0.81);
     }
   }
 </style>

@@ -130,7 +130,7 @@
     font-family: var(--font-sans);
     font-size: var(--t-ui);
     line-height: 1;
-    font-weight: 500;
+    font-weight: 600;
     text-decoration: none;
     transition: background-color var(--motion-fast);
   }

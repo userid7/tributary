@@ -110,7 +110,7 @@
     gap: var(--s-1);
     height: var(--row-h);
     padding: 0 var(--s-2);
-    border-radius: var(--r-1);
+    border-radius: var(--r-2);
     color: var(--ink);
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);

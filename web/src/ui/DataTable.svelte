@@ -57,7 +57,7 @@
 
   th,
   td {
-    padding: var(--s-3);
+    padding: var(--s-2) var(--s-3);
     vertical-align: middle;
   }
 
