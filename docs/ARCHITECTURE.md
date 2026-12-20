@@ -72,8 +72,13 @@ src/
     tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
     read_tests.rs      [tests only] oneshot tests for the 7 read tools: happy paths, visibility, deleted pages/spaces, invalid inputs
   cli/
-    mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate, trib import obsidian
+    mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate, trib import obsidian | jira | taiga
   import/
+    csv.rs             [exists] Small RFC 4180 reader (quoted fields, embedded newlines, BOM) for the Jira export; no crate.
+    jira_wiki.rs       [exists] Pure Jira wiki markup to Markdown converter (headings, emphasis, code, quotes, lists, links, tables); unknown markup stays as text.
+    jira.rs            [exists] Reads Jira's CSV by header name into a `tracker::Source`; Jira key rewriting.
+    taiga.rs           [exists] Reads Taiga's project export JSON into a `tracker::Source`; `#123` rewriting.
+    tracker.rs         [exists] Shared part of both ticket importers: people matching, the plan and the report, then one transaction that writes only through `domain::tickets`, `pages`, `comments` and `attachments` (tickets first, then key rewriting, comments and files, then closing sprints). Tickets keep the source key in `external_key` (`NewTicket.external_key`, read back by `TicketStore::ticket_external_keys`).
     obsidian.rs        [exists] Obsidian vault importer: walks vault (skipping dot folders), resolves and rewrites wiki/Markdown links and embeds, stores blobs via `FsBlobs`, and writes pages/attachments only through `domain::pages` and `domain::attachments`.
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId, GroupId); Ctx planned
