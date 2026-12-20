@@ -483,7 +483,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `search` | `query`, `space?`, `limit?` (1 to 50, default 10) | page id, space, title, plain-text snippet (no markers), updated_at, has_more |
 | `list_spaces` | | key, name, your role |
 | `page_tree` | `space`, `parent_id?`, `depth?` (>= 1) | nested titles, slugs and ids |
-| `read_page` | `page_id` or `space` + `title`, `section?` (a heading anchor) | id, space, parent_id, title, slug, version, Markdown (only that section, heading included, when `section` is given), `headings` (`{level, text, anchor}` in page order), author, via, updated_at, url, backlinks |
+| `read_page` | `page_id`, `ticket` (a key such as `ENG-42`) or `space` + `title`, `section?` (a heading anchor) | id, space, parent_id, title, slug, version, Markdown (only that section, heading included, when `section` is given), `headings` (`{level, text, anchor}` in page order), author, via, updated_at, url, backlinks, `ticket` (the work fields when the page is a ticket, else null) |
 | `create_page` | `space`, `title`, `markdown`, `parent_id?` | page id, version, URL, `mentions_without_access` |
 | `update_page` | `page_id`, `base_version`, `markdown`, `title?`, `summary?` | page id, version, URL, `mentions_without_access`, or a conflict error |
 | `edit_section` | `page_id`, `op` (`replace` or `append`), `markdown`, `section?` (a heading anchor), `base_version?`, `summary?` | same as `update_page` |
@@ -499,6 +499,9 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `list_notifications` | `unread_only?`, `limit?` (1 to 100, default 30) | `{notifications: [{id, kind, page_id, space, title, version, comment_id, actor: {username, display_name}, via, created_at, read, url, edit_count, from_version, others_count, snippet}], has_more}` (`others_count` and `snippet` as in the inbox JSON, SPEC §16); `url` is `TRIB_BASE_URL` + page path + `#v<version>` (the version diff) or `#comment-<id>` |
 | `mark_notifications_read` | `ids?` or `all: true` | `{count}` (how many changed; ids that are not yours are ignored) |
 | `watch_page` / `unwatch_page` | `page_id` | `{ok, watching}` |
+| `create_ticket` | `space_key`, `title`, `markdown?`, `type?`, `status?` (name), `assignee?` (username or `me`), `priority?`, `labels?`, `due?`, `points?`, `epic?` (key), `parent?` (key) | page id, version, title, URL, `ticket` (the fields in §17.6) |
+| `update_ticket` | `ticket` (key), any of `type`, `status` (name), `assignee`, `priority`, `labels`, `due`, `points`, `epic`, `parent`, and `clear?` (a list of `assignee`, `due`, `points`, `epic`, `parent`) | same as `create_ticket` |
+| `list_tickets` | `space_key?` (left out: your assigned tickets in every space you can see), `status?`, `category?`, `assignee?`, `type?`, `label?`, `priority?`, `epic?`, `parent?`, `q?`, `sort?`, `order?`, `limit?`, `cursor?` | `{tickets: [{key, page_id, title, type, status, category, assignee, priority, labels, due, points, url}], next_cursor}` |
 
 **Section edits** (`edit_section`, M3 ticket 10, owner decision 2026-12-19): a long page changes without the agent sending it all back, and agents on different sections of one page do not conflict.
 - A section is a heading and everything below it up to the next heading of the same or a higher level. It is named by the heading's anchor, the same id the page URL uses (`setup`, then `setup-1` for a second "Setup"). Headings in code blocks and front matter are not sections, nor are headings inside a callout, quote or list (they still count when numbering anchors). An unknown anchor is an error that lists the page's anchors.
@@ -586,6 +589,7 @@ An append-only record of security and administration events, separate from page 
   - users: `user.created`, `user.updated`, `user.password_reset`, `user.deactivated`, `user.reactivated`, `user.site_admin_granted`, `user.site_admin_revoked`
   - groups: `group.created`, `group.renamed`, `group.deleted`, `group.member_added`, `group.member_removed`
   - spaces: `space.created`, `space.updated`, `space.deleted`, `space.restored`, `space.role_granted`, `space.role_changed`, `space.role_revoked`
+  - tickets (M4, SPEC §17): `tickets.enabled` (detail `{enabled}`, on and off), `tickets.prefix_set`, `ticket_status.created`, `ticket_status.updated`, `ticket_status.deleted`
   - pages: `page.created`, `page.updated` (both with `title` and `version` in the detail; the text of each version is in history), `page.moved`, `page.deleted`, `page.restored`, `page.purged`
   - comments: `comment.created`, `comment.updated`, `comment.deleted` (with `space_id` set and `{page_id, title}` in `detail`)
   - attachments: `attachment.uploaded`, `attachment.deleted`, `attachment.restored` (with `space_id` set)
@@ -936,6 +940,8 @@ The checks live in `domain::tickets` and go through `get_space` and `require_rol
 
 ### 17.6 MCP tools
 
+Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `read_page` with `ticket` (the table in §12 has their exact inputs). `list_sprints` and the `sprint` and `fields` inputs come with the sprint and custom field tickets. A ticket's fields come back as `{key, type, status, category, assignee, reporter, priority, labels, due, points, epic, parent, subtasks, resolved_at}` with usernames and keys.
+
 | Tool | What it does |
 |---|---|
 | `create_ticket` | `space_key, title, markdown?, type?, status?, assignee?, priority?, labels?, due?, points?, sprint?, epic?, parent?, fields?`; status and sprint by name; returns the key and URL |
@@ -944,6 +950,16 @@ The checks live in `domain::tickets` and go through `get_space` and `require_rol
 | `list_sprints` | sprints of a space with dates, state and totals |
 
 `read_page` takes `ticket: "ENG-42"` as well as `page_id`, and returns the ticket fields with the page. Text edits use `update_page` and `edit_section`. Agents act as their key's owner, and every change carries the key mark.
+
+### 17.6a Built in M4 ticket 02 (refinements)
+
+- **Reporter** is `pages.created_by`; there is no reporter column, so it cannot be changed.
+- **Settings.** `PUT .../tickets/settings` takes `{enabled?, prefix?}`; a prefix is upper-cased before it is checked. The first time tickets are turned on the space gets the default statuses and a prefix from its key (dashes removed, upper-cased, at most 10 characters, `S` put in front of a leading digit, padded to two characters with `X`, then `2`, `3` ... added if another space has it). Turning tickets off keeps every ticket and reads still work; creating and editing say "Tickets are turned off in this space."
+- **Types.** Changing a ticket to `epic` clears its epic; leaving `subtask` clears its page parent; a ticket with sub-tasks or epic children cannot change type. Labels with spaces or longer than 40 characters are refused, not rewritten; they are lower-cased and de-duplicated.
+- **Paging.** The list cursor is `t1_<offset>`, not a keyset: a list that changes while you page can repeat or skip a row.
+- **Notifications.** `assigned` goes only to the new assignee (never as a watcher row) and `status` goes to watchers, collapsed per ticket while unread.
+- **Keys.** `[[ENG-42]]` (any letter case) resolves to the ticket before a page of that title, only without a `space:` prefix and only in a space the reader can see; the link is a backlink on the ticket. A search whose whole query is a key puts that ticket first (on the first page), and the quick switcher does the same.
+- **Not yet built:** `sprint_id` and `fields` on create and patch (the API refuses unknown fields: 422 on create, 400 on patch), `POST .../tickets/{number}/move`, sprints, custom fields, the screens.
 
 ### 17.7 Imports (CLI, files only, no network)
 
