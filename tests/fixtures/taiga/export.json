@@ -1,0 +1,70 @@
+{
+  "name": "Demo", "slug": "demo",
+  "roles": [{"name": "UX"}, {"name": "Back"}],
+  "points": [
+    {"name": "?", "value": null}, {"name": "1/2", "value": 0.5},
+    {"name": "1", "value": 1.0}, {"name": "2", "value": 2.0}
+  ],
+  "us_statuses": [
+    {"name": "New", "is_closed": false}, {"name": "In progress", "is_closed": false},
+    {"name": "Done", "is_closed": true}
+  ],
+  "task_statuses": [
+    {"name": "New", "is_closed": false}, {"name": "Needs review", "is_closed": false},
+    {"name": "Closed", "is_closed": true}
+  ],
+  "issue_statuses": [
+    {"name": "New", "is_closed": false}, {"name": "Closed", "is_closed": true}
+  ],
+  "userstory_custom_attributes": [{"id": 1, "name": "Risk", "type": "text"}],
+  "milestones": [
+    {"name": "Sprint A", "estimated_start": "2026-12-01", "estimated_finish": "2026-12-14", "closed": true},
+    {"name": "Sprint B", "estimated_start": "2026-12-15", "estimated_finish": "2026-12-28", "closed": false}
+  ],
+  "epics": [
+    {
+      "ref": 1, "subject": "Onboarding", "description": "All about #2 and #4.",
+      "status": "New", "owner": "pat@example.com", "assigned_to": "jane@example.com",
+      "tags": ["growth"], "created_date": "2026-12-01T09:00:00Z",
+      "related_user_stories": [{"user_story": 2, "order": 1}],
+      "history": []
+    }
+  ],
+  "user_stories": [
+    {
+      "ref": 2, "subject": "Sign-up form", "description": "Depends on #5, see #3.",
+      "status": "In progress", "is_closed": false, "milestone": "Sprint B",
+      "owner": "pat@example.com", "assigned_to": "jane@example.com",
+      "tags": ["mobile", "web"], "created_date": "2026-12-02T09:00:00Z", "due_date": "2027-01-10",
+      "role_points": [{"role": "UX", "points": "1"}, {"role": "Back", "points": "2"}],
+      "custom_attributes_values": {"values": {"1": "High"}},
+      "attachments": [
+        {"description": "a note", "attached_file": {"name": "note.txt", "data": "aGVsbG8K"}}
+      ],
+      "history": [
+        {"comment": "Looks good, same as #5.", "user": {"username": "jane", "name": "Jane Doe"}, "created_at": "2026-12-03T10:00:00Z"},
+        {"comment": "", "user": {"username": "jane", "name": "Jane Doe"}, "created_at": "2026-12-03T11:00:00Z"},
+        {"comment": "Who owns #3?", "user": {"username": "pat", "name": "Pat Unknown"}, "created_at": "2026-12-04T10:00:00Z"}
+      ]
+    },
+    {
+      "ref": 5, "subject": "Old story", "description": "", "status": "Done", "is_closed": true,
+      "milestone": "Sprint A", "owner": "jane@example.com", "assigned_to": null, "tags": [],
+      "role_points": [{"role": "UX", "points": "?"}], "history": []
+    }
+  ],
+  "tasks": [
+    {
+      "ref": 3, "subject": "Build the form", "description": "Part of #2.", "status": "Needs review",
+      "user_story": 2, "milestone": "Sprint B", "owner": "pat@example.com",
+      "assigned_to": null, "tags": [], "history": []
+    }
+  ],
+  "issues": [
+    {
+      "ref": 4, "subject": "Button misaligned", "description": "Seen after #2.", "type": "Bug",
+      "status": "Closed", "priority": "High", "severity": "Normal",
+      "owner": "jane@example.com", "assigned_to": null, "tags": ["ui"], "history": []
+    }
+  ]
+}

@@ -35,6 +35,7 @@ pub enum Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tracker {
     Jira,
+    Taiga,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -167,6 +168,7 @@ where
             })
         }
         ["import", "jira", rest @ ..] => parse_tracker(Tracker::Jira, rest),
+        ["import", "taiga", rest @ ..] => parse_tracker(Tracker::Taiga, rest),
         _ => Err(()),
     }
 }
@@ -210,7 +212,7 @@ fn parse_tracker(tracker: Tracker, rest: &[&str]) -> Result<Command, ()> {
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
         eprintln!(
-            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>] | trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]"
+            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>] | trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run] | trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]"
         );
         return 2;
     };
@@ -392,11 +394,12 @@ fn import_tracker(
     users: Option<&std::path::Path>,
     dry_run: bool,
 ) -> Result<crate::import::tracker::Report, Box<dyn std::error::Error>> {
-    use crate::import::{jira, tracker as t};
+    use crate::import::{jira, taiga, tracker as t};
     let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     let source = match tracker {
         Tracker::Jira => jira::read(&text)?,
+        Tracker::Taiga => taiga::read(&text)?,
     };
     let users = match users {
         Some(p) => {
@@ -805,6 +808,17 @@ mod tests {
             Ok(Command::ImportTracker {
                 tracker: Tracker::Jira,
                 file: PathBuf::from("x.csv"),
+                space: "eng".into(),
+                as_user: None,
+                users: None,
+                dry_run: false,
+            })
+        );
+        assert_eq!(
+            parse_command(["trib", "import", "taiga", "p.json", "--space", "eng"]),
+            Ok(Command::ImportTracker {
+                tracker: Tracker::Taiga,
+                file: PathBuf::from("p.json"),
                 space: "eng".into(),
                 as_user: None,
                 users: None,

@@ -143,7 +143,9 @@ fn files(v: &Value) -> Vec<SourceFile> {
 /// The values of a ticket's custom attributes by attribute name. The values may be keyed by the
 /// attribute's id or by its name.
 fn custom(v: &Value, defs: &[Value]) -> Vec<(String, String)> {
-    let Some(values) = v.pointer("/custom_attributes_values/values").and_then(Value::as_object)
+    let Some(values) = v
+        .pointer("/custom_attributes_values/values")
+        .and_then(Value::as_object)
     else {
         return Vec::new();
     };
@@ -192,7 +194,9 @@ pub fn read(raw: &str) -> Result<Source, String> {
         .iter()
         .any(|k| v.get(k).is_some_and(Value::is_array))
     {
-        return Err("This is not a Taiga project export (no epics, user_stories, tasks or issues).".into());
+        return Err(
+            "This is not a Taiga project export (no epics, user_stories, tasks or issues).".into(),
+        );
     }
     let table: HashMap<String, Option<f64>> = items(&v, "points")
         .iter()
@@ -200,9 +204,16 @@ pub fn read(raw: &str) -> Result<Source, String> {
         .collect();
 
     let mut statuses: Vec<(String, StatusCategory)> = Vec::new();
-    for key in ["us_statuses", "task_statuses", "issue_statuses", "epic_statuses"] {
+    for key in [
+        "us_statuses",
+        "task_statuses",
+        "issue_statuses",
+        "epic_statuses",
+    ] {
         for s in items(&v, key) {
-            let Some(name) = text(s, "name") else { continue };
+            let Some(name) = text(s, "name") else {
+                continue;
+            };
             let closed = s.get("is_closed").and_then(Value::as_bool).unwrap_or(false);
             if !statuses.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
                 let cat = category_of(&name, closed);
@@ -212,10 +223,19 @@ pub fn read(raw: &str) -> Result<Source, String> {
     }
 
     let defs = |key: &str| items(&v, key).to_vec();
-    let (epic_defs, us_defs) = (defs("epic_custom_attributes"), defs("userstory_custom_attributes"));
-    let (task_defs, issue_defs) = (defs("task_custom_attributes"), defs("issue_custom_attributes"));
+    let (epic_defs, us_defs) = (
+        defs("epic_custom_attributes"),
+        defs("userstory_custom_attributes"),
+    );
+    let (task_defs, issue_defs) = (
+        defs("task_custom_attributes"),
+        defs("issue_custom_attributes"),
+    );
     let mut fields: Vec<(String, FieldKind)> = Vec::new();
-    for d in [&epic_defs, &us_defs, &task_defs, &issue_defs].into_iter().flatten() {
+    for d in [&epic_defs, &us_defs, &task_defs, &issue_defs]
+        .into_iter()
+        .flatten()
+    {
         if let Some(n) = text(d, "name")
             && !fields.iter().any(|(f, _)| f.eq_ignore_ascii_case(&n))
         {
@@ -263,7 +283,11 @@ pub fn read(raw: &str) -> Result<Source, String> {
         .collect();
     for s in items(&v, "user_stories") {
         let parent = ref_of(s, "ref");
-        task_rows.extend(items(s, "tasks").iter().map(|t| (t.clone(), parent.clone())));
+        task_rows.extend(
+            items(s, "tasks")
+                .iter()
+                .map(|t| (t.clone(), parent.clone())),
+        );
     }
     for (i, (task, parent)) in task_rows.iter().enumerate() {
         let Some(mut t) = base(task, TicketType::Subtask, &task_defs) else {
@@ -317,7 +341,10 @@ pub fn rewrite(text: &str, keys: &HashMap<String, String>) -> (String, usize) {
     let mut out = String::with_capacity(text.len());
     let (mut i, mut n) = (0, 0);
     while i < c.len() {
-        if c[i] == '#' && (i == 0 || !(c[i - 1].is_alphanumeric() || matches!(c[i - 1], '/' | '&' | '#' | '_'))) {
+        if c[i] == '#'
+            && (i == 0
+                || !(c[i - 1].is_alphanumeric() || matches!(c[i - 1], '/' | '&' | '#' | '_')))
+        {
             let mut k = i + 1;
             while k < c.len() && c[k].is_ascii_digit() {
                 k += 1;
@@ -369,7 +396,11 @@ mod tests {
     #[test]
     fn the_export_maps_kinds_links_points_and_sprints() {
         let src = read(FIXTURE).unwrap();
-        let kinds: Vec<_> = src.tickets.iter().map(|t| (t.ext.as_str(), t.kind)).collect();
+        let kinds: Vec<_> = src
+            .tickets
+            .iter()
+            .map(|t| (t.ext.as_str(), t.kind))
+            .collect();
         assert_eq!(
             kinds,
             [
@@ -477,7 +508,7 @@ mod tests {
                     (TicketType::Subtask, 1)
                 ]
             );
-            assert_eq!(report.statuses_created, ["Needs review", "Closed"]);
+            assert_eq!(report.statuses_created, ["New", "Needs review", "Closed"]);
             assert_eq!(report.fields_created, ["Risk"]);
             assert_eq!(
                 report.sprints_created,
@@ -501,20 +532,36 @@ mod tests {
                         .map(|n| dt::get_ticket(tx, &a, "eng", n))
                         .collect::<Result<_, _>>()?;
                     let files = crate::domain::attachments::list_attachments(
-                        tx, &a, "eng", all[1].page.page.id, false,
+                        tx,
+                        &a,
+                        "eng",
+                        all[1].page.page.id,
+                        false,
                     )?;
-                    let threads = crate::domain::comments::list_comments(tx, &a, "eng", all[1].page.page.id)?;
+                    let threads =
+                        crate::domain::comments::list_comments(tx, &a, "eng", all[1].page.page.id)?;
                     let comments: Vec<_> = threads
                         .into_iter()
-                        .map(|c| (c.comment.author.unwrap().username, c.comment.markdown.unwrap().trim_end().to_string()))
+                        .map(|c| {
+                            (
+                                c.comment.author.unwrap().username,
+                                c.comment.markdown.unwrap().trim_end().to_string(),
+                            )
+                        })
                         .collect();
                     Ok((all, files, comments))
                 })
                 .await
                 .unwrap();
-            let ext: Vec<_> = all.iter().map(|v| v.row.external_key.as_deref().unwrap()).collect();
+            let ext: Vec<_> = all
+                .iter()
+                .map(|v| v.row.external_key.as_deref().unwrap())
+                .collect();
             assert_eq!(ext, ["#1", "#2", "#5", "#4", "#3"]);
-            assert_eq!(all[0].page.page.body.trim_end(), "Originally by pat@example.com.\nWas assigned to jane@example.com.\n\nAll about ENG-2 and ENG-4.");
+            assert_eq!(
+                all[0].page.page.body.trim_end(),
+                "Originally by pat@example.com.\nWas assigned to jane@example.com.\n\nAll about ENG-2 and ENG-4."
+            );
             let story = &all[1];
             assert_eq!(story.row.points, Some(3.0));
             assert_eq!(story.labels, ["mobile", "web"]);
@@ -523,7 +570,16 @@ mod tests {
             assert_eq!(story.sprint.as_ref().unwrap().name, "Sprint B");
             assert_eq!(story.status.name, "In progress");
             assert_eq!(story.fields[0].value.as_deref(), Some("High"));
-            assert!(story.page.page.body.trim_end().ends_with("Depends on ENG-3, see ENG-5."), "{}", story.page.page.body);
+            assert!(
+                story
+                    .page
+                    .page
+                    .body
+                    .trim_end()
+                    .ends_with("Depends on ENG-3, see ENG-5."),
+                "{}",
+                story.page.page.body
+            );
             assert_eq!(all[2].status.category, StatusCategory::Done);
             assert_eq!(all[2].sprint.as_ref().unwrap().name, "Sprint A");
             assert_eq!(all[3].row.kind, TicketType::Bug);
@@ -535,8 +591,15 @@ mod tests {
             assert_eq!(files[0].filename, "note.txt");
             assert_eq!(files[0].size, 6);
             assert_eq!(files[0].uploaded_via.as_deref(), Some("Taiga import"));
-            assert_eq!(comments[0], ("jane".to_string(), "Looks good, same as ENG-3.".to_string()));
-            assert!(comments[1].1.starts_with("Originally by Pat Unknown, 2026-12-04.\n\nWho owns ENG-5?"));
+            assert_eq!(
+                comments[0],
+                ("jane".to_string(), "Looks good, same as ENG-3.".to_string())
+            );
+            assert!(
+                comments[1]
+                    .1
+                    .starts_with("Originally by Pat Unknown, 2026-12-04.\n\nWho owns ENG-5?")
+            );
             let (file, size) = blobs.open(&files[0].sha256).unwrap().unwrap();
             assert_eq!(size, 6);
             drop(file);
@@ -557,12 +620,21 @@ mod tests {
             let blobs = crate::store::blobs::FsBlobs::new(&dir);
             let report = import(&db, &blobs, false, 3).await;
             assert_eq!(report.attachments, 0);
-            assert_eq!(report.skipped_large_files, [("#2: note.txt".to_string(), 6)]);
+            assert_eq!(
+                report.skipped_large_files,
+                [("#2: note.txt".to_string(), 6)]
+            );
             assert_eq!(report.tickets_created(), 5);
             let page = db
                 .read(move |tx| {
                     let v = dt::get_ticket(tx, &admin, "eng", 2)?;
-                    crate::domain::attachments::list_attachments(tx, &admin, "eng", v.page.page.id, false)
+                    crate::domain::attachments::list_attachments(
+                        tx,
+                        &admin,
+                        "eng",
+                        v.page.page.id,
+                        false,
+                    )
                 })
                 .await
                 .unwrap();
