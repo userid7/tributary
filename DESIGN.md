@@ -161,7 +161,7 @@ Checked with the antislop contrast checker on 2026-12-20. Text needs 4.5:1; rows
 | accent marker on accent-tint (3:1) | 5.01 | 6.10 |
 | action progress fill on sunken track (3:1) | 5.50 | 8.38 |
 
-Still to check in ticket 03: Mermaid's theme colours with the new values.
+Mermaid (checked in ticket 03): its theme variables are read from these tokens at render time (`web/src/app/mermaid.js`), so nothing is hard-coded. Node text is `--ink` on `--sel-bg` (14.38 light, 11.02 dark), note text is `--accent-ink` on `--accent-tint` (7.43, 8.36), and lines and node borders use `--line-strong` on `--surface` (3.47, 3.58), all from the table above.
 
 ### 4.2 Typography
 
@@ -207,7 +207,7 @@ Weight 500 is dropped: where v0.1 used 500 (names in actor lines and comments, u
 | `--t-small` | 0.8125 / 1.4, Sans 400 | Timestamps, helper text, lozenges, tags, keys on cards |
 | `--t-code` | 0.875 / 1.55, Mono 400 | Code |
 
-New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmark`. `--font-sans` becomes `'Public Sans', system-ui, -apple-system, sans-serif`; `--font-mono` becomes `'Red Hat Mono', ui-monospace, monospace`.
+New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmark`, with its line height and tracking as `--t-wordmark-lh` and `--t-wordmark-ls` (the same pattern as `--t-title-ls`). The phone and sign-in sizes are `calc(var(--t-wordmark) * 0.81)` and `* 1.52`, so no further size token is needed. `--font-sans` becomes `'Public Sans', system-ui, -apple-system, sans-serif`; `--font-mono` becomes `'Red Hat Mono', ui-monospace, monospace`.
 
 **Rules:**
 - Sentence case everywhere.
@@ -292,6 +292,12 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 - **Section headers in content** (right rail blocks, "Sub-tasks", "Activity", ticket field groups): `--t-ui`, 600, `--ink-muted`, 8 px below.
 - **Tables:** see §5.17 (filled `--sunken` header row, 36 px rows).
 - **Tabs** (Board / Backlog / List / Epics, settings tabs): 34 px, `--ink-muted` text; selected `--action` text, weight 600, 2 px `--action` bottom border.
+
+**Built in M4 ticket 03 (and where it differs from the text above):**
+- The sidebar's name and count lines use `--t-ui` (14 px) and `--t-small` (13 px), because 15 px is not in the type scale (§4.2). The tile and name link to the space home; the space switcher is not built, so nothing opens a list of spaces yet.
+- Foot rows: Recent changes for everyone; Trash and Space settings only for space admins, because the Trash tab is admin-only (§5.16). Recent changes goes to `/s/<key>#recent-heading`, the block under the page list on the space home; the hash scrolls only when you are already on the space home.
+- The Tickets section renders only when `GET /api/spaces/<key>` sends `tickets_enabled: true`. It does not send it yet, so no space shows the section. Until the ticket screens exist it is a single "Tickets" link to `/s/<key>/tickets`; Board, Backlog, List and Epics rows come with their screens.
+- Header: the theme toggle is still a ghost text button and the person's name, Administration and Log out are still separate ghost buttons. The icon toggle and the avatar menu of §5.2 are not built: loading the icon set in the header put every first load over its budget by 1.4 KB gzipped. They need the header to load them lazily first.
 
 ## 5. Components
 
@@ -783,7 +789,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 - **Mermaid theme:** use `theme: 'base'` with `themeVariables` taken from the tokens. Pass the light or dark values when the theme changes.
 - **No CSS framework.** No Tailwind, no component library. The CSS for phase 1 should stay under about 25 KB before gzip.
 - **Fonts (M4 restyle, ticket 03).** Self-hosted WOFF2 only, no font CDN, so the CSP stays same-origin. `web/src/styles/fonts.css` declares the `@font-face` rules and points at the files inside `@fontsource-variable/public-sans` (latin and latin-ext, family name `Public Sans`, weight range 400 to 700), `@fontsource/red-hat-mono` (400, latin and latin-ext) and `@fontsource/source-serif-4` (600, latin only, wordmark only). Own `@font-face` rules were used instead of the packages' CSS because the variable package's CSS also pulls in the Vietnamese file. The two Atkinson packages are removed in the same change. The wordmark ships the full latin file, not the subset (§4.2).
-- **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark` and `--t-wordmark` only. No token is renamed.
+- **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark`, `--t-wordmark`, `--t-wordmark-lh` and `--t-wordmark-ls` only. No token is renamed.
 
 ## 10. Open decisions
 
