@@ -1300,7 +1300,6 @@ pub fn link_target(tx: &mut dyn Tx, actor: &User, text: &str) -> Result<Option<(
 }
 
 /// The work fields of a page, when it is a ticket the reader can see (`None` for a plain page).
-#[allow(dead_code)] // TEMP: used by the MCP tools in the next commit
 pub fn ticket_of_page(
     tx: &mut dyn Tx,
     actor: &User,
@@ -1316,7 +1315,6 @@ pub fn ticket_of_page(
 }
 
 /// Viewers and above, in any space the actor can see: ticket `ENG-42`.
-#[allow(dead_code)] // TEMP: used by the MCP tools in the next commit
 pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<TicketView> {
     let (view, row) = find_by_key(tx, actor, key)?;
     view_of(tx, actor, &view.space.key, row)

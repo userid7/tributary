@@ -1085,6 +1085,16 @@ async fn mcp_write_tools_match_the_api_rows() {
         ),
         ("move a page", "move_page", json!({ "page_id": 1 })),
         (
+            "create a ticket",
+            "create_ticket",
+            json!({ "space_key": "eng", "title": "New ticket" }),
+        ),
+        (
+            "edit a ticket",
+            "update_ticket",
+            json!({ "ticket": "ENG-1", "priority": "high" }),
+        ),
+        (
             "comment and reply",
             "add_comment",
             json!({ "page_id": 1, "markdown": "hi" }),
@@ -1175,6 +1185,11 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         "read comments" => vec![("list_comments", json!({ "page_id": 1 }))],
         "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
         "attachments" => vec![("list_attachments", json!({ "page_id": 1 }))],
+        "read a ticket" => vec![
+            ("read_page", json!({ "ticket": "ENG-1" })),
+            ("list_tickets", json!({ "space_key": "eng" })),
+        ],
+        "list my tickets" => vec![("list_tickets", json!({}))],
         _ => Vec::new(),
     }
 }
@@ -1278,6 +1293,7 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
                                 "list_spaces" => &sc["spaces"],
                                 "search" => &sc["results"],
                                 "recent_changes" => &sc["changes"],
+                                "list_tickets" => &sc["tickets"],
                                 _ => unreachable!("unexpected 200 for none on {tool}"),
                             };
                             assert_eq!(list, &json!([]), "{tool} leaked to none: {body}");
@@ -1289,5 +1305,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 11 * ACTORS.len());
+    assert_eq!(ran, 14 * ACTORS.len());
 }
