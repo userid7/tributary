@@ -959,6 +959,7 @@ Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `rea
 - **Paging.** The list cursor is `t1_<offset>`, not a keyset: a list that changes while you page can repeat or skip a row.
 - **Notifications.** `assigned` goes only to the new assignee (never as a watcher row) and `status` goes to watchers, collapsed per ticket while unread.
 - **Keys.** `[[ENG-42]]` (any letter case) resolves to the ticket before a page of that title, only without a `space:` prefix and only in a space the reader can see; the link is a backlink on the ticket. A search whose whole query is a key puts that ticket first (on the first page), and the quick switcher does the same.
+- **Page route.** `GET /api/spaces/{key}/pages/{id}` for a ticket page (`page.kind` is `"ticket"`) also returns `ticket`: the same fields object as the ticket route, so the page view can send the reader to `/s/{key}/t/{number}` (built in M4 ticket 04; plain pages have no `ticket` key).
 - **Not yet built:** `sprint_id` and `fields` on create and patch (the API refuses unknown fields: 422 on create, 400 on patch), `POST .../tickets/{number}/move`, sprints, custom fields, the screens.
 
 ### 17.7 Imports (CLI, files only, no network)

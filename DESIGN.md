@@ -624,7 +624,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 - **No mail server** (`TRIB_SMTP_URL` unset): the switch is disabled and a NOTE says "This wiki can't send email yet, because no mail server is set up. A site admin can add one with TRIB_SMTP_URL. The bell and your inbox work without it." **No email address** on the profile: disabled, with the NOTE "Your profile has no email address. Add one in Profile to get these emails."
 - **Watched pages:** h2 with the count, the hint "You watch a page when you create it, edit it or comment on it. You get a notification when someone else edits or comments.", then a bordered list: page title (an `--action` link) over the space name, and a ghost mini **Unwatch** ("Unwatch <title>" for screen readers). Unwatching removes the row and shows a toast "Stopped watching <title>." with the action **Watch again**.
 
-### 5.25 Tickets (M4, designed, not built)
+### 5.25 Tickets (M4, list, view, create, My tickets and settings built; board, backlog and sprints not yet)
 
 The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (chosen)" tab shows the board and the ticket view, on desktop and at phone width. Each part below is one component in `web/src/parts/` (names in docs/FRONTEND.md §5). Viewers see every part read-only: no drag handles, no hover on field values, no create button. Controls a viewer cannot use are hidden, never disabled.
 
@@ -695,6 +695,12 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - A row is 36 px: a drag grip (shown on hover and focus, always on touch), type icon, key, title (one line, ellipsis), up to two label tags and "+N", the epic key chip, the status lozenge, the points chip and the assignee avatar.
 - **States:** hover: `--hover`. Focus: the focus ring on the row link. Dragging and drop target: as on the board (floating shadow, 2 px `--action` insertion line), between rows and between boxes. Keyboard move: Space, arrow keys up and down (and into the next box), Space, Escape, with the live region. Empty sprint box: "No tickets in this sprint. Drag tickets here from the backlog." Empty backlog: "The backlog is empty. Open tickets without a sprint show up here." + Create ticket. Start sprint blocked: disabled, with a NOTE "Sprint 14 is running. Complete it before starting another."
 - **Phone:** each row wraps to two lines: key and title, then lozenge, points and avatar. Moving uses a "Move to" menu on the row instead of drag.
+
+**Built in M4 ticket 04, and where it differs from the text above**
+- The Sprint row of the field panel and the Epic field of the create dialog wait for the sprint ticket (sprints have no API yet); the Epic row of the panel takes a ticket key.
+- The create dialog has no "Create another" box. Escape never loses text: the dialog keeps what was typed while the page stays open, instead of asking "Discard this ticket?". The description is a plain Markdown box, not the editor's compact mode.
+- Sort headers are on Key, Priority, Points and Updated; the Sort by select in the filter row also offers Rank and Due date.
+- Done is the Show filter's "Done"; the filter row has no custom field filters yet.
 
 **Ticket list, epics and activity** reuse existing parts: the List screen is a data table (§5.17) with sortable headers (`aria-sort`, a chevron on the sorted column); the Epics screen shows each epic with a progress bar (`--action` on a `--sunken` track, 6 px, `--r-1`) and the words "4 of 9 done, 12 of 30 points"; the ticket activity list uses the streams motif (§3) with an avatar for people's actions and a 22 px event glyph on the line for field changes.
 
