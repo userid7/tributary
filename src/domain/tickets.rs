@@ -1270,7 +1270,6 @@ pub fn parse_key(s: &str) -> Option<(String, i64)> {
 
 /// The space and row of ticket `ENG-42` in any space the actor can see. A key that does not
 /// exist and one in a space the actor cannot see are the same `NotFound`.
-#[allow(dead_code)] // the next commit's link and search code calls it
 pub fn find_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<(SpaceView, TicketRow)> {
     let (prefix, number) = parse_key(key).ok_or(Error::NotFound)?;
     let row = tx.ticket_by_key(&prefix, number)?.ok_or(Error::NotFound)?;
@@ -1281,8 +1280,43 @@ pub fn find_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<(SpaceVie
     Ok((view, row))
 }
 
+/// `[[ENG-42]]` in a page: the ticket's page id and path when the text is the key of a ticket
+/// the reader can see. Anything else, a ticket they cannot see included, is `None`.
+pub fn link_target(tx: &mut dyn Tx, actor: &User, text: &str) -> Result<Option<(PageId, String)>> {
+    if parse_key(text).is_none() {
+        return Ok(None);
+    }
+    match find_by_key(tx, actor, text) {
+        Ok((view, row)) => {
+            let slug = tx.page(row.page_id)?.map(|p| p.slug).unwrap_or_default();
+            Ok(Some((
+                row.page_id,
+                pages::page_path(&view.space.key, row.page_id, &slug),
+            )))
+        }
+        Err(Error::NotFound) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The work fields of a page, when it is a ticket the reader can see (`None` for a plain page).
+#[allow(dead_code)] // TEMP: used by the MCP tools in the next commit
+pub fn ticket_of_page(
+    tx: &mut dyn Tx,
+    actor: &User,
+    page: &PageView,
+) -> Result<Option<TicketView>> {
+    if page.page.kind != PageKind::Ticket {
+        return Ok(None);
+    }
+    match tx.ticket(page.page.id)? {
+        Some(row) => view_of(tx, actor, &page.space_key, row).map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Viewers and above, in any space the actor can see: ticket `ENG-42`.
-#[allow(dead_code)] // the MCP tools call it (next commits)
+#[allow(dead_code)] // TEMP: used by the MCP tools in the next commit
 pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<TicketView> {
     let (view, row) = find_by_key(tx, actor, key)?;
     view_of(tx, actor, &view.space.key, row)

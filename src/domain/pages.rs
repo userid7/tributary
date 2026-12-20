@@ -10,6 +10,7 @@ use crate::domain::diff::{self, Diff};
 use crate::domain::markdown::{self, Heading, wiki_links};
 use crate::domain::notify::{self, Event};
 use crate::domain::spaces::{self, Role};
+use crate::domain::tickets;
 use crate::domain::{Error, PageId, Result, SpaceId};
 use crate::store::{
     Attachment, NewAuditEvent, Page, PageKind, PageRef, PageVersion, PageWrite, RecentChange,
@@ -744,6 +745,13 @@ fn resolve_links_into(
         }
         let k = (l.space_key.clone(), l.title.clone());
         if out.contains_key(&k) {
+            continue;
+        }
+        // A key such as ENG-42 names the ticket, in any space the reader can see.
+        if l.space_key.is_none()
+            && let Some(hit) = tickets::link_target(tx, actor, &l.title)?
+        {
+            out.insert(k, Some(hit));
             continue;
         }
         let space = match &l.space_key {

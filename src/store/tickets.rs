@@ -270,7 +270,6 @@ pub trait TicketStore {
     fn ticket(&mut self, page: PageId) -> Result<Option<TicketRow>>;
     fn ticket_by_number(&mut self, space: SpaceId, number: i64) -> Result<Option<TicketRow>>;
     /// A live ticket by the prefix and number of its key, in any space.
-    #[allow(dead_code)] // used by `domain::tickets::find_by_key` from the next commit
     fn ticket_by_key(&mut self, prefix: &str, number: i64) -> Result<Option<TicketRow>>;
     fn insert_ticket(&mut self, t: &TicketRow) -> Result<()>;
     /// Writes every work field of the row (not `number`, `space_id` or `external_key`).
