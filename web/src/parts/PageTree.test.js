@@ -42,6 +42,8 @@ function build1000Pages() {
 
 describe('PageTree', () => {
   beforeEach(() => {
+    // the sidebar header asks for the space; a 404 keeps the tests off the network
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
     history.replaceState(null, '', '/s/eng')
     route.path = '/s/eng'
   })
@@ -193,16 +195,16 @@ describe('PageTree', () => {
     expect(dialog).toBeTruthy()
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
 
-    // Focus trap: Shift+Tab from first focusable wraps to last focusable inside drawer
-    const addLink = screen.getByRole('link', { name: 'New page' })
-    const treeStop = dialog.querySelector('[role="treeitem"][tabindex="0"]')
-    addLink.focus()
+    // Focus trap: Shift+Tab from the first focusable (the space header link) wraps to the last (the foot's Recent changes link)
+    const first = screen.getByRole('link', { name: /^eng Space/ })
+    const last = screen.getByRole('link', { name: 'Recent changes' })
+    first.focus()
     await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(treeStop)
+    expect(document.activeElement).toBe(last)
 
-    // Tab from last wraps back to first focusable (New page link)
+    // Tab from last wraps back to first focusable
     await fireEvent.keyDown(window, { key: 'Tab' })
-    expect(document.activeElement).toBe(addLink)
+    expect(document.activeElement).toBe(first)
 
     // Escape closes and returns focus to Pages button
     await fireEvent.keyDown(window, { key: 'Escape' })
@@ -235,5 +237,29 @@ describe('PageTree', () => {
     expect(rendered.length).toBeLessThan(60)
     expect(screen.getByRole('treeitem', { name: 'Page 1000' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByRole('treeitem', { name: 'Page 500' })).toBeNull()
+  })
+  describe('sidebar frame', () => {
+    const answer = (space) =>
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ space }), { status: 200 })))
+
+    it('shows the space header and the foot rows for a space admin, and no Tickets section', async () => {
+      answer({ key: 'adm', name: 'Platform', role: 'admin' })
+      render(PageTree, { spaceKey: 'adm', pages: samplePages, canEdit: true })
+      expect(await screen.findByRole('link', { name: 'Platform Space · 6 pages' })).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'Recent changes' }).getAttribute('href')).toBe('/s/adm#recent-heading')
+      expect(screen.getByRole('link', { name: 'Trash' }).getAttribute('href')).toBe('/s/adm/settings/trash')
+      expect(screen.getByRole('link', { name: 'Space settings' }).getAttribute('href')).toBe('/s/adm/settings')
+      expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull()
+      vi.unstubAllGlobals()
+    })
+
+    it('shows Tickets only when the space has tickets on, and hides admin rows from a viewer', async () => {
+      answer({ key: 'tix', name: 'Ops', role: 'viewer', tickets_enabled: true })
+      render(PageTree, { spaceKey: 'tix', pages: [], canEdit: false })
+      expect((await screen.findByRole('link', { name: 'Tickets' })).getAttribute('href')).toBe('/s/tix/tickets')
+      expect(screen.queryByRole('link', { name: 'Trash' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Space settings' })).toBeNull()
+      vi.unstubAllGlobals()
+    })
   })
 })

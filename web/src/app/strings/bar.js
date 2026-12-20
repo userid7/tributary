@@ -4,4 +4,5 @@ export const bar = {
   toDark: 'Switch to dark theme',
   profile: 'Profile',
   admin: 'Administration',
+  home: 'Tributary, home',
 }

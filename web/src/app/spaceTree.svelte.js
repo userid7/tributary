@@ -2,6 +2,7 @@ import { api } from './api.js'
 import { session } from './session.svelte.js'
 
 const cache = $state({})
+const infoCache = $state({})
 const inflight = new Map()
 let epoch = 0
 let lastUser = null
@@ -125,8 +126,21 @@ export function invalidateTree(key) {
   inflight.delete(key)
 }
 
+// The space's name, your role and its page count for the sidebar header (one GET per space, then cached).
+export function spaceInfo(key) {
+  syncUser()
+  return infoCache[key]
+}
+
+export async function loadSpaceInfo(key) {
+  if (!key || infoCache[key]) return
+  const res = await api.get(`/api/spaces/${encodeURIComponent(key)}`)
+  if (res.ok && res.data?.space) infoCache[key] = res.data.space
+}
+
 export function clearTreeCache() {
   epoch += 1
+  for (const k of Object.keys(infoCache)) delete infoCache[k]
   for (const k of Object.keys(cache)) {
     delete cache[k]
   }
