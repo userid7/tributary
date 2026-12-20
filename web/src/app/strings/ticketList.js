@@ -25,6 +25,9 @@ export const list = {
   sortedDesc: 'sorted descending',
   unassigned: 'Unassigned',
   noPoints: 'No points',
+  customLoading: 'Loading',
+  customFailed: 'Not loaded',
+  customEmpty: 'Not set',
   columns: { key: 'Key', type: 'Type', title: 'Title', status: 'Status', assignee: 'Assignee', priority: 'Priority', points: 'Points', updated: 'Updated' },
 }
 
@@ -44,6 +47,9 @@ export const filters = {
   tag: 'Label',
   tagHint: 'One label, like frontend.',
   sort: 'Sort by',
+  columns: 'Columns',
+  columnsLabel: 'Show custom fields as columns',
+  anyField: 'Any',
   sorts: { rank: 'Rank', key: 'Newest key', updated: 'Last updated', priority: 'Priority', due: 'Due date', points: 'Points' },
 }
 

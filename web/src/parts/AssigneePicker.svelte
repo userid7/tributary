@@ -7,7 +7,7 @@
 
   // Finds a person to assign (the mention picker's people lookup). Arrow keys and Enter pick from the
   // list; Assign to me and Unassign are buttons. `onpick(username | null)` does the save.
-  let { spaceKey, label = t.assignee, me = undefined, onpick, current = false } = $props()
+  let { spaceKey, label = t.assignee, me = undefined, onpick, current = false, meLabel = t.assignToMe, clearLabel = t.unassign } = $props()
 
   const uid = $props.id()
   let query = $state('')
@@ -58,8 +58,8 @@
     <MentionPicker id={`assignee-${uid}`} {query} {people} {status} {active} {spaceName} onpick={(p) => onpick(p.username)} />
   {/if}
   <div class="actions">
-    {#if me}<Button size="mini" variant="ghost" onclick={() => onpick(me)}>{t.assignToMe}</Button>{/if}
-    {#if current}<Button size="mini" variant="ghost" onclick={() => onpick(null)}>{t.unassign}</Button>{/if}
+    {#if me}<Button size="mini" variant="ghost" onclick={() => onpick(me)}>{meLabel}</Button>{/if}
+    {#if current}<Button size="mini" variant="ghost" onclick={() => onpick(null)}>{clearLabel}</Button>{/if}
   </div>
 </div>
 

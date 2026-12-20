@@ -1,0 +1,50 @@
+<script>
+  import Select from '../ui/Select.svelte'
+  import Input from '../ui/Input.svelte'
+  import Button from '../ui/Button.svelte'
+  import { typeOrder, typeName } from '../app/strings/tickets.js'
+  import { filters as t, list as c } from '../app/strings/ticketList.js'
+  import { boardFilters as b } from '../app/strings/board.js'
+
+  // The board's filter row: assignee (anyone, me, unassigned, a person), type and one label. `filters`
+  // is the object the address holds; `onchange(next)` gets a new one with the changed key set or removed.
+  let { filters, onchange, onclear = undefined } = $props()
+
+  let personMode = $state(false)
+  let assignee = $derived(personMode ? 'person' : !filters.assignee ? 'any' : ['me', 'none'].includes(filters.assignee) ? filters.assignee : 'person')
+  let person = $derived(['me', 'none'].includes(filters.assignee) ? '' : (filters.assignee ?? ''))
+
+  const set = (key, value) => onchange({ ...filters, [key]: value || undefined })
+
+  function pickAssignee(e) {
+    const v = e.currentTarget.value
+    personMode = v === 'person'
+    set('assignee', v === 'any' || v === 'person' ? undefined : v)
+  }
+
+  const assigneeOptions = Object.entries(t.assignees).map(([value, label]) => ({ value, label }))
+  const typeOptions = [{ value: '', label: t.anyType }, ...typeOrder.map((v) => ({ value: v, label: typeName(v) }))]
+</script>
+
+<form class="filters" role="search" aria-label={b.label} onsubmit={(e) => e.preventDefault()}>
+  <Select label={t.assignee} options={assigneeOptions} value={assignee} onchange={pickAssignee} />
+  {#if assignee === 'person'}
+    <Input label={t.person} value={person} onchange={(e) => set('assignee', e.currentTarget.value.trim())} />
+  {/if}
+  <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={(e) => set('type', e.currentTarget.value)} />
+  <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  {#if onclear}<Button variant="ghost" onclick={onclear}>{c.clearFilters}</Button>{/if}
+</form>
+
+<style>
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--s-3);
+  }
+
+  .filters :global(.field) {
+    min-width: 9rem;
+  }
+</style>

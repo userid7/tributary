@@ -6,9 +6,12 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import StatusManager from './StatusManager.svelte'
+  import CustomFieldsManager from './CustomFieldsManager.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
+  import { fetchFields } from '../app/ticketLookups.js'
   import { ts as t } from '../app/strings/ticketSettings.js'
+  import { cf } from '../app/strings/ticketFields.js'
 
   // Space settings, Tickets tab (admins): on or off, the prefix, and the statuses. Loads its own data.
   let { spaceKey } = $props()
@@ -19,6 +22,8 @@
   let savedPrefix = $state(null)
   let hasTickets = $state(false)
   let statuses = $state([])
+  let fields = $state([])
+  let fieldsFailed = $state(false)
   let prefixError = $state(undefined)
   let switchAlert = $state(undefined)
   let prefixBusy = $state(false)
@@ -29,6 +34,12 @@
   async function loadStatuses() {
     const res = await api.get(`${base}/ticket-statuses`)
     statuses = res.ok ? res.data.statuses : []
+  }
+
+  async function loadFields() {
+    const res = await fetchFields(spaceKey)
+    fields = res.rows
+    fieldsFailed = !res.ok
   }
 
   async function load() {
@@ -42,7 +53,7 @@
     savedPrefix = s.data.prefix
     prefix = s.data.prefix ?? ''
     hasTickets = any.ok && any.data.tickets.length > 0
-    if (enabled) await loadStatuses()
+    if (enabled) await Promise.all([loadStatuses(), loadFields()])
     status = 'ready'
   }
 
@@ -57,7 +68,7 @@
     enabled = res.data.enabled
     savedPrefix = res.data.prefix
     prefix = res.data.prefix ?? ''
-    if (enabled) await loadStatuses()
+    if (enabled) await Promise.all([loadStatuses(), loadFields()])
     pushToast({ message: enabled ? t.turnedOn : t.turnedOff })
   }
 
@@ -105,6 +116,38 @@
     return answer(res)
   }
 
+  const fieldPath = (f) => `${base}/ticket-fields/${f.id}`
+
+  async function addField(name, kind, options) {
+    const res = await api.post(`${base}/ticket-fields`, { name, kind, options })
+    if (res.ok) fields = [...fields, res.data.field]
+    return answer(res)
+  }
+
+  async function editField(f, body) {
+    const res = await api.patch(fieldPath(f), body)
+    if (res.ok) fields = fields.map((x) => (x.id === f.id ? res.data.field : x))
+    return answer(res)
+  }
+
+  async function moveField(f, delta) {
+    const ids = fields.map((x) => x.id)
+    const i = ids.indexOf(f.id)
+    ;[ids[i], ids[i + delta]] = [ids[i + delta], ids[i]]
+    const res = await api.post(`${base}/ticket-fields/order`, { ids })
+    if (res.ok) fields = res.data.fields
+    return answer(res)
+  }
+
+  async function removeField(f) {
+    const res = await api.delete(`${fieldPath(f)}?confirm=true`)
+    if (res.ok) {
+      fields = fields.filter((x) => x.id !== f.id)
+      pushToast({ message: cf.deleted(res.data.values_removed ?? 0) })
+    }
+    return answer(res)
+  }
+
   $effect(() => {
     spaceKey
     load()
@@ -135,13 +178,25 @@
       {/if}
     </form>
 
-    <section class="statuses" aria-labelledby="statuses-heading">
+    <section class="section" aria-labelledby="statuses-heading">
       <h2 id="statuses-heading" class="heading">{t.statuses}</h2>
       {#if enabled}
         <p class="intro">{t.statusesIntro}</p>
         <StatusManager {statuses} onadd={add} onedit={edit} onmove={move} ondelete={remove} />
       {:else}
         <p class="intro">{t.statusOff}</p>
+      {/if}
+    </section>
+
+    <section class="section" aria-labelledby="fields-heading">
+      <h2 id="fields-heading" class="heading">{cf.heading}</h2>
+      {#if !enabled}
+        <p class="intro">{cf.off}</p>
+      {:else if fieldsFailed}
+        <ErrorState title={cf.loadError} cause={t.error} action={{ label: cf.retry, onclick: loadFields }} />
+      {:else}
+        <p class="intro">{cf.intro}</p>
+        <CustomFieldsManager {fields} onadd={addField} onedit={editField} onmove={moveField} ondelete={removeField} />
       {/if}
     </section>
   </div>
@@ -174,7 +229,7 @@
     min-width: 12rem;
   }
 
-  .statuses {
+  .section {
     display: flex;
     flex-direction: column;
     gap: var(--s-3);

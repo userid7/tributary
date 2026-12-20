@@ -34,11 +34,13 @@ export function matchRoute(routes, path) {
     }
     const patParts = pattern.split('/')
     const pathParts = target.split('/')
-    if (patParts.length !== pathParts.length) continue
+    // A trailing `*` also matches the bare path and anything below it: `/s/:key/tickets/*`.
+    const rest = patParts.at(-1) === '*'
+    if (rest ? pathParts.length < patParts.length - 1 : patParts.length !== pathParts.length) continue
 
     const params = {}
     let matched = true
-    for (let i = 0; i < patParts.length; i++) {
+    for (let i = 0; i < patParts.length - (rest ? 1 : 0); i++) {
       if (patParts[i].startsWith(':')) {
         params[patParts[i].slice(1)] = decodeURIComponent(pathParts[i])
       } else if (patParts[i] !== pathParts[i]) {

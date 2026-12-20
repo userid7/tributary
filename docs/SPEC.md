@@ -963,7 +963,7 @@ Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `rea
 - **Notifications.** `assigned` goes only to the new assignee (never as a watcher row) and `status` goes to watchers, collapsed per ticket while unread.
 - **Keys.** `[[ENG-42]]` (any letter case) resolves to the ticket before a page of that title, only without a `space:` prefix and only in a space the reader can see; the link is a backlink on the ticket. A search whose whole query is a key puts that ticket first (on the first page), and the quick switcher does the same.
 - **Page route.** `GET /api/spaces/{key}/pages/{id}` for a ticket page (`page.kind` is `"ticket"`) also returns `ticket`: the same fields object as the ticket route, so the page view can send the reader to `/s/{key}/t/{number}` (built in M4 ticket 04; plain pages have no `ticket` key).
-- **Not yet built:** the board, backlog, sprint and custom field screens.
+- **Not yet built:** the epics and custom field screens (the board, backlog and sprint report are built: FRONTEND.md §11).
 
 ### 17.6b Built in M4 tickets 05, 07 and 09 (backend refinements)
 

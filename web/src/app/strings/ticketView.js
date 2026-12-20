@@ -51,3 +51,26 @@ export const activity = {
   fieldNames: { status: 'status', assignee: 'assignee', priority: 'priority', type: 'type', epic: 'epic', parent: 'parent', points: 'points', labels: 'labels', due: 'due date', sprint: 'sprint' },
   changed: (field, from, to) => (from ? `changed ${field} from ${from} to ${to ?? 'none'}` : to ? `set ${field} to ${to}` : `cleared ${field}`),
 }
+
+// Epic, sprint and custom field editing (SPEC 17.1). Loaded with the field panel.
+export const pickers = {
+  sprint: 'Sprint',
+  noSprint: 'No sprint',
+  sprintState: { planned: 'planned', active: 'active', closed: 'closed' },
+  sprintOption: (name, state) => `${name} (${pickers.sprintState[state] ?? state})`,
+  sprintsLoading: 'Loading the sprints…',
+  sprintsError: "Couldn't load the sprints.",
+  findEpic: 'Find an epic',
+  epicHint: 'Type a key or a title.',
+  epicsLoading: 'Loading the epics…',
+  epicsError: "Couldn't load the epics.",
+  epicsNone: 'This space has no epics yet.',
+  epicsNoMatch: (q) => `No epic matches "${q}".`,
+  removeEpic: 'Remove from epic',
+  retry: 'Try again',
+  inEpic: 'Tickets in this epic',
+  inEpicEmpty: 'No tickets in this epic yet.',
+  inEpicLoading: 'Loading the tickets of this epic…',
+  inEpicError: "Couldn't load the tickets of this epic.",
+  parentOf: 'Sub-task of',
+}

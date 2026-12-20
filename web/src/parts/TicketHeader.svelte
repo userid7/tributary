@@ -6,6 +6,7 @@
   import CopyButton from '../ui/CopyButton.svelte'
   import { ticketPath } from '../app/tickets.js'
   import { key as kt } from '../app/strings/tickets.js'
+  import { pickers as pt } from '../app/strings/ticketView.js'
   import { view as t } from '../app/strings/ticketScreen.js'
 
   // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with History and Edit.
@@ -27,6 +28,13 @@
   <TicketKey ticketKey={ticket.key} strong />
   <CopyButton text={ticket.key} label={kt.copy} copiedLabel={kt.copied} size="mini" />
 </div>
+{#if ticket.type === 'subtask' && ticket.parent}
+  <p class="parent">
+    {pt.parentOf}
+    <TicketKey ticketKey={ticket.parent.key} href={ticketPath(spaceKey, ticket.parent.key.split('-').pop())} resolved={ticket.parent.status.category === 'done'} />
+    <a class="parent-title" href={ticketPath(spaceKey, ticket.parent.key.split('-').pop())}>{ticket.parent.title}</a>
+  </p>
+{/if}
 <div class="title-row">
   <h1 class="title">{page.title}</h1>
   <div class="title-actions">
@@ -40,6 +48,32 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
+  }
+
+  .parent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
+  .parent-title {
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .parent-title:hover {
+    color: var(--action);
+    text-decoration: underline;
+  }
+
+  .parent-title:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
   }
 
   .title-row {
