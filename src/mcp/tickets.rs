@@ -198,7 +198,7 @@ pub struct ListTickets {
     priority: Option<String>,
     /// Sprint name, `active` or `backlog`.
     sprint: Option<String>,
-    /// Key of an epic: only its tickets.
+    /// Key of an epic: only its tickets. `none`: tickets in no epic.
     epic: Option<String>,
     /// Key of a parent ticket: only its sub-tasks.
     parent: Option<String>,
@@ -229,6 +229,8 @@ pub struct TicketRowItem {
     labels: Vec<String>,
     due: Option<String>,
     points: Option<f64>,
+    /// Key of the epic the ticket belongs to, such as `ENG-3`.
+    epic_key: Option<String>,
     url: String,
 }
 
@@ -442,7 +444,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full. `sprint` filters by sprint name, `active` or `backlog`.",
+        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging (`epic` takes a key or `none`). Rows are compact: key, title, type, status, assignee, priority, labels, due, points, epic key and URL. Use read_page with `ticket` for one ticket in full. `sprint` filters by sprint name, `active` or `backlog`.",
         annotations(read_only_hint = true)
     )]
     async fn list_tickets(
@@ -493,6 +495,7 @@ impl Wiki {
                     labels: s.labels.clone(),
                     due: s.due.clone(),
                     points: s.points,
+                    epic_key: s.epic_key.clone(),
                     url: self.ticket_url(&s.space_key, s.page_id, &s.slug),
                 })
                 .collect(),

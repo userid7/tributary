@@ -550,3 +550,72 @@ async fn custom_fields_values_filters_and_deleting_over_the_api() {
     let (_, t) = vw.get("/spaces/eng/tickets/1").await;
     assert_eq!(t["ticket"]["fields"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn list_rows_carry_fields_epic_key_and_epic_progress() {
+    let (boss, ed, vw) = world().await;
+    enable(&boss).await;
+    let (_, f) = boss
+        .post(
+            "/spaces/eng/ticket-fields",
+            json!({ "name": "Estimate", "kind": "number" }),
+        )
+        .await;
+    let est = f["field"]["id"].as_i64().unwrap();
+    let (_, e) = ed
+        .post(
+            "/spaces/eng/tickets",
+            json!({ "title": "E", "type": "epic" }),
+        )
+        .await;
+    assert_eq!(e["ticket"]["key"], "ENG-1");
+    let done = statuses(&ed).await.pop().unwrap();
+    let mut trash = 0;
+    for body in [
+        json!({ "title": "A", "epic": "ENG-1", "points": 3, "fields": { est.to_string(): 2 } }),
+        json!({ "title": "B", "epic": "ENG-1", "status_id": done, "points": 5 }),
+        json!({ "title": "C", "epic": "ENG-1", "status_id": done }),
+        json!({ "title": "D" }),
+    ] {
+        let (st, t) = ed.post("/spaces/eng/tickets", body).await;
+        assert_eq!(st, StatusCode::CREATED, "{t}");
+        if t["ticket"]["key"] == "ENG-4" {
+            trash = t["page"]["id"].as_i64().unwrap();
+        }
+    }
+    let (st, _) = ed
+        .send(Method::DELETE, &format!("/spaces/eng/pages/{trash}"), None)
+        .await;
+    assert!(st.is_success(), "trash C");
+
+    let (st, l) = vw.get("/spaces/eng/tickets?sort=key&order=asc").await;
+    assert_eq!(st, StatusCode::OK, "{l}");
+    let rows = l["tickets"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "{l}");
+    assert_eq!(
+        rows[0]["progress"],
+        json!({ "done": 1, "total": 2, "done_points": 5.0, "total_points": 8.0 })
+    );
+    assert!(
+        rows[1].get("progress").is_none(),
+        "only epics have progress"
+    );
+    assert_eq!(rows[1]["epic_key"], "ENG-1");
+    assert_eq!(
+        rows[1]["fields"],
+        json!([{ "id": est, "name": "Estimate", "kind": "number", "value": 2.0 }])
+    );
+    assert_eq!(rows[2]["fields"], json!([]));
+    assert_eq!(rows[3]["epic_key"], Value::Null);
+
+    let (_, l) = vw.get("/spaces/eng/tickets?epic=none&sort=key").await;
+    let keys: Vec<_> = l["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["key"].clone())
+        .collect();
+    assert_eq!(keys, [json!("ENG-5"), json!("ENG-1")]);
+    let (_, l) = vw.get("/spaces/eng/tickets?epic=ENG-1").await;
+    assert_eq!(l["tickets"].as_array().unwrap().len(), 2);
+}

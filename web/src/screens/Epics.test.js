@@ -13,18 +13,13 @@ const todo = { id: 1, name: 'To do', category: 'todo' }
 const done = { id: 4, name: 'Done', category: 'done' }
 const statuses = [{ ...todo, position: 0 }, { ...done, position: 3 }]
 
-const epic = (n, title, status = todo) => ({ id: 200 + n, key: `ENG-${n}`, number: n, space_key: 'eng', title, type: 'epic', status })
-const child = (n, status, points = null) => ({ id: 300 + n, key: `ENG-${n}`, number: n, space_key: 'eng', title: `Child ${n}`, type: 'task', status, points })
-const epics = [epic(5, 'Login rework'), epic(9, 'Billing overhaul', done), epic(12, 'Empty epic')]
-const kids = {
-  'ENG-5': [child(20, done, 5), child(21, done, 7), child(22, todo, 18), child(23, todo, null)],
-  'ENG-9': [child(30, done), child(31, done, null), child(32, todo)],
-  'ENG-12': [],
-}
+const prog = (done, total, done_points, total_points) => ({ done, total, done_points, total_points })
+const epic = (n, title, status, progress) => ({ id: 200 + n, key: `ENG-${n}`, number: n, space_key: 'eng', title, type: 'epic', status, progress })
+const epics = [epic(5, 'Login rework', todo, prog(2, 4, 12, 30)), epic(9, 'Billing overhaul', done, prog(2, 3, 0, 0)), epic(12, 'Empty epic', todo, prog(0, 0, 0, 0))]
 
 let posts
 
-function open({ role = 'editor', enabled = true, epicList = epics, children = (key) => json(200, { tickets: kids[key], next_cursor: null }), list = () => json(200, { tickets: epicList, next_cursor: null }) } = {}) {
+function open({ role = 'editor', enabled = true, epicList = epics, list = () => json(200, { tickets: epicList, next_cursor: null }) } = {}) {
   session.status = 'in'
   session.user = me
   posts = []
@@ -39,8 +34,6 @@ function open({ role = 'editor', enabled = true, epicList = epics, children = (k
       return json(201, { page: { id: 9, kind: 'ticket', space_key: 'eng', title: 'New', slug: 'new', html: '', role: 'editor', attachments: [] }, ticket: { key: 'ENG-54', number: 54, type: 'epic', status: todo, labels: [], subtasks: [], fields: [], assignee: null, reporter: null, priority: 'medium' }, events: [] })
     }
     if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return list()
-    const m = url.match(/^\/api\/spaces\/eng\/tickets\?epic=([^&]+)&limit=200/)
-    if (m) return children(decodeURIComponent(m[1]))
     if (url === '/api/spaces/eng/tickets/54') return json(200, { page: { id: 9, kind: 'ticket', space_key: 'eng', title: 'New', slug: 'new', html: '', role: 'editor', attachments: [] }, ticket: { key: 'ENG-54', number: 54, type: 'epic', status: todo, labels: [], subtasks: [], fields: [], assignee: null, reporter: null, priority: 'medium' }, events: [] })
     if (url.endsWith('/versions')) return json(200, { versions: [], next_cursor: null })
     if (url.endsWith('/comments')) return json(200, { comments: [] })
@@ -66,32 +59,22 @@ describe('Epics screen', () => {
     const list = await screen.findByRole('list', { name: 'Epics' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
-    await waitFor(() => expect(rows[0].textContent).toContain('2 of 4 done, 12 of 30 points'))
+    expect(rows[0].textContent).toContain('2 of 4 done, 12 of 30 points')
     expect(rows[0].textContent).toContain('4 tickets')
     expect(within(rows[0]).getByRole('link', { name: 'Login rework' }).getAttribute('href')).toBe('/s/eng/t/5')
     expect(within(rows[0]).getByRole('link', { name: /^ENG-5/ }).getAttribute('href')).toBe('/s/eng/t/5')
-    await waitFor(() => expect(rows[1].textContent).toContain('2 of 3 done, no points'))
+    expect(rows[1].textContent).toContain('2 of 3 done, no points')
     expect(rows[1].textContent).toContain('Done')
-    await waitFor(() => expect(rows[2].textContent).toContain('No tickets in this epic yet.'))
+    expect(rows[2].textContent).toContain('No tickets in this epic yet.')
     const bar = within(rows[0]).getByRole('progressbar', { name: 'Progress of ENG-5' })
     expect(bar.getAttribute('aria-valuenow')).toBe('50')
   })
 
-  it('follows the cursor so an epic with more than one page is counted whole', async () => {
-    let n = 0
-    open({
-      epicList: [epics[0]],
-      children: () => (++n === 1 ? json(200, { tickets: [child(20, done)], next_cursor: 't1_200' }) : json(200, { tickets: [child(21, todo)], next_cursor: null })),
-    })
-    await screen.findByText('1 of 2 done, no points')
-    expect(globalThis.fetch.mock.calls.some(([u]) => u.includes('cursor=t1_200'))).toBe(true)
-  })
-
-  it('shows "Loading the progress…" per epic, and an error for one epic without hiding the others', async () => {
-    open({ children: (key) => (key === 'ENG-5' ? json(500, { code: 'storage', message: 'x' }) : json(200, { tickets: kids[key], next_cursor: null })) })
-    await screen.findByText("Couldn't load the progress.")
-    await screen.findByText('2 of 3 done, no points')
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  it('reads the progress from the epic rows and makes no read per epic', async () => {
+    open()
+    await screen.findByRole('list', { name: 'Epics' })
+    const urls = globalThis.fetch.mock.calls.map(([u]) => u)
+    expect(urls.filter((u) => u.includes('/tickets?'))).toEqual(['/api/spaces/eng/tickets?type=epic&sort=key&order=asc&limit=200'])
   })
 
   it('an editor gets Create epic, which opens the dialog on the Epic type and posts it', async () => {

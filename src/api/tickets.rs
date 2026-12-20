@@ -12,8 +12,8 @@ use super::pages::page_json;
 use super::{AppState, error_response, now};
 use crate::domain::Error;
 use crate::domain::tickets::{
-    self, Burndown, FieldRef, MoveTo, NewTicket, Patch, SprintPatch, SprintRef, SprintView,
-    StatusRef, TicketFilter, TicketPage, TicketPatch, TicketView,
+    self, Burndown, FieldRef, FieldValue, MoveTo, NewTicket, Patch, SprintPatch, SprintRef,
+    SprintView, StatusRef, TicketFilter, TicketPage, TicketPatch, TicketView,
 };
 use crate::store::{
     FieldKind, Priority, StatusCategory, TicketEvent, TicketField, TicketSettings, TicketStatus,
@@ -42,9 +42,10 @@ fn assignee_json(a: &Option<(String, String)>) -> Value {
     }
 }
 
-/// One ticket as a list row.
+/// One ticket as a list row. `fields` (the values that are set) and `progress` (epics only; the
+/// key is absent on other rows) come from the list queries; see `page_of_tickets_json`.
 pub(super) fn summary_json(s: &TicketSummary) -> Value {
-    json!({
+    let mut row = json!({
         "id": s.page_id.0,
         "key": s.key(),
         "number": s.number,
@@ -60,11 +61,22 @@ pub(super) fn summary_json(s: &TicketSummary) -> Value {
         "points": s.points,
         "sprint": s.sprint_id,
         "epic_id": s.epic_id.map(|p| p.0),
+        "epic_key": s.epic_key,
         "parent_id": s.parent_id.map(|p| p.0),
         "rank": s.rank,
         "resolved_at": s.resolved_at,
         "updated_at": s.updated_at,
-    })
+        "fields": [],
+    });
+    if let Some(p) = &s.progress {
+        row["progress"] = json!({
+            "done": p.done,
+            "total": p.total,
+            "done_points": p.done_points,
+            "total_points": p.total_points,
+        });
+    }
+    row
 }
 
 /// A ticket named from another ticket (epic, parent, sub-task).
@@ -137,8 +149,31 @@ fn ticket_json(v: &TicketView) -> Value {
 }
 
 fn page_of_tickets_json(p: &TicketPage) -> Value {
+    let rows = p.items.iter().map(|s| {
+        let mut row = summary_json(s);
+        // Same shape as the single ticket's `fields`; values of fields the page does not know
+        // (the cross-space list) are left out.
+        row["fields"] = s
+            .fields
+            .iter()
+            .filter_map(|(id, value)| {
+                let field = p.fields.iter().find(|f| f.id == *id)?;
+                let fv = FieldValue {
+                    field: field.clone(),
+                    value: Some(value.clone()),
+                };
+                Some(json!({
+                    "id": field.id,
+                    "name": field.name,
+                    "kind": field.kind.as_str(),
+                    "value": fv.json_value(),
+                }))
+            })
+            .collect();
+        row
+    });
     json!({
-        "tickets": p.items.iter().map(summary_json).collect::<Vec<_>>(),
+        "tickets": rows.collect::<Vec<_>>(),
         "next_cursor": p.next_cursor,
     })
 }

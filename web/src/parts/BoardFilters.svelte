@@ -2,13 +2,14 @@
   import Select from '../ui/Select.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
+  import EpicFilter from './EpicFilter.svelte'
   import { typeOrder, typeName } from '../app/strings/tickets.js'
   import { filters as t, list as c } from '../app/strings/ticketList.js'
   import { boardFilters as b } from '../app/strings/board.js'
 
-  // The board's filter row: assignee (anyone, me, unassigned, a person), type and one label. `filters`
+  // The board's filter row: assignee (anyone, me, unassigned, a person), type, one label and epic. `filters`
   // is the object the address holds; `onchange(next)` gets a new one with the changed key set or removed.
-  let { filters, onchange, onclear = undefined } = $props()
+  let { spaceKey, epics = undefined, filters, onchange, onclear = undefined } = $props()
 
   let personMode = $state(false)
   let assignee = $derived(personMode ? 'person' : !filters.assignee ? 'any' : ['me', 'none'].includes(filters.assignee) ? filters.assignee : 'person')
@@ -33,6 +34,7 @@
   {/if}
   <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={(e) => set('type', e.currentTarget.value)} />
   <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  <EpicFilter {spaceKey} {epics} value={filters.epic ?? ''} onchange={(e) => set('epic', e.currentTarget.value)} />
   {#if onclear}<Button variant="ghost" onclick={onclear}>{c.clearFilters}</Button>{/if}
 </form>
 

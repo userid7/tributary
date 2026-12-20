@@ -7,14 +7,14 @@
   import { epics as t } from '../app/strings/ticketEpics.js'
 
   // The epics of a space, one row each (DESIGN 5.25): key, title, status, how many tickets, and the
-  // progress bar with its words. `progress` maps an epic key to { status, stats }; a row whose numbers
-  // are still coming says so, and one that failed says so without hiding the others.
-  let { epics, spaceKey, progress = {} } = $props()
+  // progress bar with its words. `epics` are list rows; each carries `progress` ({ done, total, done_points, total_points }).
+  let { epics, spaceKey } = $props()
+  const stats = (p) => ({ total: p.total, done: p.done, points: p.total_points, donePoints: p.done_points })
 </script>
 
 <ul class="list" aria-label={t.listLabel}>
   {#each epics as e (e.id)}
-    {@const p = progress[e.key] ?? { status: 'loading' }}
+    {@const p = stats(e.progress)}
     <li class="row">
       <div class="line">
         <TicketTypeIcon type="epic" />
@@ -23,8 +23,8 @@
         <StatusLozenge name={e.status.name} category={e.status.category} />
       </div>
       <div class="meter">
-        <EpicProgress stats={p.stats} status={p.status} label={t.progressLabel(e.key)} />
-        {#if p.status === 'ready'}<span class="count">{t.tickets(p.stats.total)}</span>{/if}
+        <EpicProgress stats={p} label={t.progressLabel(e.key)} />
+        <span class="count">{t.tickets(p.total)}</span>
       </div>
     </li>
   {/each}

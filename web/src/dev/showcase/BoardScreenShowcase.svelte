@@ -10,6 +10,7 @@
     { id: 2, name: 'In progress' },
     { id: 4, name: 'Done' },
   ]
+  const epics = [{ key: 'ENG-5', title: 'Login rework (sample)' }, { key: 'ENG-9', title: 'Billing overhaul (sample)' }]
   const totals = { tickets: 11, done_tickets: 8, points: 30, done_points: 9 }
   const sprint = (over = {}) => ({ id: 14, name: 'Sprint 14', goal: 'Ship the board and the backlog.', starts_on: '2099-12-14', ends_on: '2099-12-25', state: 'active', totals, ...over })
   const planned = [{ id: 15, name: 'Sprint 15' }, { id: 16, name: 'Sprint 16' }]
@@ -47,9 +48,9 @@
   </div>
 
   <div class="group">
-    <h3>BoardFilters: none set, narrowed (Clear filters)</h3>
-    <BoardFilters {filters} onchange={(f) => (filters = f)} />
-    <BoardFilters filters={{ category: 'open', assignee: 'me', type: 'bug', label: 'web' }} onchange={() => {}} onclear={() => {}} />
+    <h3>BoardFilters: none set, narrowed (Clear filters), with an epic chosen</h3>
+    <BoardFilters spaceKey="eng" {epics} {filters} onchange={(f) => (filters = f)} />
+    <BoardFilters spaceKey="eng" {epics} filters={{ category: 'open', assignee: 'me', type: 'bug', label: 'web', epic: 'ENG-5' }} onchange={() => {}} onclear={() => {}} />
   </div>
 
   <div class="group">
