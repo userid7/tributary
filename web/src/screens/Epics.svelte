@@ -10,14 +10,13 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { watchCreateKey, createTicket } from '../app/tickets.js'
-  import { fetchEpics, fetchChildren, progress as sum } from '../app/ticketLookups.js'
+  import { fetchEpics } from '../app/ticketLookups.js'
   import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { list as lt } from '../app/strings/ticketList.js'
   import { epics as t } from '../app/strings/ticketEpics.js'
 
-  // Every epic of the space with how far it is. There is no progress route, so each epic's tickets
-  // are read from the list (`?epic=KEY`) a few at a time and summed here: done over all, by count and by points.
+  // Every epic of the space with how far it is. Each epic row of the list carries its `progress`.
   let { params } = $props()
 
   let status = $state('loading') // loading, missing, error, ready
@@ -25,7 +24,6 @@
   let enabled = $state(false)
   let statuses = $state([])
   let epics = $state([])
-  let progress = $state({})
   let List = $state(null)
   let CreateDialog = $state(null)
   let createOpen = $state(false)
@@ -34,21 +32,9 @@
   let canEdit = $derived(space?.role === 'admin' || space?.role === 'editor')
   let enc = $derived(encodeURIComponent(params.key))
 
-  async function loadProgress(key, list, mine) {
-    for (let i = 0; i < list.length; i += 4) {
-      await Promise.all(
-        list.slice(i, i + 4).map(async (e) => {
-          const res = await fetchChildren(key, e.key)
-          if (mine === ticking) progress[e.key] = res.ok ? { status: 'ready', stats: sum(res.rows) } : { status: 'error' }
-        }),
-      )
-    }
-  }
-
   async function load(key) {
     const mine = ++ticking
     status = 'loading'
-    progress = {}
     const base = `/api/spaces/${encodeURIComponent(key)}`
     const [sres, tres] = await Promise.all([api.get(base), api.get(`${base}/tickets/settings`)])
     if (mine !== ticking) return
@@ -73,7 +59,6 @@
       epics = list.rows
       status = 'ready'
       import('../parts/EpicList.svelte').then((m) => (List = m.default))
-      loadProgress(key, list.rows, mine)
       return
     }
     status = 'ready'
@@ -128,7 +113,7 @@
       {:else if epics.length === 0}
         <EmptyState title={t.emptyTitle} cause={canEdit ? t.emptyEditor : t.emptyViewer} action={canEdit ? { label: t.createEpic, variant: 'primary', onclick: openCreate } : undefined} />
       {:else if List}
-        <List {epics} spaceKey={params.key} {progress} />
+        <List {epics} spaceKey={params.key} />
       {/if}
     {/if}
   </main>

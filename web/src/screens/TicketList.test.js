@@ -34,7 +34,7 @@ const ticket = (n, over = {}) => ({
 let calls
 
 // `list(url)` answers the ticket list; the rest of the space calls are built in.
-function open({ role = 'editor', enabled = true, list = () => json(200, { tickets: [ticket(2), ticket(1)], next_cursor: null }), search = '', fields = [], detail = (n) => json(200, { ticket: { fields: [{ id: 11, name: 'Environment', kind: 'select', value: n === 2 ? 'prod' : null }, { id: 12, name: 'Estimate', kind: 'number', value: n === 2 ? 3.5 : 8 }, { id: 14, name: 'Release date', kind: 'date', value: '2026-12-31' }] } }) } = {}) {
+function open({ role = 'editor', enabled = true, list = () => json(200, { tickets: [ticket(2), ticket(1)], next_cursor: null }), search = '', fields = [] } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
@@ -45,8 +45,6 @@ function open({ role = 'editor', enabled = true, list = () => json(200, { ticket
     if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled, prefix: 'ENG' })
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
     if (url === '/api/spaces/eng/ticket-fields') return json(200, { fields })
-    const one = url.match(/^\/api\/spaces\/eng\/tickets\/(\d+)$/)
-    if (one) return detail(Number(one[1]))
     if (url === '/api/spaces/eng/tickets' || url.startsWith('/api/spaces/eng/tickets?')) return list(url)
     return json(404, { code: 'not_found', message: 'x' })
   })
@@ -154,35 +152,34 @@ describe('Ticket list', () => {
       { id: 14, name: 'Release date', kind: 'date', options: [], position: 2 },
     ]
     const detailCalls = () => calls.filter((u) => /\/tickets\/\d+$/.test(u))
+    const fv = (id, name, kind, value) => ({ id, name, kind, value })
+    const withValues = () =>
+      json(200, {
+        tickets: [
+          ticket(2, { fields: [fv(11, 'Environment', 'select', 'prod'), fv(12, 'Estimate', 'number', 3.5)] }),
+          ticket(1, { fields: [fv(12, 'Estimate', 'number', 8)] }),
+        ],
+        next_cursor: null,
+      })
 
-    it('has a Columns menu that adds a column per field, reading the values of the rows on screen', async () => {
-      open({ fields })
+    it('has a Columns menu that adds a column per field, filled from the rows with no read per ticket', async () => {
+      open({ fields, list: withValues })
       await screen.findByRole('table')
-      expect(detailCalls()).toEqual([])
       await fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
       const menu = await screen.findByRole('dialog', { name: 'Show custom fields as columns' })
       await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Estimate' }))
       await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Environment' }))
       expect(screen.getByRole('columnheader', { name: 'Estimate' })).toBeTruthy()
       const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr')
-      await waitFor(() => expect(row2.textContent).toContain('3.5'))
+      expect(row2.textContent).toContain('3.5')
       expect(row2.textContent).toContain('prod')
       const row1 = screen.getByRole('link', { name: 'Ticket 1' }).closest('tr')
       expect(row1.textContent).toContain('8')
       expect(row1.querySelector('[aria-label="Not set"]')).toBeTruthy()
-      expect(detailCalls().sort()).toEqual(['/api/spaces/eng/tickets/1', '/api/spaces/eng/tickets/2'])
       await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Estimate' }))
       expect(screen.queryByRole('columnheader', { name: 'Estimate' })).toBeNull()
-      expect(detailCalls()).toHaveLength(2)
-    })
-
-    it('says a value could not be read without hiding the row', async () => {
-      open({ fields, detail: (n) => (n === 1 ? json(500, { code: 'storage', message: 'x' }) : json(200, { ticket: { fields: [{ id: 12, name: 'Estimate', kind: 'number', value: 1 }] } })) })
-      await screen.findByRole('table')
-      await fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
-      await fireEvent.click(await screen.findByRole('checkbox', { name: 'Estimate' }))
-      await screen.findByText('Not loaded')
-      expect(screen.getByRole('link', { name: 'Ticket 1' })).toBeTruthy()
+      expect(detailCalls()).toEqual([])
+      expect(listCalls()).toHaveLength(1)
     })
 
     it('filters by a select field: the address and the request carry field:<id>', async () => {

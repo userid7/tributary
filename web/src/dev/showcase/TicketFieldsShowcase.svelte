@@ -31,7 +31,7 @@
   const patchFail = async () => ({ ok: false, message: 'Environment must be one of dev, staging, prod.' })
   let filters = $state({ category: 'open' })
   let columns = $state([12])
-  const tableRows = [{ id: 401, key: 'ENG-50', number: 50, space_key: 'eng', type: 'task', title: 'Write the form (sample)', status: todo, assignee: null, priority: 'medium', points: null, updated_at: Math.floor(Date.now() / 1000) - 600 }]
+  const tableRows = [{ id: 401, key: 'ENG-50', number: 50, space_key: 'eng', type: 'task', title: 'Write the form (sample)', status: todo, assignee: null, priority: 'medium', points: null, updated_at: Math.floor(Date.now() / 1000) - 600, fields: [{ id: 12, name: 'Estimate (sample)', kind: 'number', value: 3.5 }] }]
   const ok = async () => ({ ok: true })
   const refuse = async () => ({ ok: false, message: 'prod is still used by tickets.' })
   const customFields = [
@@ -44,12 +44,12 @@
     { id: 401, key: 'ENG-50', number: 50, type: 'task', title: 'Write the form (sample)', status: done, points: 2 },
     { id: 402, key: 'ENG-51', number: 51, type: 'bug', title: 'Fix the redirect (sample)', status: todo, points: 6 },
   ]
-  const epicRows = epics.map((e, i) => ({ ...e, number: [5, 9][i] }))
   const stats = { total: 9, done: 4, points: 30, donePoints: 12 }
-  const progress = {
-    'ENG-5': { status: 'ready', stats },
-    'ENG-9': { status: 'loading' },
-  }
+  const epicProgress = [
+    { done: 4, total: 9, done_points: 12, total_points: 30 },
+    { done: 0, total: 0, done_points: 0, total_points: 0 },
+  ]
+  const epicRows = epics.map((e, i) => ({ ...e, number: [5, 9][i], progress: epicProgress[i] }))
 </script>
 
 <section class="panel">
@@ -78,19 +78,17 @@
   </div>
 
   <div class="group">
-    <h3>EpicProgress: with points, no points, no tickets, loading, error</h3>
+    <h3>EpicProgress: with points, no points, no tickets</h3>
     <div class="row">
       <div class="cell"><EpicProgress {stats} label="Progress of ENG-5" /></div>
       <div class="cell"><EpicProgress stats={{ total: 3, done: 2, points: 0, donePoints: 0 }} label="Progress of ENG-9" /></div>
       <div class="cell"><EpicProgress stats={{ total: 0, done: 0, points: 0, donePoints: 0 }} label="Progress of ENG-12" /></div>
-      <div class="cell"><EpicProgress status="loading" label="Progress" /></div>
-      <div class="cell"><EpicProgress status="error" label="Progress" /></div>
     </div>
   </div>
 
   <div class="group">
-    <h3>EpicList (Epics screen): one epic ready, one still loading, one that failed</h3>
-    <EpicList epics={[...epicRows, { ...epicRows[0], id: 212, key: 'ENG-12', number: 12, title: 'Reporting (sample)' }]} spaceKey="eng" progress={{ ...progress, 'ENG-12': { status: 'error' } }} />
+    <h3>EpicList (Epics screen): an epic with progress, and one with no tickets</h3>
+    <EpicList epics={epicRows} spaceKey="eng" />
   </div>
 
   <div class="group">
@@ -135,8 +133,8 @@
   </div>
 
   <div class="group">
-    <h3>TicketTable with a custom column: the values are read per ticket, so here the cell shows "Not loaded"</h3>
-    <TicketTable rows={tableRows} fields={[{ id: 12, name: 'Estimate (sample)', kind: 'number' }]} />
+    <h3>TicketTable with custom columns: a set value and an empty one</h3>
+    <TicketTable rows={tableRows} fields={[{ id: 12, name: 'Estimate (sample)', kind: 'number' }, { id: 11, name: 'Environment (sample)', kind: 'select' }]} />
   </div>
 </section>
 

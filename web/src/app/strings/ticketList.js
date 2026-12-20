@@ -25,8 +25,6 @@ export const list = {
   sortedDesc: 'sorted descending',
   unassigned: 'Unassigned',
   noPoints: 'No points',
-  customLoading: 'Loading',
-  customFailed: 'Not loaded',
   customEmpty: 'Not set',
   columns: { key: 'Key', type: 'Type', title: 'Title', status: 'Status', assignee: 'Assignee', priority: 'Priority', points: 'Points', updated: 'Updated' },
 }
