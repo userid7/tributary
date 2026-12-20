@@ -2,6 +2,8 @@
 
 Status: **proposed direction, v0.1 (2026-12-14).** The agent wrote this direction at the owner's request, from the owner's answers below. Agent-written direction tends toward generic taste, so treat every choice here as a proposal to react to, not a settled brand. Things to replace are marked `[DECIDE]`.
 
+**M4 restyle (owner, 2026-12-20):** the current look is fine but reads as an open-source project. M4 makes it more professional and elegant, with the density, hierarchy and polish of Confluence and Jira, while keeping Tributary's own identity: no Atlassian blue, logo, icons or copied screens (R-30: the owner asked for the reference; the brand stays ours). Font, colour, density and the app frame (sidebar, header, section headers, tables) are all open. The direction is picked from a design board that shows 2 or 3 options on the same real screens, including the new ticket screens (SPEC §17); this file is rewritten when the owner approves one. Until then the v0.1 direction below stands.
+
 Product and data rules live in [`docs/SPEC.md`](docs/SPEC.md). This file covers only how Tributary looks, sounds and behaves.
 
 ## 1. Direction

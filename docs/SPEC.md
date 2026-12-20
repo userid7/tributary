@@ -25,12 +25,13 @@ It ships as one binary that runs in under 100 MB of RAM.
 - Live co-editing (Google Docs style)
 - Inline comments on selected text
 - Page-level restrictions
-- Jira-like tickets
 - Slack or webhook notifications
 - Email notifications (owner decision 2026-12-19: a later phase; the digest design in §11 is kept for then)
 - OAuth for MCP
 - PDF export
 - Page templates
+
+Tickets moved out of this list into M4 (owner, 2026-12-20): see §17.
 - A hosted cloud version
 - A plugin system (MCP is the extension point)
 - Canvas editing, databases, Dataview or Bases queries (imported `.canvas` and `dataview` blocks are kept as files and code)
@@ -70,6 +71,10 @@ Phase 2 direction (owner, 2026-12-19): Tributary as the place where people and c
 | **Watch** | A user follows a page and gets notified about its edits and comments. |
 | **Mention** | `@username` in a page or comment. It notifies that user. |
 | **Backlink** | Page B has a backlink from page A when A contains `[[B]]`. |
+| **Ticket** | A page with work fields: a key (`ENG-42`), type, status, assignee, priority and more (§17). Tickets live in a space's Tickets area, not in its page tree. |
+| **Status category** | Every ticket status belongs to one of three categories: `todo`, `in_progress` or `done`. Boards, burndown and "open" filters use the category, so a space can name its statuses freely. |
+| **Sprint** | A time box in a space with a start, an end and a set of tickets. At most one sprint per space is active. |
+| **Epic** | A ticket of type `epic` that groups other tickets. |
 | **Trash** | Soft-deleted spaces, pages, comments and attachments. Deleting a space hides it everywhere for everyone (keeping its key reserved) until a site admin restores it. The only hard delete in the UI is a space admin's **Purge** of a page already in the trash, behind a confirm step and recorded as `page.purged`. |
 
 ## 4. Phase 1 scope and milestones
@@ -82,7 +87,8 @@ Phase 1 is everything in this spec. It is built in five milestones, and each one
 | **M1: Foundation** | Login page, home after login, user management and site admin pages, groups, spaces with roles and permission checks everywhere (§8), audit log (§13), profile, space settings, page tree, editor, Mermaid, Obsidian Markdown (§7), view, search, history, diff, restore, trash. Spec: `.scratch/m1-foundation/spec.md` | The full §8 permission table passes in tests. The owner and one test user (viewer in one space, editor in another) use it daily for one week. |
 | **M2: Agents** | API keys, MCP server, SKILL.md, Connect an agent page, unlinked mentions ("Mentioned in"), quick switcher (Ctrl+K), search quality (§10) and the speed budgets (§2). Recent changes, `[[links]]` and backlinks landed early, in M1. Spec: `.scratch/m2-agents/` | Claude Code creates, edits and finds pages through MCP. Search meets its quality target (§10). The load test meets every speed budget (§2). |
 | **M3: Team trial** | Attachments, comments, @mentions, watch, in-app notifications, `trib import obsidian`, section edits and file uploads for agents (`edit_section`, `upload_attachment`). Spec: `.scratch/m3-team-trial/` | 3 to 5 colleagues use it for two weeks |
-| **M4: Release** | `trib backup`, `trib export obsidian`, install docs, CI, hardening review | Proposed to the company. First public release on GitHub. |
+| **M4: Work tracking and new look** | Tickets (§17): keys, statuses, board, list, backlog, sprints, story points, burndown, epics, sub-tasks, custom fields, ticket notifications, MCP ticket tools, `trib import jira` and `trib import taiga`. A professional restyle of every screen from an approved design board (DESIGN.md). Spec: `.scratch/m4-work-tracking/` | The owner runs this project's own tickets in Tributary for a week. Then the M3 trial runs with tickets included. |
+| **M5: Release** | `trib backup`, `trib export obsidian`, install docs, CI, hardening review | Proposed to the company. First public release on GitHub. |
 
 ## 5. Architecture
 
@@ -783,3 +789,173 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 - People lookup: `GET /api/spaces/{key}/people?q=&limit=` (viewer role via session or Bearer; no role or deleted space `404`; `q` matches `username` or `display_name` prefix ignoring case; `limit` 1 to 20, default 8) returns `{people: [{username, display_name, can_see}]}` for active users only, ordered with `can_see: true` first then `username`. `can_see` lets the editor warn before saving.
 - Save responses: `POST /api/spaces/{key}/pages`, `PUT /api/spaces/{key}/pages/{id}`, `POST /api/spaces/{key}/pages/{id}/versions/{n}/restore`, `POST /api/spaces/{key}/pages/{id}/link-mention`, and `POST /api/spaces/{key}/pages/{id}/comments` add top-level `mentions_without_access: [username]` (existing mentioned users who cannot see the space, in document order). MCP `create_page`, `update_page` and `add_comment` return the same `mentions_without_access` list so an agent learns nobody was notified for them.
 - Notifications: `Event::PageSaved` passes newly mentioned active users with space access (present in the new body and absent from the previous version's body; all mentions on create) in `FanOut.direct` with `NoticeKind::Mention`; `Event::CommentAdded` passes all mentioned active users with space access. Restores, `link_mention` saves and `trib import obsidian` (which creates pages through `create_page`) follow the same rule. The actor (or their own agent) is never notified; deactivated users and people without space access get no notification; `Mention > Reply > Comment > Edit` gives each recipient at most one row per event.
+
+## 17. Tickets (M4)
+
+Owner decision, 2026-12-20: Tributary gets a ticketing system in the spirit of Jira and Taiga, with the full scope below. Design choice: **a ticket is a page with work fields.** It reuses comments, @mentions, version history, diffs, restore, attachments, watching, search, backlinks and the MCP page tools, and specs and tickets link with `[[ENG-42]]`.
+
+### 17.1 Model
+
+- **Tickets per space.** A space admin turns tickets on in space settings. The space then gets a **prefix** (uppercase, `[A-Z][A-Z0-9]{1,9}`, default the space key in capitals without dashes) and a counter. The prefix can change only while the space has no tickets; after that it is fixed like the space key. Keys are never reused, even after a ticket is purged.
+- **A ticket is a page** (`pages.kind = 'ticket'`). Its title and body are versioned like any page. Ticket pages are left out of the page tree, the tree cache and the unique title rule (two tickets may share a title); they appear in search, recent changes, the quick switcher, backlinks and the inbox like pages.
+- **Fields** (on `tickets`, not in the body): `number` (the key's digits), `type`, `status`, `assignee`, `reporter` (the creator), `priority`, `labels`, `due` (a date), `points` (story points, a non-negative number with at most one decimal), `sprint`, `epic`, and the space's **custom fields**. Field changes do **not** create page versions; each one is a `ticket_events` row, so history shows both.
+- **Types:** `task`, `story`, `bug`, `epic`, `subtask`. A sub-task's page parent is its parent ticket (`pages.parent_id`), which must be a non-sub-task ticket in the same space. An epic cannot have an epic. Any non-epic ticket may name one epic in the same space.
+- **Statuses** are per space and ordered. Each has a name and a category (`todo`, `in_progress`, `done`). New spaces get To do (todo), In progress (in_progress), In review (in_progress), Done (done). A status can be deleted only by moving its tickets to another status. A space needs at least one status in `todo` and one in `done`. Entering a `done` status sets `resolved_at`; leaving one clears it.
+- **Priorities:** `lowest`, `low`, `medium` (default), `high`, `highest`.
+- **Board order:** `rank` (a REAL). A move between two cards takes the midpoint; when the gap falls below 1e-9 the column is renumbered in one statement. New tickets go to the bottom of their column.
+- **Custom fields** per space (at most 20): `text`, `number`, `date`, `select` (options list), `user`. A space admin adds, renames, reorders and deletes them; deleting a field deletes its values after a confirm.
+- **Sprints** per space: `name`, `goal`, `starts_on`, `ends_on` (dates), `state` (`planned`, `active`, `closed`). Starting a sprint needs dates and no other active sprint in the space. Closing one moves its unfinished tickets (status not in `done`) to the backlog or to a planned sprint, the closer's choice. A ticket is in at most one sprint; the **backlog** is open tickets with no sprint.
+- **Burndown** for a sprint: from its start to its end, one point per day, remaining = the points of the sprint's tickets whose status is not `done`, rebuilt from `ticket_events` (points, status and sprint changes). A sprint whose tickets carry no points burns down by ticket count instead, and says so. An ideal line runs from the start total to zero.
+- **Epic progress:** done child tickets over all child tickets, by count and by points.
+
+### 17.2 Schema (migration `0011_tickets.sql`)
+
+```sql
+ALTER TABLE spaces ADD COLUMN tickets_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE spaces ADD COLUMN ticket_prefix TEXT;            -- unique among spaces when set
+ALTER TABLE spaces ADD COLUMN next_ticket INTEGER NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX spaces_ticket_prefix ON spaces(ticket_prefix) WHERE ticket_prefix IS NOT NULL;
+
+ALTER TABLE pages ADD COLUMN kind TEXT NOT NULL DEFAULT 'page' CHECK (kind IN ('page','ticket'));
+DROP INDEX pages_title;
+CREATE UNIQUE INDEX pages_title ON pages(space_id, title) WHERE deleted_at IS NULL AND kind = 'page';
+-- pages_tree gains kind so the tree query stays covered
+
+CREATE TABLE ticket_statuses (
+  id INTEGER PRIMARY KEY,
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('todo','in_progress','done')),
+  position INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX ticket_statuses_name ON ticket_statuses(space_id, name COLLATE NOCASE);
+
+CREATE TABLE sprints (
+  id INTEGER PRIMARY KEY,
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  name TEXT NOT NULL,
+  goal TEXT NOT NULL DEFAULT '',
+  starts_on TEXT,                          -- YYYY-MM-DD
+  ends_on TEXT,
+  state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned','active','closed')),
+  closed_at INTEGER
+);
+CREATE UNIQUE INDEX sprints_active ON sprints(space_id) WHERE state = 'active';
+
+CREATE TABLE tickets (
+  page_id INTEGER PRIMARY KEY REFERENCES pages(id),
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  number INTEGER NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('task','story','bug','epic','subtask')),
+  status_id INTEGER NOT NULL REFERENCES ticket_statuses(id),
+  assignee_id INTEGER REFERENCES users(id),
+  priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('lowest','low','medium','high','highest')),
+  due TEXT,                                -- YYYY-MM-DD
+  points REAL,
+  sprint_id INTEGER REFERENCES sprints(id),
+  epic_id INTEGER REFERENCES tickets(page_id),
+  rank REAL NOT NULL,
+  resolved_at INTEGER,
+  external_key TEXT                        -- the Jira or Taiga key an import came from
+);
+CREATE UNIQUE INDEX tickets_key ON tickets(space_id, number);
+CREATE INDEX tickets_board ON tickets(space_id, status_id, rank);
+CREATE INDEX tickets_assignee ON tickets(assignee_id, resolved_at);
+CREATE INDEX tickets_sprint ON tickets(sprint_id);
+CREATE INDEX tickets_epic ON tickets(epic_id);
+
+CREATE TABLE ticket_labels (
+  page_id INTEGER NOT NULL REFERENCES tickets(page_id),
+  label TEXT NOT NULL,                     -- 1 to 40 chars, no spaces, stored lower case
+  PRIMARY KEY (page_id, label)
+) WITHOUT ROWID;
+CREATE INDEX ticket_labels_label ON ticket_labels(label, page_id);
+
+CREATE TABLE ticket_fields (
+  id INTEGER PRIMARY KEY,
+  space_id INTEGER NOT NULL REFERENCES spaces(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('text','number','date','select','user')),
+  options TEXT NOT NULL DEFAULT '[]',      -- JSON array of strings, for select
+  position INTEGER NOT NULL
+);
+CREATE TABLE ticket_field_values (
+  page_id INTEGER NOT NULL REFERENCES tickets(page_id),
+  field_id INTEGER NOT NULL REFERENCES ticket_fields(id),
+  value TEXT NOT NULL,
+  PRIMARY KEY (page_id, field_id)
+) WITHOUT ROWID;
+
+CREATE TABLE ticket_events (               -- append-only field history
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES tickets(page_id),
+  at INTEGER NOT NULL,
+  actor_id INTEGER REFERENCES users(id),
+  actor_via TEXT,
+  field TEXT NOT NULL,                     -- 'status', 'assignee', 'points', 'sprint', ... or 'field:<id>'
+  old TEXT,
+  new TEXT
+);
+CREATE INDEX ticket_events_page ON ticket_events(page_id, at);
+```
+
+The `notifications.kind` check gains `assigned` and `status` (a table rebuild in the same migration).
+
+### 17.3 Permissions
+
+| Action | Viewer | Editor | Admin |
+|---|---|---|---|
+| See tickets, board, backlog, sprints, burndown | yes | yes | yes |
+| Create tickets, edit fields and text, move on the board, comment | | yes | yes |
+| Create, edit, start and close sprints | | yes | yes |
+| Delete a ticket (to the trash, as a page) | | yes | yes |
+| Turn tickets on, set the prefix, manage statuses and custom fields | | | yes |
+
+The checks live in `domain::tickets` and go through `get_space` and `require_role` like pages. Ticket settings, status and custom field changes are audited (`tickets.enabled`, `tickets.prefix_set`, `ticket_status.created/updated/deleted`, `ticket_field.created/updated/deleted`, `sprint.started/closed`). Field changes on single tickets go to `ticket_events`, not the audit log.
+
+### 17.4 Notifications
+
+- The assignee and the reporter watch the ticket automatically (they can unwatch).
+- Being assigned (by someone else or their agent) sends `kind: "assigned"` to the new assignee.
+- A status change sends `kind: "status"` to watchers, collapsed per ticket while unread like edits.
+- Text edits, comments and mentions on tickets notify exactly as on pages (§11).
+
+### 17.5 JSON API
+
+- `GET` / `PUT /api/spaces/{key}/tickets/settings`: `{enabled, prefix}`.
+- `GET` / `POST /api/spaces/{key}/ticket-statuses`, `PATCH` / `DELETE .../{id}` (`DELETE` takes `?move_to=<id>`), `POST .../order` (`{ids}`).
+- `GET` / `POST /api/spaces/{key}/ticket-fields`, `PATCH` / `DELETE .../{id}`, `POST .../order`.
+- `GET /api/spaces/{key}/tickets?status=&category=&assignee=&type=&label=&priority=&sprint=&epic=&parent=&q=&sort=&order=&limit=&cursor=`: `assignee=me` and `assignee=none`, `sprint=active` and `sprint=backlog`, `category=open` (not done). Sorts: `rank` (default), `key`, `updated`, `priority`, `due`, `points`.
+- `POST /api/spaces/{key}/tickets`: `{title, markdown?, type?, status_id?, assignee?, priority?, labels?, due?, points?, sprint_id?, epic?, parent?, fields?}`. `assignee`, `epic` and `parent` take a username or a key (`ENG-12`).
+- `GET /api/spaces/{key}/tickets/{number}`: the page JSON plus `ticket: {key, number, type, status, assignee, reporter, priority, labels, due, points, sprint, epic, parent, subtasks, fields, resolved_at, external_key}` and `events`.
+- `PATCH /api/spaces/{key}/tickets/{number}`: any field above; each changed field writes one event. Text and title still save through `PUT /api/spaces/{key}/pages/{id}` with `base_version`.
+- `POST /api/spaces/{key}/tickets/{number}/move`: `{status_id, before?, after?}` (keys of the neighbouring cards).
+- `GET /api/tickets/mine?category=open`: tickets assigned to you across your spaces.
+- `GET` / `POST /api/spaces/{key}/sprints`, `PATCH .../{id}`, `POST .../{id}/start`, `POST .../{id}/close` (`{move_to: "backlog" | <sprint id>}`), `GET .../{id}/burndown`.
+- `[[ENG-42]]` resolves to the ticket in any space the reader can see; search for a key opens that ticket first.
+
+### 17.6 MCP tools
+
+| Tool | What it does |
+|---|---|
+| `create_ticket` | `space_key, title, markdown?, type?, status?, assignee?, priority?, labels?, due?, points?, sprint?, epic?, parent?, fields?`; status and sprint by name; returns the key and URL |
+| `update_ticket` | `ticket` (key), then any field; `status` by name moves the card to the bottom of that column |
+| `list_tickets` | the filters of the list API, with `assignee: "me"` meaning the key's owner; compact rows |
+| `list_sprints` | sprints of a space with dates, state and totals |
+
+`read_page` takes `ticket: "ENG-42"` as well as `page_id`, and returns the ticket fields with the page. Text edits use `update_page` and `edit_section`. Agents act as their key's owner, and every change carries the key mark.
+
+### 17.7 Imports (CLI, files only, no network)
+
+- `trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]`: Jira's "Export CSV (all fields)". Columns by header: Summary, Issue key, Issue Type, Status, Status Category, Priority, Assignee, Reporter, Created, Resolved, Due date, Description, Labels, Sprint, Story Points or Story point estimate, Parent, Epic Link, Comment, Attachment, and custom fields (`Custom field (Name)`). Repeated columns (Labels, Sprint, Comment, Attachment) are all read.
+- `trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]`: Taiga's project export. Epics become epics, user stories stories, tasks sub-tasks of their story, issues bugs, milestones sprints, the story's total points its points, tags labels, custom attributes custom fields, attachments (inline in the export) attachments, and comments comments.
+- Both: tickets are turned on for the space if needed; statuses are created by name with their category (Jira's Status Category; Taiga's `is_closed`); users match by username, then email, then display name, then `--users` (`source,username` rows); unmatched people become the `--as` user with "Originally by <name>" in the text. Original keys go to `external_key` and are searchable, and `[[PROJ-123]]` or `#123` references are rewritten to the new keys. Jira wiki markup becomes Markdown for headings, emphasis, lists, code, quotes, links and tables; anything else stays as text. Jira attachments are URLs in the CSV, so they become links, not files. Writes go through the same domain functions as the API with `via` "Jira import" or "Taiga import". Safe to rerun: tickets whose `external_key` already exists are skipped. `--dry-run` prints the report without writing.
+
+### 17.8 Screens
+
+- **Space → Tickets** (when on): **Board** (the active sprint, or all open tickets when no sprint is active; columns are statuses; filters for assignee, type, label, epic; drag to move and rank), **Backlog** (sprints and backlog, drag between them, start and close sprint, point totals), **List** (a sortable table with every filter, including custom fields), **Epics** (each with progress), and a sprint report with the burndown.
+- **Ticket view**: key and title, the text and comments, the fields in a side column (each edits in place), sub-tasks, and an activity list that merges events, versions and comments.
+- **Create ticket** dialog from anywhere in the space (button, and `c` on ticket screens).
+- **My tickets** on Home and at `/tickets`.
+- **Space settings → Tickets**: on or off, prefix, statuses, custom fields.
+- Speed: the board and the list meet the page view budget (50 ms p95) for a space with 5,000 tickets.
