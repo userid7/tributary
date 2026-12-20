@@ -593,6 +593,104 @@ fn table() -> Vec<Row> {
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         live(
+            "move a ticket on the board",
+            "editor",
+            "POST",
+            "/api/spaces/eng/tickets/1/move",
+            Some(json!({ "status_id": 2 })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "list sprints",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/sprints",
+            None,
+            see,
+        ),
+        live(
+            "read a sprint burndown",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/sprints/1/burndown",
+            None,
+            see,
+        ),
+        live(
+            "create a sprint",
+            "editor",
+            "POST",
+            "/api/spaces/eng/sprints",
+            Some(json!({ "name": "Sprint 3" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
+        ),
+        live(
+            "edit a sprint",
+            "editor",
+            "PATCH",
+            "/api/spaces/eng/sprints/2",
+            Some(json!({ "goal": "Ship it" })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        // Sprint 1 is already active, so a permitted start is refused by the one-active rule
+        // (422); the 403s and 404s still show who is stopped at the door.
+        live(
+            "start a sprint",
+            "editor",
+            "POST",
+            "/api/spaces/eng/sprints/2/start",
+            None,
+            [404, 403, 422, 422, 422, 401, 422, 422, 403],
+        ),
+        live(
+            "close a sprint",
+            "editor",
+            "POST",
+            "/api/spaces/eng/sprints/1/close",
+            Some(json!({ "move_to": "backlog" })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "list ticket fields",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/ticket-fields",
+            None,
+            see,
+        ),
+        live(
+            "create a ticket field",
+            "admin",
+            "POST",
+            "/api/spaces/eng/ticket-fields",
+            Some(json!({ "name": "Env", "kind": "text" })),
+            [404, 403, 403, 201, 201, 401, 403, 201, 403],
+        ),
+        live(
+            "rename a ticket field",
+            "admin",
+            "PATCH",
+            "/api/spaces/eng/ticket-fields/1",
+            Some(json!({ "name": "Squad" })),
+            admin_only,
+        ),
+        live(
+            "reorder ticket fields",
+            "admin",
+            "POST",
+            "/api/spaces/eng/ticket-fields/order",
+            Some(json!({ "ids": [1] })),
+            admin_only,
+        ),
+        live(
+            "delete a ticket field",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/ticket-fields/1?confirm=true",
+            None,
+            admin_only,
+        ),
+        live(
             "list my tickets",
             "any user",
             "GET",
@@ -802,6 +900,22 @@ async fn world() -> (Router, Db) {
             &crate::domain::auth::Client::web(None),
             1,
         )?;
+        // Sprint 1 active, sprint 2 planned, and custom field 1, for the sprint and field rows.
+        let web = crate::domain::auth::Client::web(None);
+        let (from, to) = (Some("2026-01-05"), Some("2026-01-09"));
+        crate::domain::tickets::create_sprint(tx, &owner_user, "eng", "Sprint 1", "", from, to)?;
+        crate::domain::tickets::create_sprint(tx, &owner_user, "eng", "Sprint 2", "", from, to)?;
+        crate::domain::tickets::start_sprint(tx, &owner_user, "eng", 1, &web, 1)?;
+        crate::domain::tickets::create_field(
+            tx,
+            &owner_user,
+            "eng",
+            "Team",
+            crate::store::FieldKind::Text,
+            &[],
+            &web,
+            1,
+        )?;
         Ok(())
     })
     .await
@@ -845,7 +959,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 66 * ACTORS.len());
+    assert_eq!(ran, 78 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -1181,6 +1295,7 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
             ("list_tickets", json!({ "space_key": "eng" })),
         ],
         "list my tickets" => vec![("list_tickets", json!({}))],
+        "list sprints" => vec![("list_sprints", json!({ "space_key": "eng" }))],
         _ => Vec::new(),
     }
 }
@@ -1296,5 +1411,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 14 * ACTORS.len());
+    assert_eq!(ran, 15 * ACTORS.len());
 }
