@@ -91,33 +91,38 @@ fn event_json(e: &TicketEvent) -> Value {
     })
 }
 
-fn ticket_json(v: &TicketView) -> Value {
+/// The work fields of a ticket (the `ticket` object of the ticket routes and of a ticket page).
+pub(super) fn fields_json(v: &TicketView) -> Value {
     let user = |u: &Option<tickets::UserRef>| {
         u.as_ref()
             .map(|u| json!({ "username": u.username, "display_name": u.display_name }))
     };
     json!({
+        "key": v.key,
+        "number": v.row.number,
+        "type": v.row.kind.as_str(),
+        "status": status_json(&v.status),
+        "assignee": user(&v.assignee),
+        "reporter": user(&v.reporter),
+        "priority": v.row.priority.as_str(),
+        "labels": v.labels,
+        "due": v.row.due,
+        "points": v.row.points,
+        "sprint": v.row.sprint_id,
+        "epic": v.epic.as_ref().map(ref_json),
+        "parent": v.parent.as_ref().map(ref_json),
+        "subtasks": v.subtasks.iter().map(ref_json).collect::<Vec<_>>(),
+        "fields": [],
+        "rank": v.row.rank,
+        "resolved_at": v.row.resolved_at,
+        "external_key": v.row.external_key,
+    })
+}
+
+fn ticket_json(v: &TicketView) -> Value {
+    json!({
         "page": page_json(&v.page),
-        "ticket": {
-            "key": v.key,
-            "number": v.row.number,
-            "type": v.row.kind.as_str(),
-            "status": status_json(&v.status),
-            "assignee": user(&v.assignee),
-            "reporter": user(&v.reporter),
-            "priority": v.row.priority.as_str(),
-            "labels": v.labels,
-            "due": v.row.due,
-            "points": v.row.points,
-            "sprint": v.row.sprint_id,
-            "epic": v.epic.as_ref().map(ref_json),
-            "parent": v.parent.as_ref().map(ref_json),
-            "subtasks": v.subtasks.iter().map(ref_json).collect::<Vec<_>>(),
-            "fields": [],
-            "rank": v.row.rank,
-            "resolved_at": v.row.resolved_at,
-            "external_key": v.row.external_key,
-        },
+        "ticket": fields_json(v),
         "events": v.events.iter().map(event_json).collect::<Vec<_>>(),
         "mentions_without_access": v.page.mentions_without_access,
     })

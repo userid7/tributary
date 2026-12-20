@@ -1,0 +1,40 @@
+// One list from three sources (SPEC 17.8): field events, page versions and comments, newest first.
+import { activity as t } from './strings/ticketView.js'
+
+const sentence = (e) => {
+  const name = t.fieldNames[e.field] ?? e.field
+  return t.changed(name, e.old, e.new)
+}
+
+/**
+ * events: `events` of the ticket JSON. versions: `versions` of GET .../versions. comments: the
+ * threads of GET .../comments. Missing sources (still loading or failed) are just left out.
+ * Every item: { id, kind, at, who, via, text, href? }.
+ */
+export function mergeActivity({ events = [], versions = [], comments = [], pagePath = '' }) {
+  const items = []
+  for (const e of events)
+    items.push({ id: `e${e.id}`, kind: 'event', at: e.at, who: e.actor?.display_name ?? t.someone, via: e.via, text: sentence(e) })
+  for (const v of versions)
+    items.push({
+      id: `v${v.version}`,
+      kind: 'version',
+      at: v.created_at,
+      who: v.author ?? t.someone,
+      via: v.via,
+      text: v.version === 1 ? t.created : t.edited(v.version),
+      href: v.version === 1 ? undefined : `${pagePath}/diff?to=${v.version}`,
+    })
+  for (const th of comments)
+    for (const c of [th, ...(th.replies ?? [])])
+      items.push({
+        id: `c${c.id}`,
+        kind: 'comment',
+        at: c.created_at,
+        who: c.author?.display_name ?? t.someone,
+        via: c.via,
+        text: c.deleted ? t.commentedDeleted : t.commented,
+        href: c.deleted ? undefined : `#comment-${c.id}`,
+      })
+  return items.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
+}

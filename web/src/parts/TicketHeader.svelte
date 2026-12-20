@@ -1,0 +1,67 @@
+<script>
+  import Breadcrumbs from './Breadcrumbs.svelte'
+  import TicketKey from './TicketKey.svelte'
+  import TicketTypeIcon from './TicketTypeIcon.svelte'
+  import Button from '../ui/Button.svelte'
+  import CopyButton from '../ui/CopyButton.svelte'
+  import { ticketPath } from '../app/tickets.js'
+  import { key as kt } from '../app/strings/tickets.js'
+  import { view as t } from '../app/strings/ticketScreen.js'
+
+  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with History and Edit.
+  let { ticket, page, spaceKey, canEdit = false } = $props()
+
+  let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
+  let pagePath = $derived(`${base}/p/${page.id}-${page.slug}`)
+  let crumbs = $derived([
+    { label: page.space_key, href: base },
+    { label: t.tickets, href: `${base}/tickets` },
+    ...(ticket.parent ? [{ label: ticket.parent.key, href: ticketPath(spaceKey, ticket.parent.key.split('-').pop()) }] : []),
+    { label: ticket.key },
+  ])
+</script>
+
+<Breadcrumbs items={crumbs} label={t.breadcrumbs} />
+<div class="key-row">
+  <TicketTypeIcon type={ticket.type} />
+  <TicketKey ticketKey={ticket.key} strong />
+  <CopyButton text={ticket.key} label={kt.copy} copiedLabel={kt.copied} size="mini" />
+</div>
+<div class="title-row">
+  <h1 class="title">{page.title}</h1>
+  <div class="title-actions">
+    <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
+    {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>{/if}
+  </div>
+</div>
+
+<style>
+  .key-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-3);
+  }
+
+  .title-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+  }
+
+  .title {
+    margin: 0;
+    font-size: var(--t-h2);
+    line-height: var(--t-h2-lh);
+    letter-spacing: var(--t-h2-ls);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+</style>

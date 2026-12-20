@@ -1,0 +1,223 @@
+<script>
+  import Avatar from '../ui/Avatar.svelte'
+  import Input from '../ui/Input.svelte'
+  import Select from '../ui/Select.svelte'
+  import Tag from '../ui/Tag.svelte'
+  import FieldRow from './FieldRow.svelte'
+  import StatusPicker from './StatusPicker.svelte'
+  import StatusLozenge from './StatusLozenge.svelte'
+  import AssigneePicker from './AssigneePicker.svelte'
+  import PriorityIcon from './PriorityIcon.svelte'
+  import TicketTypeIcon from './TicketTypeIcon.svelte'
+  import TicketKey from './TicketKey.svelte'
+  import { ticketPath } from '../app/tickets.js'
+  import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
+  import { fields as t } from '../app/strings/ticketView.js'
+
+  // The field side panel (DESIGN 5.25). Every field of a ticket edits in place through
+  // `onpatch(body)`, which answers { ok, message }. Viewers get the same panel read-only.
+  let { ticket, spaceKey, statuses = [], canEdit = false, me = undefined, onpatch } = $props()
+
+  let editing = $state(null)
+  let draft = $state('')
+  let saving = $state(null)
+  let errors = $state({})
+  let pending = $state(null) // the status name chosen and still saving
+
+  let today = new Date().toLocaleDateString('en-CA')
+  let overdue = $derived(Boolean(ticket.due) && !ticket.resolved_at && ticket.due < today)
+
+  function begin(field, value = '') {
+    editing = field
+    draft = value
+    errors[field] = ''
+  }
+
+  const cancel = () => (editing = null)
+
+  // The editor closes at once; the value shows "Saving…" until the server answers, and an error
+  // stays under the row with the old value back.
+  async function save(field, body) {
+    editing = null
+    saving = field
+    errors[field] = ''
+    const res = await onpatch(body)
+    saving = null
+    if (!res.ok) errors[field] = res.message
+    return res.ok
+  }
+
+  async function pickStatus(id) {
+    pending = statuses.find((s) => s.id === id)
+    await save('status', { status_id: id })
+    pending = null
+  }
+
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+  function commit(field) {
+    if (editing !== field) return
+    const v = draft.trim()
+    if (field === 'points') {
+      if (v && !/^\d+(\.\d)?$/.test(v)) return void (errors.points = t.pointsInvalid)
+      if (v === (ticket.points == null ? '' : String(ticket.points))) return cancel()
+      save('points', { points: v ? Number(v) : null })
+    } else if (field === 'labels') {
+      const labels = v.split(/[\s,]+/).filter(Boolean)
+      if (labels.some((l) => l.length > 40)) return void (errors.labels = t.labelsInvalid)
+      if (same(labels.map((l) => l.toLowerCase()).sort(), [...ticket.labels].sort())) return cancel()
+      save('labels', { labels })
+    } else if (field === 'due') {
+      if (v === (ticket.due ?? '')) return cancel()
+      save('due', { due: v || null })
+    } else {
+      const current = ticket[field]?.key ?? ''
+      if (v.toUpperCase() === current) return cancel()
+      save(field, { [field]: v || null })
+    }
+  }
+
+  const select = (field) => (e) => save(field, { [field]: e.currentTarget.value })
+  const dateText = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })
+  const typeOptions = typeOrder.map((value) => ({ value, label: typeName(value) }))
+  const priorityOptions = priorityOrder.map((value) => ({ value, label: priorityName(value) }))
+</script>
+
+{#snippet keyView(ref)}
+  {#if ref}
+    <span class="ref"><TicketKey ticketKey={ref.key} href={ticketPath(spaceKey, ref.key.split('-').pop())} resolved={ref.status.category === 'done'} /> <span>{ref.title}</span></span>
+  {/if}
+{/snippet}
+
+<section class="panel" aria-label={t.heading}>
+  <div class="status">
+    {#if canEdit && statuses.length}
+      <StatusPicker status={ticket.status} {statuses} pending={pending ?? undefined} onpick={pickStatus} />
+      {#if saving === 'status'}<span class="saving" role="status">{t.saving}</span>{/if}
+    {:else}
+      <StatusLozenge name={ticket.status.name} category={ticket.status.category} />
+    {/if}
+    {#if errors.status}<p class="error" role="alert">{errors.status}</p>{/if}
+  </div>
+
+  <dl class="grid">
+    <FieldRow label={t.assignee} {canEdit} editing={editing === 'assignee'} saving={saving === 'assignee'} error={errors.assignee} commitOn="none" onedit={() => begin('assignee')} oncancel={cancel}>
+      {#snippet view()}
+        {#if ticket.assignee}<Avatar name={ticket.assignee.display_name} decorative /> <span>{ticket.assignee.display_name}</span>{:else}<span class="muted">{t.unassigned}</span>{/if}
+      {/snippet}
+      {#snippet editor()}
+        <AssigneePicker {spaceKey} {me} current={Boolean(ticket.assignee)} onpick={(u) => save('assignee', { assignee: u })} />
+      {/snippet}
+    </FieldRow>
+
+    <FieldRow label={t.reporter}>
+      {#snippet view()}
+        {#if ticket.reporter}<Avatar name={ticket.reporter.display_name} decorative /> <span>{ticket.reporter.display_name}</span>{:else}<span class="muted">{t.unassigned}</span>{/if}
+      {/snippet}
+    </FieldRow>
+
+    <FieldRow label={t.priority} {canEdit} editing={editing === 'priority'} saving={saving === 'priority'} error={errors.priority} commitOn="none" onedit={() => begin('priority')} oncancel={cancel}>
+      {#snippet view()}<PriorityIcon priority={ticket.priority} decorative /> <span>{priorityName(ticket.priority)}</span>{/snippet}
+      {#snippet editor()}<Select label={t.priority} options={priorityOptions} value={ticket.priority} onchange={select('priority')} />{/snippet}
+    </FieldRow>
+
+    <FieldRow label={t.type} {canEdit} editing={editing === 'type'} saving={saving === 'type'} error={errors.type} commitOn="none" onedit={() => begin('type')} oncancel={cancel}>
+      {#snippet view()}<TicketTypeIcon type={ticket.type} decorative /> <span>{typeName(ticket.type)}</span>{/snippet}
+      {#snippet editor()}<Select label={t.type} options={typeOptions} value={ticket.type} onchange={select('type')} />{/snippet}
+    </FieldRow>
+
+    {#if ticket.type !== 'epic'}
+      <FieldRow label={t.epic} {canEdit} editing={editing === 'epic'} saving={saving === 'epic'} error={errors.epic} onedit={() => begin('epic', ticket.epic?.key ?? '')} oncancel={cancel} oncommit={() => commit('epic')}>
+        {#snippet view()}{#if ticket.epic}{@render keyView(ticket.epic)}{:else}<span class="muted">{t.noEpic}</span>{/if}{/snippet}
+        {#snippet editor()}<Input label={t.keyLabel(t.epic)} hint={t.keyHint} bind:value={draft} />{/snippet}
+      </FieldRow>
+    {/if}
+
+    {#if ticket.type === 'subtask'}
+      <FieldRow label={t.parent} {canEdit} editing={editing === 'parent'} saving={saving === 'parent'} error={errors.parent} onedit={() => begin('parent', ticket.parent?.key ?? '')} oncancel={cancel} oncommit={() => commit('parent')}>
+        {#snippet view()}{@render keyView(ticket.parent)}{/snippet}
+        {#snippet editor()}<Input label={t.keyLabel(t.parent)} hint={t.keyHint} bind:value={draft} />{/snippet}
+      </FieldRow>
+    {/if}
+
+    <FieldRow label={t.points} {canEdit} editing={editing === 'points'} saving={saving === 'points'} error={errors.points} onedit={() => begin('points', ticket.points == null ? '' : String(ticket.points))} oncancel={cancel} oncommit={() => commit('points')}>
+      {#snippet view()}{#if ticket.points != null}<span class="points">{ticket.points}</span>{:else}<span class="muted">{t.noPoints}</span>{/if}{/snippet}
+      {#snippet editor()}<Input label={t.points} bind:value={draft} />{/snippet}
+    </FieldRow>
+
+    <FieldRow label={t.labels} {canEdit} editing={editing === 'labels'} saving={saving === 'labels'} error={errors.labels} onedit={() => begin('labels', ticket.labels.join(' '))} oncancel={cancel} oncommit={() => commit('labels')}>
+      {#snippet view()}{#if ticket.labels.length}<span class="tags">{#each ticket.labels as l (l)}<Tag text={l} />{/each}</span>{:else}<span class="muted">{t.noLabels}</span>{/if}{/snippet}
+      {#snippet editor()}<Input label={t.labels} hint={t.labelsHint} bind:value={draft} />{/snippet}
+    </FieldRow>
+
+    <FieldRow label={t.due} {canEdit} editing={editing === 'due'} saving={saving === 'due'} error={errors.due} onedit={() => begin('due', ticket.due ?? '')} oncancel={cancel} oncommit={() => commit('due')}>
+      {#snippet view()}{#if ticket.due}<span class="due" data-overdue={overdue ? 'true' : undefined}>{overdue ? t.overdue(dateText(ticket.due)) : dateText(ticket.due)}</span>{:else}<span class="muted">{t.noDue}</span>{/if}{/snippet}
+      {#snippet editor()}<Input label={t.due} type="date" bind:value={draft} />{/snippet}
+    </FieldRow>
+  </dl>
+</section>
+
+<style>
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    padding: var(--s-4);
+    border: 1px solid var(--line);
+    border-radius: var(--r-3);
+    background: var(--surface);
+  }
+
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+    padding-bottom: var(--s-3);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    margin: 0;
+  }
+
+  .muted,
+  .saving {
+    color: var(--ink-muted);
+  }
+
+  .saving {
+    font-size: var(--t-small);
+  }
+
+  .points {
+    padding: 0 var(--s-2);
+    border-radius: var(--r-1);
+    background: var(--sunken);
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+  }
+
+  .tags,
+  .ref {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-1);
+  }
+
+  .due[data-overdue='true'] {
+    color: var(--del-ink);
+  }
+
+  .error {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--del-ink);
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+  }
+</style>
