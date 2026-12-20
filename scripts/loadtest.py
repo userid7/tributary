@@ -17,7 +17,7 @@ and can cap the request rate; `--threads` switches back to threads to compare.
 Tickets phase: `--tickets N` (default 0, off) turns tickets on in space "eng" through the API, creates N tickets (spread over the default
 statuses, about half with points, about 1 in 7 in one active sprint, about 1 in 3 under one of 20 epics), then at 10 simulated users measures
 the list request (GET /api/spaces/eng/tickets?limit=50) and the board load (the active-sprint pages of 200 the board reads, one after the other;
-printed as the whole load and as each page request). With `--check` too, a p95 over 50 ms (SPEC section 2 page-view budget, one request) for the list
+printed as the whole load and as each page request). `LOADTEST_TICKET_USERS` changes the 10 (to compare one user with ten). With `--check` too, a p95 over 50 ms (SPEC section 2 page-view budget, one request) for the list
 or for a board page request fails the run; the whole board load (4 requests for the generated sprint) is printed for reference. Needs the space "eng" (the default spaces have it).
 """
 import argparse, http.client, json, multiprocessing, os, random, shutil, subprocess, sys, threading, time
@@ -174,6 +174,13 @@ def ticket_worker(n):
     c.login("admin", PW)
     stop = time.time() + SECS
     while time.time() < stop:
+        # A reference for the machine: a cached page tree is one cheap read (the floor of a request here), and a list of one row is the fixed cost of the list.
+        t = time.perf_counter()
+        c.req("GET", "/api/spaces/eng/tree", parse=False)
+        stats.setdefault("reference: tree", []).append(time.perf_counter() - t)
+        t = time.perf_counter()
+        c.req("GET", "/api/spaces/eng/tickets?limit=1", parse=False)
+        stats.setdefault("reference: 1 row", []).append(time.perf_counter() - t)
         t = time.perf_counter()
         s, _ = c.req("GET", "/api/spaces/eng/tickets?limit=50", parse=False)
         stats.setdefault("ticket list", []).append(time.perf_counter() - t)
@@ -236,8 +243,9 @@ def tickets_phase(pid):
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(make, range(4)))
     print(f"\nseeded {epics + n} tickets in {time.time() - t0:.0f}s; sprint holds about {n // 7}", flush=True)
-    with multiprocessing.Pool(10) as pool:
-        results = pool.map(ticket_worker, range(10), chunksize=1)
+    users = int(os.environ.get("LOADTEST_TICKET_USERS", 10))
+    with multiprocessing.Pool(users) as pool:
+        results = pool.map(ticket_worker, range(users), chunksize=1)
     stats, errors = {}, {}
     for st, er in results:
         for op, xs in st.items():
@@ -246,9 +254,9 @@ def tickets_phase(pid):
             errors[k] = errors.get(k, 0) + v
     TICKET_STATS[0] = stats
     TICKET_STATS.append(errors)
-    print(f"== tickets phase, 10 users, {SECS}s: errors {errors or 'none'}, peak RSS {rss(pid)[1]:.1f} MB")
+    print(f"== tickets phase, {users} users, {SECS}s: errors {errors or 'none'}, peak RSS {rss(pid)[1]:.1f} MB")
     for op, xs in sorted(stats.items()):
-        print(f"  {op:12s} n={len(xs):6d}  p50 {pct(xs, .5):6.1f} ms  p95 {pct(xs, .95):6.1f} ms  p99 {pct(xs, .99):6.1f} ms  max {max(xs) * 1000:7.1f} ms")
+        print(f"  {op:15s} n={len(xs):6d}  p50 {pct(xs, .5):6.1f} ms  p95 {pct(xs, .95):6.1f} ms  p99 {pct(xs, .99):6.1f} ms  max {max(xs) * 1000:7.1f} ms")
     return errors
 
 
