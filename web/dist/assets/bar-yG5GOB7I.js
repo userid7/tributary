@@ -1,1 +1,0 @@
-var e={logout:`Log out`,toLight:`Switch to light theme`,toDark:`Switch to dark theme`,profile:`Profile`,admin:`Administration`};export{e as t};
