@@ -214,7 +214,7 @@ describe('Ticket view', () => {
   it('a viewer sees the sprint and epic but cannot edit them', async () => {
     open({ role: 'viewer', ticket: () => json(200, body('viewer', { sprint: 3, sprint_name: 'Sprint 14' })) })
     await screen.findByRole('region', { name: 'Ticket fields' })
-    expect(screen.getByText('Sprint 14')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Sprint 14' }).getAttribute('href')).toBe('/s/eng/tickets/sprints/3')
     expect(screen.queryByRole('button', { name: 'Edit sprint' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Edit epic' })).toBeNull()
   })

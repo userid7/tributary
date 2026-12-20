@@ -143,7 +143,7 @@
     </FieldRow>
 
     <FieldRow label={pt.sprint} {canEdit} editing={editing === 'sprint'} saving={saving === 'sprint'} error={errors.sprint} commitOn="none" onedit={() => lookup('sprint')} oncancel={cancel}>
-      {#snippet view()}{#if ticket.sprint}<span>{ticket.sprint_name}</span>{:else}<span class="muted">{pt.noSprint}</span>{/if}{/snippet}
+      {#snippet view()}{#if ticket.sprint}<a href={`/s/${encodeURIComponent(spaceKey)}/tickets/sprints/${ticket.sprint}`}>{ticket.sprint_name}</a>{:else}<span class="muted">{pt.noSprint}</span>{/if}{/snippet}
       {#snippet editor()}
         <SprintPicker sprints={sprints.rows} status={sprints.status} current={ticket.sprint ? { id: ticket.sprint, name: ticket.sprint_name } : null} onpick={(id) => save('sprint', { sprint_id: id })} onretry={() => lookup('sprint')} />
       {/snippet}

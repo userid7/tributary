@@ -706,7 +706,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 
 **Built in M4 ticket 04, and where it differs from the text above**
 - Built in M4 tickets 07 to 09 (UI): the Sprint and Epic rows (a menu of planned and active sprints, a search box over the epics), the Epic and Sprint fields of the create dialog, custom fields under "More fields" in the dialog and under a hairline in the panel, and the custom field filters and Columns menu on the list. The Epics screen draws the progress bar with the existing `ProgressBar` (4 px, `--action` on `--line`) and the words, not the 6 px bar named below.
-- The Sprint row is plain text, not a link, until the sprint report exists.
+- The Sprint row's name links to that sprint's report.
 - The create dialog has no "Create another" box. Escape never loses text: the dialog keeps what was typed while the page stays open, instead of asking "Discard this ticket?". The description is a plain Markdown box, not the editor's compact mode.
 - Sort headers are on Key, Priority, Points and Updated; the Sort by select in the filter row also offers Rank and Due date.
 - Done is the Show filter's "Done"; the filter row has a filter for each select custom field, and a Columns menu adds any custom field as a column (read per ticket, so a column fills in a moment after the rows).
