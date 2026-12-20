@@ -9,6 +9,7 @@
     { path: '/login', load: () => import('./screens/Login.svelte') },
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     { path: '/s/:key/new', load: () => import('./screens/NewPage.svelte') },
+    { path: '/s/:key/tickets', load: () => import('./screens/TicketList.svelte') },
     { path: '/s/:key/p/:page', load: () => import('./screens/Page.svelte') },
     { path: '/s/:key/p/:page/edit', load: () => import('./screens/EditPage.svelte') },
     { path: '/s/:key/p/:page/history', load: () => import('./screens/History.svelte') },

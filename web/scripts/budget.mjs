@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync(new URL('.vite/manifest.json', dist)))
 const KB = 1024
 // Page screens (view, new, edit, history, diff) and Search carry the tree, breadcrumbs, actor line and page actions; admin,
 // settings and Connect an agent (the client text, tabs and status box) are opened rarely. Both get 40 KB. Entry screens (Login, Home, Space, Profile) keep 35.
-const limit = (screen) => (/\/(Admin|ConnectAgent|SpaceSettings|Search|History|Diff|Inbox|NotificationSettings|\w*Page\.svelte)/.test(screen) ? 40 : 35) * KB
+const limit = (screen) => (/\/(Admin|ConnectAgent|SpaceSettings|Search|History|Diff|Inbox|NotificationSettings|Ticket|MyTickets|\w*Page\.svelte)/.test(screen) ? 40 : 35) * KB
 
 function walk(key, seen) {
   if (!manifest[key] || seen.has(key)) return seen
