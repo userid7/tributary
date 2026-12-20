@@ -40,6 +40,7 @@ migrations/
   0003_trash_root.sql  adds `pages.trash_root_id` + `pages_trash` partial index so each deleted subtree restores as one root
   0004_space_deleted_by.sql  adds `spaces.deleted_by` REFERENCES users(id) for soft-deleted spaces
   0009_watch_notify.sql  indexes `watches_page(page_id, user_id)` and partial `notifications_unread_edit` for the edit fan-out and the watcher count
+  0012_ticket_status_position.sql  index `ticket_statuses(space_id, position)`: the one-space list in rank order walks the statuses by position and reads each column from `tickets_board`, so it stops at its limit instead of sorting every ticket
   0011_tickets.sql       ticket tables, `pages.kind`, space ticket columns, `notifications.kind` gains `assigned` and `status` (table rebuilt)
   0010_edit_count.sql    adds `notifications.edit_count` and `from_version`: a collapsed edit row counts its saves and keeps the first version
   0008_comments_fts.sql  FTS5 virtual table `comments_fts` (body, unicode61 remove_diacritics 2, prefix='2 3'), sync triggers, live-comment backfill

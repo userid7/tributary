@@ -16,18 +16,31 @@ use super::{SqliteTx, map_constraint, storage_err};
 const TICKET_COLS: &str = "t.page_id, t.space_id, t.number, t.type, t.status_id, t.assignee_id,
     t.priority, t.due, t.points, t.sprint_id, t.epic_id, t.rank, t.resolved_at, t.external_key";
 
-const SUMMARY_SELECT: &str = "SELECT t.page_id, s.key, COALESCE(s.ticket_prefix, ''), t.number,
+const SUMMARY_COLS: &str = "SELECT t.page_id, s.key, COALESCE(s.ticket_prefix, ''), t.number,
         p.title, p.slug, t.type, t.status_id, st.name, st.category, au.username, au.display_name,
         t.priority, t.due, t.points, t.sprint_id, t.epic_id, p.parent_id, t.rank, t.resolved_at,
         p.updated_at,
         CASE WHEN et.number IS NULL THEN NULL
-             ELSE COALESCE(s.ticket_prefix, '') || '-' || et.number END
-    FROM tickets t
-    JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+             ELSE COALESCE(s.ticket_prefix, '') || '-' || et.number END";
+
+const SUMMARY_JOINS: &str = "JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
     JOIN spaces s ON s.id = t.space_id AND s.deleted_at IS NULL
-    JOIN ticket_statuses st ON st.id = t.status_id
     LEFT JOIN users au ON au.id = t.assignee_id
     LEFT JOIN tickets et ON et.page_id = t.epic_id";
+
+/// `by_status` starts from the statuses of one space (the caller adds `st.space_id = ?`), so a list
+/// in rank order reads the columns one after the other from `tickets_board` and stops at its limit.
+fn summary_select(by_status: bool) -> String {
+    if by_status {
+        format!(
+            "{SUMMARY_COLS} FROM ticket_statuses st CROSS JOIN tickets t ON t.status_id = st.id {SUMMARY_JOINS}"
+        )
+    } else {
+        format!(
+            "{SUMMARY_COLS} FROM tickets t JOIN ticket_statuses st ON st.id = t.status_id {SUMMARY_JOINS}"
+        )
+    }
+}
 
 fn bad_value(col: usize) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -645,7 +658,8 @@ impl TicketStore for SqliteTx<'_> {
         let mut stmt = self
             .conn
             .prepare(&format!(
-                "{SUMMARY_SELECT} WHERE t.page_id IN (SELECT value FROM json_each(?1))"
+                "{} WHERE t.page_id IN (SELECT value FROM json_each(?1))",
+                summary_select(false)
             ))
             .map_err(storage_err)?;
         let mut rows: Vec<TicketSummary> = stmt
@@ -662,12 +676,17 @@ impl TicketStore for SqliteTx<'_> {
             return Ok(Vec::new());
         }
         let mut params: Vec<Value> = Vec::new();
-        let mut sql = format!("{SUMMARY_SELECT} WHERE t.space_id IN (");
+        let by_status = q.space_ids.len() == 1 && q.sort == TicketSort::Rank;
+        let mut sql = format!("{} WHERE t.space_id IN (", summary_select(by_status));
         sql.push_str(&in_list(
             &mut params,
             q.space_ids.iter().map(|s| Value::from(s.0)),
         ));
         sql.push(')');
+        if by_status {
+            sql.push_str(" AND st.space_id = ?");
+            params.push(q.space_ids[0].0.into());
+        }
         if !q.status_ids.is_empty() {
             sql.push_str(" AND t.status_id IN (");
             sql.push_str(&in_list(
@@ -755,6 +774,12 @@ impl TicketStore for SqliteTx<'_> {
         }
         let dir = if q.descending { "DESC" } else { "ASC" };
         let order = match q.sort {
+            // One space: its key is the same on every row, so it is left out of the order. The
+            // `st.id` term (the same as `t.status_id`) is what lets SQLite read `tickets_board`
+            // in rank order instead of sorting the first column; do not drop it.
+            TicketSort::Rank if by_status => {
+                format!("st.position {dir}, st.id {dir}, t.rank {dir}")
+            }
             TicketSort::Rank => format!("s.key {dir}, st.position {dir}, t.rank {dir}"),
             TicketSort::Key => format!("s.key {dir}, t.number {dir}"),
             TicketSort::Updated => format!("p.updated_at {dir}"),
