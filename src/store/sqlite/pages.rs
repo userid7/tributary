@@ -2,9 +2,9 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    DeletedSubtree, Page, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree, RecentChange,
-    RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TitleHit, TitleQuery, TrashEntry,
-    TreeNode, VersionMeta,
+    DeletedSubtree, Page, PageKind, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree,
+    RecentChange, RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TitleHit,
+    TitleQuery, TrashEntry, TreeNode, VersionMeta,
 };
 
 use super::{SqliteTx, storage_err};
@@ -64,12 +64,17 @@ impl PageStore for SqliteTx<'_> {
         self.conn
             .query_row(
                 "SELECT id, space_id, parent_id, position, slug, title, body, version,
-                        created_by, created_at, updated_by, updated_via, updated_at
+                        created_by, created_at, updated_by, updated_via, updated_at, kind
                  FROM pages
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [id.0],
                 |r| {
                     Ok(Page {
+                        kind: if r.get::<_, String>(13)? == "ticket" {
+                            PageKind::Ticket
+                        } else {
+                            PageKind::Page
+                        },
                         id: PageId(r.get(0)?),
                         space_id: SpaceId(r.get(1)?),
                         parent_id: r.get::<_, Option<i64>>(2)?.map(PageId),
@@ -90,13 +95,13 @@ impl PageStore for SqliteTx<'_> {
             .map_err(storage_err)
     }
 
-    fn save_page(&mut self, w: &PageWrite) -> Result<Saved> {
+    fn save_page_kind(&mut self, w: &PageWrite, kind: PageKind) -> Result<Saved> {
         let body_zstd =
             zstd::encode_all(w.body.as_bytes(), 3).map_err(|e| Error::Storage(Box::new(e)))?;
 
         match w.base_version {
             None => {
-                self.tree_dirty = true;
+                self.tree_dirty |= kind == PageKind::Page;
                 if w.id.is_some() {
                     return Err(Error::Invalid("id must be None when base_version is None"));
                 }
@@ -104,8 +109,8 @@ impl PageStore for SqliteTx<'_> {
                     .execute(
                         "INSERT INTO pages (
                             space_id, parent_id, position, slug, title, body, version,
-                            created_by, created_at, updated_by, updated_via, updated_at
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?7, ?9, ?8)",
+                            created_by, created_at, updated_by, updated_via, updated_at, kind
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?7, ?9, ?8, ?10)",
                         params![
                             w.space_id.0,
                             w.parent_id.map(|p| p.0),
@@ -116,6 +121,7 @@ impl PageStore for SqliteTx<'_> {
                             w.actor_id.0,
                             w.now,
                             w.via,
+                            kind.as_str(),
                         ],
                     )
                     .map_err(map_page_write_err)?;
@@ -139,7 +145,7 @@ impl PageStore for SqliteTx<'_> {
                 let same_title: Option<bool> = self
                     .conn
                     .query_row(
-                        "SELECT title = ?1 AND slug = ?2 FROM pages WHERE id = ?3",
+                        "SELECT (title = ?1 AND slug = ?2) OR kind = 'ticket' FROM pages WHERE id = ?3",
                         params![w.title, w.slug, page_id.0],
                         |r| r.get(0),
                     )
@@ -293,7 +299,7 @@ impl PageStore for SqliteTx<'_> {
             .prepare(
                 "SELECT id, parent_id, position, slug, title
                  FROM pages
-                 WHERE space_id = ?1 AND deleted_at IS NULL
+                 WHERE space_id = ?1 AND deleted_at IS NULL AND kind = 'page'
                  ORDER BY parent_id NULLS FIRST, position, id",
             )
             .map_err(storage_err)?;
@@ -320,7 +326,7 @@ impl PageStore for SqliteTx<'_> {
         self.conn
             .query_row(
                 "SELECT id, parent_id, position, slug, title FROM pages
-                 WHERE space_id = ?1 AND title = ?2 AND deleted_at IS NULL",
+                 WHERE space_id = ?1 AND title = ?2 AND deleted_at IS NULL AND kind = 'page'",
                 params![space.0, title],
                 node,
             )
@@ -879,6 +885,7 @@ impl PageStore for SqliteTx<'_> {
                 "SELECT 1 FROM pages live
                  JOIN pages trashed ON trashed.space_id = live.space_id AND trashed.title = live.title
                  WHERE live.space_id = ?1 AND live.deleted_at IS NULL
+                   AND live.kind = 'page' AND trashed.kind = 'page'
                    AND trashed.deleted_at IS NOT NULL AND (trashed.trash_root_id = ?2 OR trashed.id = ?2)
                  LIMIT 1",
                 params![space.0, id.0],
@@ -927,7 +934,17 @@ impl PageStore for SqliteTx<'_> {
             })?;
 
         let mut siblings = live_siblings_excluding(self.conn, space, target_parent, id)?;
-        siblings.push(id);
+        let is_page: bool = self
+            .conn
+            .query_row(
+                "SELECT kind = 'page' FROM pages WHERE id = ?1",
+                [id.0],
+                |r| r.get(0),
+            )
+            .map_err(storage_err)?;
+        if is_page {
+            siblings.push(id);
+        }
         self.conn
             .execute(
                 "UPDATE pages SET parent_id = ?1 WHERE id = ?2",
@@ -1035,6 +1052,26 @@ impl PageStore for SqliteTx<'_> {
                 rusqlite::params_from_iter(double_params),
             )
             .map_err(storage_err)?;
+        // Ticket rows point at their page; the key number is not reused (spaces.next_ticket only grows).
+        self.conn
+            .execute(
+                &format!("UPDATE tickets SET epic_id = NULL WHERE epic_id IN ({placeholders})"),
+                rusqlite::params_from_iter(id_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+        for table in [
+            "ticket_labels",
+            "ticket_field_values",
+            "ticket_events",
+            "tickets",
+        ] {
+            self.conn
+                .execute(
+                    &format!("DELETE FROM {table} WHERE page_id IN ({placeholders})"),
+                    rusqlite::params_from_iter(id_params.iter().cloned()),
+                )
+                .map_err(storage_err)?;
+        }
         self.conn
             .execute(
                 &format!("DELETE FROM pages WHERE id IN ({placeholders})"),
@@ -1300,6 +1337,7 @@ fn live_siblings_excluding(
         .prepare(
             "SELECT id FROM pages
              WHERE space_id = ?1 AND deleted_at IS NULL AND parent_id IS ?2 AND id != ?3
+               AND kind = 'page'
              ORDER BY position, id",
         )
         .map_err(storage_err)?;

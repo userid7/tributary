@@ -1,8 +1,16 @@
 pub mod blobs;
 mod notice;
+mod tickets;
 pub use notice::{FanOut, InboxQuery, Notice, NoticeKind, NoticeStore, WatchState, WatchedPage};
+pub use tickets::{
+    CategoryFilter, NewTicketEvent, Priority, SprintFilter, StatusCategory, TicketEvent,
+    TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary,
+    TicketType,
+};
 #[cfg(test)]
 pub mod contract;
+#[cfg(test)]
+mod contract_tickets;
 pub mod sqlite;
 
 /// Lets sync domain tests drive the async `Db` without naming the runtime crate.
@@ -20,14 +28,39 @@ use crate::domain::{CommentId, GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
 pub trait Tx:
-    PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore + NoticeStore
+    PageStore
+    + PeopleStore
+    + SpaceStore
+    + GroupStore
+    + TalkStore
+    + FileStore
+    + NoticeStore
+    + TicketStore
 {
+}
+
+/// What a row of `pages` is: an ordinary wiki page, or the text of a ticket (SPEC section 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageKind {
+    #[default]
+    Page,
+    Ticket,
+}
+
+impl PageKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PageKind::Page => "page",
+            PageKind::Ticket => "ticket",
+        }
+    }
 }
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub id: PageId,
+    pub kind: PageKind,
     pub space_id: SpaceId,
     pub parent_id: Option<PageId>,
     pub position: i64,
@@ -349,7 +382,13 @@ pub struct RecentChange {
 #[allow(dead_code)]
 pub trait PageStore {
     fn page(&mut self, id: PageId) -> Result<Option<Page>>;
-    fn save_page(&mut self, w: &PageWrite) -> Result<Saved>;
+    /// Saves an ordinary page (a new one when `w.base_version` is `None`).
+    fn save_page(&mut self, w: &PageWrite) -> Result<Saved> {
+        self.save_page_kind(w, PageKind::Page)
+    }
+    /// Like `save_page`; `kind` matters only when the page is created. Ticket pages stay out of
+    /// the tree, the tree cache and the unique title rule (SPEC section 17.1).
+    fn save_page_kind(&mut self, w: &PageWrite, kind: PageKind) -> Result<Saved>;
     /// One historical version of a page (live or deleted), or None if it does not exist.
     fn page_version(&mut self, id: PageId, version: u32) -> Result<Option<PageVersion>>;
     /// Saved versions of a page newest first, strictly below `before_version` when `Some`, up to `limit`.

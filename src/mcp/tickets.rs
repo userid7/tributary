@@ -1,0 +1,380 @@
+//! Ticket tools (SPEC section 17.6): `create_ticket`, `update_ticket`, `list_tickets`. They call
+//! the same domain functions as the JSON API, as the key's owner. Status is given by name,
+//! assignee by username (`me` is the key's owner). Text edits use `update_page` and `edit_section`.
+
+use rmcp::handler::server::wrapper::{Json, Parameters};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::{ErrorData, schemars, tool, tool_router};
+use serde::{Deserialize, Serialize};
+
+use super::write::write_error;
+use super::{Wiki, tool_error};
+use crate::api::now;
+use crate::domain::tickets::{
+    self, NewTicket, Patch, StatusRef, TicketFilter, TicketPatch, TicketView,
+};
+use crate::domain::{Error, pages};
+use crate::store::{Priority, TicketSummary, TicketType};
+
+/// The work fields of a ticket, as an agent reads them.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct TicketFields {
+    /// `ENG-42`.
+    key: String,
+    #[serde(rename = "type")]
+    kind: String,
+    /// The status name, as the board shows it.
+    status: String,
+    /// `todo`, `in_progress` or `done`.
+    category: String,
+    /// Username.
+    assignee: Option<String>,
+    /// Username of whoever created the ticket.
+    reporter: Option<String>,
+    priority: String,
+    labels: Vec<String>,
+    /// `YYYY-MM-DD`.
+    due: Option<String>,
+    points: Option<f64>,
+    /// Key of the epic.
+    epic: Option<String>,
+    /// Key of the parent ticket (a sub-task's parent).
+    parent: Option<String>,
+    /// Keys of the sub-tasks.
+    subtasks: Vec<String>,
+    resolved_at: Option<i64>,
+}
+
+impl TicketFields {
+    pub(super) fn of(v: &TicketView) -> Self {
+        Self {
+            key: v.key.clone(),
+            kind: v.row.kind.as_str().into(),
+            status: v.status.name.clone(),
+            category: v.status.category.as_str().into(),
+            assignee: v.assignee.as_ref().map(|u| u.username.clone()),
+            reporter: v.reporter.as_ref().map(|u| u.username.clone()),
+            priority: v.row.priority.as_str().into(),
+            labels: v.labels.clone(),
+            due: v.row.due.clone(),
+            points: v.row.points,
+            epic: v.epic.as_ref().map(TicketSummary::key),
+            parent: v.parent.as_ref().map(TicketSummary::key),
+            subtasks: v.subtasks.iter().map(TicketSummary::key).collect(),
+            resolved_at: v.row.resolved_at,
+        }
+    }
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct TicketSaved {
+    page_id: i64,
+    #[schemars(with = "i64")]
+    version: u32,
+    title: String,
+    /// Link to the ticket for people.
+    url: String,
+    ticket: TicketFields,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct CreateTicket {
+    /// Space key, from `list_spaces`. Tickets must be turned on in the space.
+    space_key: String,
+    title: String,
+    /// What the ticket is about, in Markdown. `[[ENG-42]]` links to a ticket.
+    markdown: Option<String>,
+    /// `task` (default), `story`, `bug`, `epic` or `subtask`.
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    /// Status name, such as `In progress`. Default: the first To do status.
+    status: Option<String>,
+    /// Username, or `me` for the owner of this key.
+    assignee: Option<String>,
+    /// `lowest`, `low`, `medium` (default), `high` or `highest`.
+    priority: Option<String>,
+    labels: Option<Vec<String>>,
+    /// `YYYY-MM-DD`.
+    due: Option<String>,
+    /// Story points: zero or more, one decimal at most.
+    points: Option<f64>,
+    /// Key of the epic this ticket belongs to, such as `ENG-3`.
+    epic: Option<String>,
+    /// Key of the parent ticket. Required for a `subtask`.
+    parent: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct UpdateTicket {
+    /// Ticket key, such as `ENG-42`.
+    ticket: String,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    /// Status name. Moving to another status puts the card at the bottom of that column.
+    status: Option<String>,
+    /// Username, or `me` for the owner of this key.
+    assignee: Option<String>,
+    priority: Option<String>,
+    /// The whole new list of labels.
+    labels: Option<Vec<String>>,
+    /// `YYYY-MM-DD`.
+    due: Option<String>,
+    points: Option<f64>,
+    /// Key of an epic.
+    epic: Option<String>,
+    /// Key of the parent ticket.
+    parent: Option<String>,
+    /// Fields to empty: any of `assignee`, `due`, `points`, `epic`, `parent`.
+    clear: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct ListTickets {
+    /// Space key. Leave out to list the tickets assigned to the owner of this key in every space they can see.
+    space_key: Option<String>,
+    /// Status names, comma separated.
+    status: Option<String>,
+    /// `todo`, `in_progress`, `done` or `open` (not done).
+    category: Option<String>,
+    /// Username, `me` for the owner of this key, or `none` for unassigned.
+    assignee: Option<String>,
+    /// Types, comma separated.
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    label: Option<String>,
+    /// Priorities, comma separated.
+    priority: Option<String>,
+    /// Key of an epic: only its tickets.
+    epic: Option<String>,
+    /// Key of a parent ticket: only its sub-tasks.
+    parent: Option<String>,
+    /// Words in the title.
+    q: Option<String>,
+    /// `rank` (default), `key`, `updated`, `priority`, `due` or `points`.
+    sort: Option<String>,
+    /// `asc` or `desc`.
+    order: Option<String>,
+    /// Maximum rows (1 to 200, default 50).
+    #[schemars(with = "Option<i64>")]
+    limit: Option<u32>,
+    /// `next_cursor` of the last call.
+    cursor: Option<String>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct TicketRowItem {
+    key: String,
+    page_id: i64,
+    title: String,
+    #[serde(rename = "type")]
+    kind: String,
+    status: String,
+    category: String,
+    assignee: Option<String>,
+    priority: String,
+    labels: Vec<String>,
+    due: Option<String>,
+    points: Option<f64>,
+    url: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct TicketList {
+    tickets: Vec<TicketRowItem>,
+    /// Pass as `cursor` to get the next rows. Missing on the last page.
+    next_cursor: Option<String>,
+}
+
+fn kind_of(raw: &str) -> Result<TicketType, Error> {
+    TicketType::parse(raw.trim().to_lowercase().as_str()).ok_or(Error::Invalid(
+        "The type is task, story, bug, epic or subtask.",
+    ))
+}
+
+fn priority_of(raw: &str) -> Result<Priority, Error> {
+    Priority::parse(raw.trim().to_lowercase().as_str()).ok_or(Error::Invalid(
+        "The priority is lowest, low, medium, high or highest.",
+    ))
+}
+
+impl Wiki {
+    fn ticket_url(&self, space_key: &str, id: crate::domain::PageId, slug: &str) -> String {
+        format!("{}{}", self.base_url, pages::page_path(space_key, id, slug))
+    }
+
+    fn ticket_saved(&self, v: &TicketView) -> Json<TicketSaved> {
+        Json(TicketSaved {
+            page_id: v.page.page.id.0,
+            version: v.page.page.version,
+            title: v.page.page.title.clone(),
+            url: self.ticket_url(&v.page.space_key, v.page.page.id, &v.page.page.slug),
+            ticket: TicketFields::of(v),
+        })
+    }
+}
+
+#[tool_router(router = tickets_router, vis = "pub(super)")]
+impl Wiki {
+    #[tool(
+        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status is a name such as `In progress`; assignee is a username or `me`. Returns the key (such as ENG-42), the page id and the URL."
+    )]
+    async fn create_ticket(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<CreateTicket>,
+    ) -> Result<Json<TicketSaved>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let view = self
+            .db
+            .write(move |tx| {
+                let new = NewTicket {
+                    title: p.title,
+                    markdown: p.markdown.unwrap_or_default(),
+                    kind: p.kind.as_deref().map(kind_of).transpose()?,
+                    status: p.status.map(StatusRef::Name),
+                    assignee: p.assignee,
+                    priority: p.priority.as_deref().map(priority_of).transpose()?,
+                    labels: p.labels.unwrap_or_default(),
+                    due: p.due,
+                    points: p.points,
+                    epic: p.epic,
+                    parent: p.parent,
+                };
+                tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
+            })
+            .await
+            .map_err(write_error)?;
+        Ok(self.ticket_saved(&view))
+    }
+
+    #[tool(
+        description = "Change fields of a ticket by its key: status (by name), assignee, priority, labels, due date, points, type, epic, parent. Only the fields you pass change; list fields to empty in `clear`. Needs the editor role. To change the text use update_page or edit_section with the page_id."
+    )]
+    async fn update_ticket(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<UpdateTicket>,
+    ) -> Result<Json<TicketSaved>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let view = self
+            .db
+            .write(move |tx| {
+                let (found, row) = tickets::find_by_key(tx, &user, &p.ticket)?;
+                let clear = p.clear.unwrap_or_default();
+                let wants = |name: &str| clear.iter().any(|c| c.trim().eq_ignore_ascii_case(name));
+                if let Some(bad) = clear.iter().find(|c| {
+                    !["assignee", "due", "points", "epic", "parent"]
+                        .contains(&c.trim().to_lowercase().as_str())
+                }) {
+                    return Err(Error::BadRequest(
+                        format!(
+                            "Cannot clear {bad}. Choose from assignee, due, points, epic, parent."
+                        )
+                        .into(),
+                    ));
+                }
+                let text = |set: Option<String>, name: &str| match (set, wants(name)) {
+                    (Some(_), true) => Err(Error::BadRequest(
+                        format!("Pass {name} or clear it, not both.").into(),
+                    )),
+                    (Some(v), false) => Ok(Patch::Set(v)),
+                    (None, true) => Ok(Patch::Clear),
+                    (None, false) => Ok(Patch::Keep),
+                };
+                let points = match (p.points, wants("points")) {
+                    (Some(_), true) => {
+                        return Err(Error::BadRequest(
+                            "Pass points or clear it, not both.".into(),
+                        ));
+                    }
+                    (Some(v), false) => Patch::Set(v),
+                    (None, true) => Patch::Clear,
+                    (None, false) => Patch::Keep,
+                };
+                let patch = TicketPatch {
+                    kind: p.kind.as_deref().map(kind_of).transpose()?,
+                    status: p.status.map(StatusRef::Name),
+                    assignee: text(p.assignee, "assignee")?,
+                    priority: p.priority.as_deref().map(priority_of).transpose()?,
+                    labels: p.labels,
+                    due: text(p.due, "due")?,
+                    points,
+                    epic: text(p.epic, "epic")?,
+                    parent: text(p.parent, "parent")?,
+                };
+                tickets::update_ticket(
+                    tx,
+                    &user,
+                    &found.space.key,
+                    row.number,
+                    patch,
+                    &client,
+                    now(),
+                )
+            })
+            .await
+            .map_err(write_error)?;
+        Ok(self.ticket_saved(&view))
+    }
+
+    #[tool(
+        description = "List tickets with filters: by space (leave out for your own assigned tickets in every space), status names, category (todo, in_progress, done, open), assignee (a username, `me` or `none`), type, label, priority, epic, parent, title words, sort and paging. Rows are compact: key, title, type, status, assignee, priority, labels, due, points and URL. Use read_page with `ticket` for one ticket in full.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_tickets(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<ListTickets>,
+    ) -> Result<Json<TicketList>, ErrorData> {
+        let (user, _client) = self.acting(&context).await?;
+        let space = p.space_key.clone();
+        let filter = TicketFilter {
+            status: p.status,
+            category: p.category,
+            assignee: p.assignee,
+            kind: p.kind,
+            label: p.label,
+            priority: p.priority,
+            sprint: None,
+            epic: p.epic,
+            parent: p.parent,
+            q: p.q,
+            sort: p.sort,
+            order: p.order,
+            limit: p.limit,
+            cursor: p.cursor,
+        };
+        let page = self
+            .db
+            .read(move |tx| match space {
+                Some(key) => tickets::list_tickets(tx, &user, &key, &filter),
+                None => tickets::my_tickets(tx, &user, &filter),
+            })
+            .await
+            .map_err(tool_error)?;
+        Ok(Json(TicketList {
+            tickets: page
+                .items
+                .iter()
+                .map(|s| TicketRowItem {
+                    key: s.key(),
+                    page_id: s.page_id.0,
+                    title: s.title.clone(),
+                    kind: s.kind.as_str().into(),
+                    status: s.status.clone(),
+                    category: s.category.as_str().into(),
+                    assignee: s.assignee.as_ref().map(|(u, _)| u.clone()),
+                    priority: s.priority.as_str().into(),
+                    labels: s.labels.clone(),
+                    due: s.due.clone(),
+                    points: s.points,
+                    url: self.ticket_url(&s.space_key, s.page_id, &s.slug),
+                })
+                .collect(),
+            next_cursor: page.next_cursor,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests;

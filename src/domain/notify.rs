@@ -70,6 +70,10 @@ pub enum Event {
         parent_author: Option<UserId>,
         mentions: Vec<UserId>,
     },
+    /// A ticket was given to `assignee` (SPEC section 17.4). Only they are told.
+    TicketAssigned { page: PageId, assignee: UserId },
+    /// A ticket moved to another status: its watchers are told.
+    TicketStatus { page: PageId },
 }
 
 impl Event {
@@ -78,6 +82,8 @@ impl Event {
         match self {
             Event::PageSaved { .. } => NoticeKind::Edit,
             Event::CommentAdded { .. } => NoticeKind::Comment,
+            Event::TicketAssigned { .. } => NoticeKind::Assigned,
+            Event::TicketStatus { .. } => NoticeKind::Status,
         }
     }
 
@@ -106,6 +112,10 @@ impl Event {
                 direct.extend(mentions.iter().map(|&u| (u, NoticeKind::Mention)));
                 (*page, None, Some(*comment), direct)
             }
+            Event::TicketAssigned { page, assignee } => {
+                (*page, None, None, vec![(*assignee, NoticeKind::Assigned)])
+            }
+            Event::TicketStatus { page } => (*page, None, None, Vec::new()),
         };
         FanOut {
             kind: self.watcher_kind(),

@@ -7,6 +7,7 @@ mod notify;
 mod pages;
 mod search;
 mod spaces;
+mod tickets;
 mod tokens;
 mod users;
 
@@ -268,6 +269,31 @@ pub fn router_with_files(
             "/spaces/{key}/pages/{id}/attachments/{aid}/restore",
             post(attachments::restore),
         )
+        .route(
+            "/spaces/{key}/tickets/settings",
+            get(tickets::get_settings).put(tickets::put_settings),
+        )
+        .route(
+            "/spaces/{key}/ticket-statuses",
+            get(tickets::list_statuses).post(tickets::create_status),
+        )
+        .route(
+            "/spaces/{key}/ticket-statuses/order",
+            post(tickets::order_statuses),
+        )
+        .route(
+            "/spaces/{key}/ticket-statuses/{id}",
+            axum::routing::patch(tickets::update_status).delete(tickets::delete_status),
+        )
+        .route(
+            "/spaces/{key}/tickets",
+            get(tickets::list).post(tickets::create),
+        )
+        .route(
+            "/spaces/{key}/tickets/{number}",
+            get(tickets::get).patch(tickets::patch),
+        )
+        .route("/tickets/mine", get(tickets::mine))
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))
         .route(

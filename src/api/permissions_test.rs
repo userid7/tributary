@@ -503,6 +503,103 @@ fn table() -> Vec<Row> {
             None,
             [404, 404, 404, 404, 404, 401, 404, 404, 404],
         ),
+        // ---- tickets (SPEC section 17.3) ----
+        live(
+            "read ticket settings",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/tickets/settings",
+            None,
+            see,
+        ),
+        live(
+            "change ticket settings",
+            "admin",
+            "PUT",
+            "/api/spaces/eng/tickets/settings",
+            Some(json!({ "enabled": true })),
+            admin_only,
+        ),
+        live(
+            "list ticket statuses",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/ticket-statuses",
+            None,
+            see,
+        ),
+        live(
+            "create a ticket status",
+            "admin",
+            "POST",
+            "/api/spaces/eng/ticket-statuses",
+            Some(json!({ "name": "Blocked", "category": "in_progress" })),
+            [404, 403, 403, 201, 201, 401, 403, 201, 403],
+        ),
+        live(
+            "rename a ticket status",
+            "admin",
+            "PATCH",
+            "/api/spaces/eng/ticket-statuses/1",
+            Some(json!({ "name": "Backlog" })),
+            admin_only,
+        ),
+        live(
+            "reorder ticket statuses",
+            "admin",
+            "POST",
+            "/api/spaces/eng/ticket-statuses/order",
+            Some(json!({ "ids": [4, 3, 2, 1] })),
+            admin_only,
+        ),
+        live(
+            "delete a ticket status",
+            "admin",
+            "DELETE",
+            "/api/spaces/eng/ticket-statuses/2?move_to=1",
+            None,
+            admin_only,
+        ),
+        live(
+            "list tickets",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/tickets",
+            None,
+            see,
+        ),
+        live(
+            "read a ticket",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/tickets/1",
+            None,
+            see,
+        ),
+        live(
+            "create a ticket",
+            "editor",
+            "POST",
+            "/api/spaces/eng/tickets",
+            Some(json!({ "title": "New ticket" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
+        ),
+        live(
+            "edit a ticket",
+            "editor",
+            "PATCH",
+            "/api/spaces/eng/tickets/1",
+            Some(json!({ "priority": "high" })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "list my tickets",
+            "any user",
+            "GET",
+            "/api/tickets/mine",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
     ]
 }
 
@@ -683,6 +780,37 @@ async fn world() -> (Router, Db) {
             uploaded_via: None,
             created_at: 1,
         })?;
+        // Ticket 1 (ENG-1) in `eng`, for the ticket rows.
+        let owner_user = tx.user(owner)?.unwrap();
+        crate::domain::tickets::set_settings(
+            tx,
+            &owner_user,
+            "eng",
+            Some(true),
+            None,
+            &crate::domain::auth::Client::web(None),
+            1,
+        )?;
+        crate::domain::tickets::create_ticket(
+            tx,
+            &owner_user,
+            "eng",
+            crate::domain::tickets::NewTicket {
+                title: "Seed ticket".into(),
+                markdown: String::new(),
+                kind: None,
+                status: None,
+                assignee: None,
+                priority: None,
+                labels: Vec::new(),
+                due: None,
+                points: None,
+                epic: None,
+                parent: None,
+            },
+            &crate::domain::auth::Client::web(None),
+            1,
+        )?;
         Ok(())
     })
     .await
@@ -726,7 +854,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 54 * ACTORS.len());
+    assert_eq!(ran, 66 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -957,6 +1085,16 @@ async fn mcp_write_tools_match_the_api_rows() {
         ),
         ("move a page", "move_page", json!({ "page_id": 1 })),
         (
+            "create a ticket",
+            "create_ticket",
+            json!({ "space_key": "eng", "title": "New ticket" }),
+        ),
+        (
+            "edit a ticket",
+            "update_ticket",
+            json!({ "ticket": "ENG-1", "priority": "high" }),
+        ),
+        (
             "comment and reply",
             "add_comment",
             json!({ "page_id": 1, "markdown": "hi" }),
@@ -1047,6 +1185,11 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         "read comments" => vec![("list_comments", json!({ "page_id": 1 }))],
         "search (visible spaces only)" => vec![("search", json!({ "query": "seed" }))],
         "attachments" => vec![("list_attachments", json!({ "page_id": 1 }))],
+        "read a ticket" => vec![
+            ("read_page", json!({ "ticket": "ENG-1" })),
+            ("list_tickets", json!({ "space_key": "eng" })),
+        ],
+        "list my tickets" => vec![("list_tickets", json!({}))],
         _ => Vec::new(),
     }
 }
@@ -1150,6 +1293,7 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
                                 "list_spaces" => &sc["spaces"],
                                 "search" => &sc["results"],
                                 "recent_changes" => &sc["changes"],
+                                "list_tickets" => &sc["tickets"],
                                 _ => unreachable!("unexpected 200 for none on {tool}"),
                             };
                             assert_eq!(list, &json!([]), "{tool} leaked to none: {body}");
@@ -1161,5 +1305,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 11 * ACTORS.len());
+    assert_eq!(ran, 14 * ACTORS.len());
 }

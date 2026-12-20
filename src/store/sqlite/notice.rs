@@ -156,7 +156,9 @@ impl NoticeStore for SqliteTx<'_> {
         let skip_json = serde_json::to_string(&skip_ids).map_err(storage_err_any)?;
         let watchers = watchers_clause();
 
-        if f.kind == NoticeKind::Edit {
+        // Edits and status changes collapse into the unread row of the same kind on the page.
+        let collapses = matches!(f.kind, NoticeKind::Edit | NoticeKind::Status);
+        if collapses {
             // Collapse first: recipients with an unread edit on this page get that row moved
             // forward (unless overridden by a greater kind in `direct`). The partial index
             // `notifications_unread_edit` makes it one probe each.
@@ -168,39 +170,42 @@ impl NoticeStore for SqliteTx<'_> {
                          SET version = :version, comment_id = :comment, actor_id = :actor,
                              actor_via = :via, created_at = :now, edit_count = edit_count + 1,
                              from_version = COALESCE(from_version, version)
-                         WHERE kind = 'edit' AND page_id = :page AND read_at IS NULL
+                         WHERE kind = :kind AND page_id = :page AND read_at IS NULL
                            AND user_id IN (SELECT w.user_id {watchers})"
                     ),
                     rusqlite::named_params! {
-                        ":version": version, ":comment": comment, ":actor": f.actor.0,
+                        ":kind": f.kind.as_str(), ":version": version, ":comment": comment, ":actor": f.actor.0,
                         ":via": f.via, ":now": f.now, ":page": f.page.0, ":skip": skip_json,
                     },
                 )
                 .map_err(storage_err)?;
         }
-        let skip_collapsed = if f.kind == NoticeKind::Edit {
+        let skip_collapsed = if collapses {
             "AND NOT EXISTS (SELECT 1 FROM notifications n
                              WHERE n.user_id = w.user_id AND n.page_id = :page
-                               AND n.kind = 'edit' AND n.read_at IS NULL)"
+                               AND n.kind = :kind AND n.read_at IS NULL)"
         } else {
             ""
         };
-        changed += self
-            .conn
-            .execute(
-                &format!(
-                    "INSERT INTO notifications
-                       (user_id, kind, page_id, comment_id, version, actor_id, actor_via, created_at)
-                     SELECT w.user_id, :kind, :page, :comment, :version, :actor, :via, :now
-                     {watchers} {skip_collapsed}"
-                ),
-                rusqlite::named_params! {
-                    ":kind": f.kind.as_str(), ":page": f.page.0, ":comment": comment,
-                    ":version": version, ":actor": f.actor.0, ":via": f.via, ":now": f.now,
-                    ":skip": skip_json,
-                },
-            )
-            .map_err(storage_err)?;
+        // `assigned` goes to the assignee in `direct` only, not to everyone watching the ticket.
+        if f.kind != NoticeKind::Assigned {
+            changed += self
+                .conn
+                .execute(
+                    &format!(
+                        "INSERT INTO notifications
+                           (user_id, kind, page_id, comment_id, version, actor_id, actor_via, created_at)
+                         SELECT w.user_id, :kind, :page, :comment, :version, :actor, :via, :now
+                         {watchers} {skip_collapsed}"
+                    ),
+                    rusqlite::named_params! {
+                        ":kind": f.kind.as_str(), ":page": f.page.0, ":comment": comment,
+                        ":version": version, ":actor": f.actor.0, ":via": f.via, ":now": f.now,
+                        ":skip": skip_json,
+                    },
+                )
+                .map_err(storage_err)?;
+        }
 
         if !direct_map.is_empty() {
             let mut stmt = self
@@ -230,7 +235,7 @@ impl NoticeStore for SqliteTx<'_> {
                         ":actor": f.actor.0,
                         ":via": f.via,
                         ":now": f.now,
-                        ":override_watcher": d_kind > f.kind,
+                        ":override_watcher": d_kind > f.kind || f.kind == NoticeKind::Assigned,
                     })
                     .map_err(storage_err)?;
             }

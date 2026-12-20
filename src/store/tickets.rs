@@ -1,0 +1,293 @@
+//! The port for tickets: settings, statuses, ticket rows, labels and field history (SPEC section 17).
+//! A ticket is a page; `pages.kind = 'ticket'` and the row here carry its work fields.
+
+use crate::domain::{PageId, Result, SpaceId, UserId};
+
+/// Where a status sits in the flow. `done` sets `resolved_at` on the ticket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusCategory {
+    Todo,
+    InProgress,
+    Done,
+}
+
+impl StatusCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Todo => "todo",
+            Self::InProgress => "in_progress",
+            Self::Done => "done",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "todo" => Self::Todo,
+            "in_progress" => Self::InProgress,
+            "done" => Self::Done,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketType {
+    Task,
+    Story,
+    Bug,
+    Epic,
+    Subtask,
+}
+
+impl TicketType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Story => "story",
+            Self::Bug => "bug",
+            Self::Epic => "epic",
+            Self::Subtask => "subtask",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "task" => Self::Task,
+            "story" => Self::Story,
+            "bug" => Self::Bug,
+            "epic" => Self::Epic,
+            "subtask" => Self::Subtask,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Priority {
+    Lowest,
+    Low,
+    Medium,
+    High,
+    Highest,
+}
+
+impl Priority {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lowest => "lowest",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Highest => "highest",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "lowest" => Self::Lowest,
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            "highest" => Self::Highest,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketSettings {
+    pub enabled: bool,
+    pub prefix: Option<String>,
+    /// The number the next ticket gets. Above 1 once the space has ever had a ticket.
+    pub next_number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketStatus {
+    pub id: i64,
+    pub space_id: SpaceId,
+    pub name: String,
+    pub category: StatusCategory,
+    pub position: i64,
+}
+
+/// The work fields of one ticket, exactly as stored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TicketRow {
+    pub page_id: PageId,
+    pub space_id: SpaceId,
+    pub number: i64,
+    pub kind: TicketType,
+    pub status_id: i64,
+    pub assignee_id: Option<UserId>,
+    pub priority: Priority,
+    /// `YYYY-MM-DD`.
+    pub due: Option<String>,
+    pub points: Option<f64>,
+    pub sprint_id: Option<i64>,
+    pub epic_id: Option<PageId>,
+    pub rank: f64,
+    pub resolved_at: Option<i64>,
+    pub external_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTicketEvent {
+    pub page_id: PageId,
+    pub at: i64,
+    pub actor_id: Option<UserId>,
+    pub actor_via: Option<String>,
+    /// `status`, `assignee`, `points`, ... or `field:<id>`.
+    pub field: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketEvent {
+    pub id: i64,
+    pub at: i64,
+    pub actor_username: Option<String>,
+    pub actor_display_name: Option<String>,
+    pub actor_via: Option<String>,
+    pub field: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
+/// A ticket as a list row or a link: the page title plus the fields a table or a card shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TicketSummary {
+    pub page_id: PageId,
+    pub space_key: String,
+    pub prefix: String,
+    pub number: i64,
+    pub title: String,
+    pub slug: String,
+    pub kind: TicketType,
+    pub status_id: i64,
+    pub status: String,
+    pub category: StatusCategory,
+    /// Username and display name.
+    pub assignee: Option<(String, String)>,
+    pub priority: Priority,
+    pub due: Option<String>,
+    pub points: Option<f64>,
+    pub sprint_id: Option<i64>,
+    pub epic_id: Option<PageId>,
+    pub parent_id: Option<PageId>,
+    pub rank: f64,
+    pub resolved_at: Option<i64>,
+    pub updated_at: i64,
+    pub labels: Vec<String>,
+}
+
+impl TicketSummary {
+    /// `ENG-42`.
+    pub fn key(&self) -> String {
+        format!("{}-{}", self.prefix, self.number)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryFilter {
+    Only(StatusCategory),
+    /// Not done.
+    Open,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SprintFilter {
+    Id(i64),
+    Active,
+    /// Open tickets in no sprint.
+    Backlog,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketSort {
+    Rank,
+    Key,
+    Updated,
+    Priority,
+    Due,
+    Points,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TicketQuery {
+    /// The spaces to look in. The caller has already checked the reader can see each one.
+    pub space_ids: Vec<SpaceId>,
+    pub status_ids: Vec<i64>,
+    pub category: Option<CategoryFilter>,
+    /// `Some(None)` is "unassigned", `Some(Some(u))` is that person.
+    pub assignee: Option<Option<UserId>>,
+    pub types: Vec<TicketType>,
+    pub label: Option<String>,
+    pub priorities: Vec<Priority>,
+    pub sprint: Option<SprintFilter>,
+    pub epic: Option<PageId>,
+    pub parent: Option<PageId>,
+    /// Matches titles, case-insensitively.
+    pub text: Option<String>,
+    pub sort: TicketSort,
+    pub descending: bool,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+pub trait TicketStore {
+    fn ticket_settings(&mut self, space: SpaceId) -> Result<TicketSettings>;
+    fn set_tickets_enabled(&mut self, space: SpaceId, enabled: bool) -> Result<()>;
+    /// `Error::Invalid` when another space has the prefix.
+    fn set_ticket_prefix(&mut self, space: SpaceId, prefix: &str) -> Result<()>;
+    /// The space that owns this prefix, deleted spaces included (the prefix stays taken).
+    fn space_by_ticket_prefix(&mut self, prefix: &str) -> Result<Option<SpaceId>>;
+    /// Returns the next key number of the space and moves the counter on. Numbers are never reused.
+    fn take_ticket_number(&mut self, space: SpaceId) -> Result<i64>;
+
+    /// By position.
+    fn ticket_statuses(&mut self, space: SpaceId) -> Result<Vec<TicketStatus>>;
+    /// `Error::Invalid` when the name is taken in the space (ignoring case).
+    fn add_ticket_status(
+        &mut self,
+        space: SpaceId,
+        name: &str,
+        category: StatusCategory,
+        position: i64,
+    ) -> Result<i64>;
+    fn update_ticket_status(&mut self, id: i64, name: &str, category: StatusCategory)
+    -> Result<()>;
+    /// Gives the listed statuses positions `0..n` in this order.
+    fn set_ticket_status_order(&mut self, ids: &[i64]) -> Result<()>;
+    /// Deletes the status. Tickets still in it (trashed ones too) move to `fallback`, which
+    /// the caller has checked is another status of the same space.
+    fn delete_ticket_status(&mut self, id: i64, fallback: i64) -> Result<()>;
+    /// Live tickets in the status, in rank order.
+    fn tickets_in_status(&mut self, status: i64) -> Result<Vec<PageId>>;
+
+    /// None when the page is not a live ticket.
+    fn ticket(&mut self, page: PageId) -> Result<Option<TicketRow>>;
+    fn ticket_by_number(&mut self, space: SpaceId, number: i64) -> Result<Option<TicketRow>>;
+    /// A live ticket by the prefix and number of its key, in any space.
+    fn ticket_by_key(&mut self, prefix: &str, number: i64) -> Result<Option<TicketRow>>;
+    fn insert_ticket(&mut self, t: &TicketRow) -> Result<()>;
+    /// Writes every work field of the row (not `number`, `space_id` or `external_key`).
+    fn save_ticket(&mut self, t: &TicketRow) -> Result<()>;
+    /// A rank that puts a card below every other card in the column.
+    fn bottom_rank(&mut self, space: SpaceId, status: i64) -> Result<f64>;
+    /// Sorted.
+    fn ticket_labels(&mut self, page: PageId) -> Result<Vec<String>>;
+    fn set_ticket_labels(&mut self, page: PageId, labels: &[String]) -> Result<()>;
+    fn add_ticket_event(&mut self, e: &NewTicketEvent) -> Result<()>;
+    /// Oldest first.
+    fn ticket_events(&mut self, page: PageId) -> Result<Vec<TicketEvent>>;
+    /// Rows for the live tickets among `ids`, in no particular order.
+    fn ticket_summaries(&mut self, ids: &[PageId]) -> Result<Vec<TicketSummary>>;
+    fn list_tickets(&mut self, q: &TicketQuery) -> Result<Vec<TicketSummary>>;
+    /// Live sub-tasks of a ticket, by number.
+    fn subtask_ids(&mut self, parent: PageId) -> Result<Vec<PageId>>;
+    /// True when a live ticket names this one as its epic or its parent.
+    fn ticket_has_dependents(&mut self, page: PageId) -> Result<bool>;
+    fn set_page_parent(&mut self, page: PageId, parent: Option<PageId>) -> Result<()>;
+}

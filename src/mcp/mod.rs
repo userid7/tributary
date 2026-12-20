@@ -11,6 +11,7 @@ mod files;
 mod notify;
 mod read;
 mod spaces;
+mod tickets;
 mod write;
 
 use std::sync::Arc;
@@ -64,7 +65,8 @@ impl Wiki {
                 + Self::write_router()
                 + Self::comments_router()
                 + Self::files_router()
-                + Self::notify_router(),
+                + Self::notify_router()
+                + Self::tickets_router(),
         }
     }
 }

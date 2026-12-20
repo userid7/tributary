@@ -1,6 +1,7 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
 
+use crate::domain::tickets;
 use crate::domain::{CommentId, PageId, Result};
 use crate::store::{CommentSearchQuery, RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
@@ -210,7 +211,71 @@ pub fn search(
 }
 
 /// `search` with `exact` set to skip spelling correction (the "search for what I typed" link).
+/// A query that is exactly a ticket key (`ENG-42`) puts that ticket first.
 pub fn search_with(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    space_key: Option<&str>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    exact: bool,
+) -> Result<SearchPage> {
+    let mut page = search_pages(tx, actor, query, space_key, limit, offset, exact)?;
+    if offset.unwrap_or(0) == 0
+        && let Some(hit) = ticket_hit(tx, actor, query, space_key)?
+    {
+        page.results.retain(|r| r.id != hit.id);
+        page.results.insert(0, hit);
+        let max = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
+        page.has_more |= page.results.len() > max;
+        page.results.truncate(max);
+    }
+    Ok(page)
+}
+
+/// The ticket whose key is `query`, when the actor can see it (and it is in `space_key`, if given).
+fn ticket_hit(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    space_key: Option<&str>,
+) -> Result<Option<SearchResult>> {
+    if actor.deactivated_at.is_some() || tickets::parse_key(query).is_none() {
+        return Ok(None);
+    }
+    let Ok((view, row)) = tickets::find_by_key(tx, actor, query) else {
+        return Ok(None);
+    };
+    if space_key.is_some_and(|k| !k.trim().eq_ignore_ascii_case(&view.space.key)) {
+        return Ok(None);
+    }
+    let Some(page) = tx.page(row.page_id)? else {
+        return Ok(None);
+    };
+    let updated_by = tx
+        .user(page.updated_by)?
+        .map(|u| u.display_name)
+        .unwrap_or_default();
+    Ok(Some(SearchResult {
+        id: page.id,
+        slug: page.slug,
+        title: page.title,
+        title_ranges: Vec::new(),
+        space_key: view.space.key,
+        space_name: view.space.name,
+        snippet: HighlightedText {
+            text: page.body.chars().take(160).collect(),
+            ranges: Vec::new(),
+        },
+        version: page.version,
+        updated_by,
+        updated_via: page.updated_via,
+        updated_at: page.updated_at,
+    }))
+}
+
+fn search_pages(
     tx: &mut dyn Tx,
     actor: &User,
     query: &str,
@@ -602,6 +667,23 @@ pub fn find_titles(
     }
     let limit = limit.clamp(1, SWITCH_LIMIT);
     let trimmed = query.trim();
+    if let Some(hit) = ticket_title_hit(tx, actor, trimmed)? {
+        let mut hits = vec![hit];
+        let Some(fts_expr) = fts_query(trimmed) else {
+            return Ok(hits);
+        };
+        let more = tx.find_titles(&TitleQuery {
+            user_id: actor.id,
+            site_admin: actor.is_site_admin,
+            query: trimmed.to_string(),
+            fts_expr,
+            limit,
+        })?;
+        let first = hits[0].page_id;
+        hits.extend(more.into_iter().filter(|h| h.page_id != first));
+        hits.truncate(limit as usize);
+        return Ok(hits);
+    }
     if trimmed.is_empty() {
         let recent = tx.recent_changes(&RecentQuery {
             user_id: actor.id,
@@ -638,6 +720,24 @@ pub fn find_titles(
         fts_expr,
         limit,
     })
+}
+
+/// The quick switcher row for a typed ticket key.
+fn ticket_title_hit(tx: &mut dyn Tx, actor: &User, typed: &str) -> Result<Option<TitleHit>> {
+    if tickets::parse_key(typed).is_none() {
+        return Ok(None);
+    }
+    let Ok((view, row)) = tickets::find_by_key(tx, actor, typed) else {
+        return Ok(None);
+    };
+    Ok(tx.page(row.page_id)?.map(|p| TitleHit {
+        page_id: p.id,
+        space_key: view.space.key,
+        space_name: view.space.name,
+        title: p.title,
+        slug: p.slug,
+        parent_path: Vec::new(),
+    }))
 }
 
 #[cfg(test)]

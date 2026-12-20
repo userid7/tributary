@@ -8,8 +8,9 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
+use super::tickets::TicketFields;
 use super::{Wiki, tool_error};
-use crate::domain::{Error, PageId, pages, search, sections};
+use crate::domain::{Error, PageId, pages, search, sections, tickets};
 use crate::store::{PageRef, TreeNode};
 
 const MCP_SEARCH_DEFAULT_LIMIT: u32 = 10;
@@ -75,8 +76,10 @@ pub struct PageTreeOutput {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct ReadPageParams {
-    /// Page id. Provide either `page_id`, or both `space` and `title`.
+    /// Page id. Provide either `page_id`, `ticket`, or both `space` and `title`.
     page_id: Option<i64>,
+    /// A ticket key such as `ENG-42`, instead of `page_id`. The ticket fields come back with the page.
+    ticket: Option<String>,
     /// Space key (required when reading by title).
     space: Option<String>,
     /// Exact page title in `space` (required when reading by space and title).
@@ -117,6 +120,8 @@ pub struct ReadPageOutput {
     updated_at: i64,
     url: String,
     backlinks: Vec<PageRefItem>,
+    /// The work fields, when the page is a ticket.
+    ticket: Option<super::tickets::TicketFields>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -325,7 +330,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Read a page's current Markdown, headings, version, author, via label, backlinks and web URL. Pass either page_id, or both space and title, and optionally section (a heading anchor from headings) to read only that section. Use the returned version as base_version when calling update_page or edit_section.",
+        description = "Read a page's current Markdown, headings, version, author, via label, backlinks and web URL. Pass one of page_id, ticket (a key such as ENG-42; the ticket fields come back too), or both space and title, and optionally section (a heading anchor from headings) to read only that section. Use the returned version as base_version when calling update_page or edit_section.",
         annotations(read_only_hint = true)
     )]
     async fn read_page(
@@ -334,25 +339,42 @@ impl Wiki {
         Parameters(params): Parameters<ReadPageParams>,
     ) -> Result<Json<ReadPageOutput>, ErrorData> {
         let (user, _client) = self.acting(&context).await?;
-        let view = match (params.page_id, params.space, params.title) {
-            (Some(id), None, None) => self
+        let (view, ticket) = match (params.ticket, params.page_id, params.space, params.title) {
+            (Some(key), None, None, None) => self
                 .db
-                .read(move |tx| pages::get_page_by_id(tx, &user, PageId(id)))
+                .read(move |tx| {
+                    let t = tickets::get_ticket_by_key(tx, &user, &key)?;
+                    let fields = TicketFields::of(&t);
+                    Ok((t.page, Some(fields)))
+                })
                 .await
                 .map_err(tool_error)?,
-            (None, Some(space), Some(title)) => self
+            (None, Some(id), None, None) => self
                 .db
-                .read(move |tx| pages::get_page_by_title(tx, &user, &space, &title))
+                .read(move |tx| {
+                    let page = pages::get_page_by_id(tx, &user, PageId(id))?;
+                    let fields =
+                        tickets::ticket_of_page(tx, &user, &page)?.map(|t| TicketFields::of(&t));
+                    Ok((page, fields))
+                })
                 .await
                 .map_err(tool_error)?,
-            (Some(_), _, _) => {
+            (None, None, Some(space), Some(title)) => self
+                .db
+                .read(move |tx| {
+                    let page = pages::get_page_by_title(tx, &user, &space, &title)?;
+                    Ok((page, None))
+                })
+                .await
+                .map_err(tool_error)?,
+            (Some(_), ..) | (_, Some(_), ..) => {
                 return Err(tool_error(Error::Invalid(
-                    "Pass either page_id, or space and title, not both.",
+                    "Pass one of ticket, page_id, or space and title.",
                 )));
             }
             _ => {
                 return Err(tool_error(Error::Invalid(
-                    "Pass either page_id, or both space and title.",
+                    "Pass either page_id, ticket, or both space and title.",
                 )));
             }
         };
@@ -388,6 +410,7 @@ impl Wiki {
             updated_at: view.page.updated_at,
             url,
             backlinks: view.linked_from.into_iter().map(ref_item).collect(),
+            ticket,
         }))
     }
 
