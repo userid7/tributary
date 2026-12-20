@@ -873,7 +873,9 @@ mod tests {
             .oneshot(authed("GET", "/api/spaces/eng", &alice, None))
             .await
             .unwrap();
-        assert_eq!(json_body(res).await["space"]["name"], "Engineering");
+        let body = json_body(res).await;
+        assert_eq!(body["space"]["name"], "Engineering");
+        assert_eq!(body["space"]["tickets_enabled"], false);
 
         let res = app
             .oneshot(Request::get("/api/spaces").body(Body::empty()).unwrap())

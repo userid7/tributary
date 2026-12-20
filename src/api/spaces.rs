@@ -11,6 +11,7 @@ use super::auth::{AuthUser, ClientIp};
 use super::groups::group_json;
 use super::{AppState, error_response, now};
 use crate::domain::spaces::{self, Role};
+use crate::domain::tickets;
 use crate::domain::{Error, GroupId};
 use crate::store::{DeletedSpace, Member, SpaceView};
 
@@ -39,10 +40,20 @@ pub async fn get(
 ) -> Response {
     match st
         .db
-        .read(move |tx| spaces::get_space(tx, &user, &key))
+        .read(move |tx| {
+            let v = spaces::get_space(tx, &user, &key)?;
+            let t = tickets::settings(tx, &user, &key)?;
+            Ok((v, t))
+        })
         .await
     {
-        Ok(v) => Json(json!({ "space": space_json(&v) })).into_response(),
+        // The sidebar's Tickets section reads `tickets_enabled` (SPEC 17.5).
+        Ok((v, t)) => {
+            let mut s = space_json(&v);
+            s["tickets_enabled"] = json!(t.enabled);
+            s["ticket_prefix"] = json!(t.prefix);
+            Json(json!({ "space": s })).into_response()
+        }
         Err(e) => error_response(e),
     }
 }
