@@ -26,6 +26,7 @@
     { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/trash', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
+    { path: '/s/:key/settings/tickets', load: () => import('./screens/SpaceSettings.svelte') },
     { path: '/search', load: () => import('./screens/Search.svelte') },
     { path: '/inbox', load: () => import('./screens/Inbox.svelte') },
     { path: '/profile/notifications', load: () => import('./screens/NotificationSettings.svelte') },

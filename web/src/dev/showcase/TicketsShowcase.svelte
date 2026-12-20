@@ -9,6 +9,7 @@
   import StatusPicker from '../../parts/StatusPicker.svelte'
   import TicketSubtasks from '../../parts/TicketSubtasks.svelte'
   import TicketActivity from '../../parts/TicketActivity.svelte'
+  import StatusManager from '../../parts/StatusManager.svelte'
   import AssignedBlock from '../../parts/AssignedBlock.svelte'
   import CreateTicketDialog from '../../parts/CreateTicketDialog.svelte'
   import Button from '../../ui/Button.svelte'
@@ -134,6 +135,12 @@
     <TicketActivity items={items.slice(2)} status="loading" />
     <TicketActivity items={items.slice(2)} status="partial" />
     <TicketActivity items={[]} />
+  </div>
+
+  <div class="group">
+    <h3>StatusManager (space settings, Tickets): Edit and Delete open strips; the second list refuses every change</h3>
+    <StatusManager statuses={statuses} onadd={ok} onedit={ok} onmove={ok} ondelete={ok} />
+    <StatusManager statuses={statuses} onadd={fail} onedit={fail} onmove={fail} ondelete={fail} />
   </div>
 
   <div class="group">

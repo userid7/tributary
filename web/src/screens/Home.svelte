@@ -49,7 +49,7 @@
   // "Assigned to you": after Home has rendered, and it draws nothing when nothing is assigned.
   let Assigned = $state(null)
   $effect(() => {
-    if (status === 'ready' && spaces.length && !Assigned) import('../parts/AssignedTickets.svelte').then((m) => (Assigned = m.default))
+    if (status === 'ready' && spaces.length && !Assigned) import('../parts/AssignedTickets.svelte').then((m) => (Assigned = m.default), () => {})
   })
 
   const openUnread = (n) => import('../app/inbox.js').then((m) => m.markRead([n.id]))

@@ -79,9 +79,9 @@
     <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} />
     <div class="grid">
       {#if statusOptions.length}
-        <Select label={t.status} options={statusOptions} bind:value={statusId} placeholder={t.statusDefault} />
+        <Select label={t.status} options={statusOptions} value={statusId} onchange={(e) => (statusId = e.currentTarget.value)} placeholder={t.statusDefault} />
       {/if}
-      <Select label={t.priority} options={priorityOptions} bind:value={priority} />
+      <Select label={t.priority} options={priorityOptions} value={priority} onchange={(e) => (priority = e.currentTarget.value)} />
       <Input label={t.points} bind:value={points} error={pointsError} />
       <Input label={t.due} type="date" bind:value={due} />
     </div>
