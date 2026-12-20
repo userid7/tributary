@@ -8,27 +8,35 @@ use crate::domain::{CommentId, PageId, Result, UserId};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoticeKind {
     Edit,
+    /// A ticket changed status (SPEC section 17.4). Collapses per ticket while unread, like edits.
+    Status,
     Comment,
     Reply,
     Mention,
+    /// A ticket was assigned to you. Goes to the assignee only, never to other watchers.
+    Assigned,
 }
 
 impl NoticeKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Edit => "edit",
+            Self::Status => "status",
             Self::Comment => "comment",
             Self::Reply => "reply",
             Self::Mention => "mention",
+            Self::Assigned => "assigned",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "edit" => Self::Edit,
+            "status" => Self::Status,
             "comment" => Self::Comment,
             "reply" => Self::Reply,
             "mention" => Self::Mention,
+            "assigned" => Self::Assigned,
             _ => return None,
         })
     }

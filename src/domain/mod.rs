@@ -15,6 +15,7 @@ pub mod search;
 mod search_bench;
 pub mod sections;
 pub mod spaces;
+pub mod tickets;
 pub mod tokens;
 pub mod users;
 

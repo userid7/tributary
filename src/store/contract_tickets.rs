@@ -2,10 +2,16 @@
 
 use crate::domain::{PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
-use crate::store::{NewSpace, NewUser, PageKind, PageWrite, SearchQuery};
+use crate::store::{
+    CategoryFilter, NewSpace, NewTicketEvent, NewUser, PageKind, PageWrite, Priority, SearchQuery,
+    StatusCategory, TicketQuery, TicketRow, TicketSort, TicketType, Tx,
+};
 
 pub async fn run(open: &impl Fn() -> Db) {
     ticket_pages_stay_out_of_the_tree_and_the_title_rule(open).await;
+    settings_prefix_and_numbers(open).await;
+    statuses_and_deleting_with_a_fallback(open).await;
+    rows_labels_events_lists_and_purge(open).await;
 }
 
 async fn seed(db: &Db) -> (UserId, SpaceId) {
@@ -105,4 +111,233 @@ async fn ticket_pages_stay_out_of_the_tree_and_the_title_rule(open: &impl Fn() -
         .await
         .expect_err("duplicate page title");
     assert!(matches!(err, crate::domain::Error::Invalid(_)));
+}
+
+async fn settings_prefix_and_numbers(open: &impl Fn() -> Db) {
+    let db = open();
+    let (_user, space) = seed(&db).await;
+    db.write(move |tx| {
+        let s = tx.ticket_settings(space)?;
+        assert!(!s.enabled && s.prefix.is_none() && s.next_number == 1);
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        assert_eq!(tx.space_by_ticket_prefix("ENG")?, Some(space));
+        assert_eq!(tx.space_by_ticket_prefix("OPS")?, None);
+        assert_eq!(tx.take_ticket_number(space)?, 1);
+        assert_eq!(tx.take_ticket_number(space)?, 2);
+        let s = tx.ticket_settings(space)?;
+        assert!(s.enabled);
+        assert_eq!(s.prefix.as_deref(), Some("ENG"));
+        assert_eq!(s.next_number, 3);
+        let other = tx.create_space(&NewSpace {
+            key: "ops".into(),
+            name: "Ops".into(),
+            created_at: 100,
+        })?;
+        assert!(matches!(
+            tx.set_ticket_prefix(other, "ENG"),
+            Err(crate::domain::Error::Invalid(_))
+        ));
+        Ok(())
+    })
+    .await
+    .expect("settings");
+}
+
+async fn statuses_and_deleting_with_a_fallback(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    db.write(move |tx| {
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+        let doing = tx.add_ticket_status(space, "Doing", StatusCategory::InProgress, 1)?;
+        let done = tx.add_ticket_status(space, "Done", StatusCategory::Done, 2)?;
+        assert!(matches!(
+            tx.add_ticket_status(space, "DOING", StatusCategory::Todo, 3),
+            Err(crate::domain::Error::Invalid(_))
+        ));
+        tx.update_ticket_status(doing, "In flight", StatusCategory::InProgress)?;
+        tx.set_ticket_status_order(&[done, doing, todo])?;
+        let names: Vec<String> = tx
+            .ticket_statuses(space)?
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, ["Done", "In flight", "To do"]);
+
+        let page = tx.save_page_kind(&write(space, user, "One", "x"), PageKind::Ticket)?;
+        let number = tx.take_ticket_number(space)?;
+        tx.insert_ticket(&row(page.id, space, number, doing))?;
+        tx.delete_ticket_status(doing, todo)?;
+        assert_eq!(tx.ticket(page.id)?.expect("ticket").status_id, todo);
+        assert_eq!(tx.tickets_in_status(todo)?, vec![page.id]);
+        assert_eq!(tx.ticket_statuses(space)?.len(), 2);
+        Ok(())
+    })
+    .await
+    .expect("statuses");
+}
+
+fn row(page: PageId, space: SpaceId, number: i64, status: i64) -> TicketRow {
+    TicketRow {
+        page_id: page,
+        space_id: space,
+        number,
+        kind: TicketType::Task,
+        status_id: status,
+        assignee_id: None,
+        priority: Priority::Medium,
+        due: None,
+        points: None,
+        sprint_id: None,
+        epic_id: None,
+        rank: 1.0,
+        resolved_at: None,
+        external_key: None,
+    }
+}
+
+async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    db.write(move |tx| {
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+        let done = tx.add_ticket_status(space, "Done", StatusCategory::Done, 1)?;
+        let mut ids = Vec::new();
+        for (i, title) in ["Alpha", "Beta", "Gamma"].into_iter().enumerate() {
+            let page = tx.save_page_kind(&write(space, user, title, "x"), PageKind::Ticket)?;
+            let n = tx.take_ticket_number(space)?;
+            let mut r = row(page.id, space, n, if i == 2 { done } else { todo });
+            r.rank = tx.bottom_rank(space, r.status_id)?;
+            r.priority = if i == 0 {
+                Priority::High
+            } else {
+                Priority::Low
+            };
+            r.points = (i == 1).then_some(2.5);
+            tx.insert_ticket(&r)?;
+            ids.push(page.id);
+        }
+        // by number and key
+        assert_eq!(tx.ticket_by_number(space, 2)?.expect("2").page_id, ids[1]);
+        assert_eq!(tx.ticket_by_key("ENG", 3)?.expect("3").page_id, ids[2]);
+        assert!(tx.ticket_by_key("ENG", 9)?.is_none());
+        assert!(tx.bottom_rank(space, todo)? > 1.0);
+
+        // labels: sorted, de-duplicated, replaced
+        tx.set_ticket_labels(ids[0], &["web".into(), "api".into(), "web".into()])?;
+        assert_eq!(tx.ticket_labels(ids[0])?, ["api", "web"]);
+        tx.set_ticket_labels(ids[0], &["api".into()])?;
+        assert_eq!(tx.ticket_labels(ids[0])?, ["api"]);
+
+        // events come back oldest first
+        for (at, new) in [(10, "a"), (20, "b")] {
+            tx.add_ticket_event(&NewTicketEvent {
+                page_id: ids[0],
+                at,
+                actor_id: Some(user),
+                actor_via: None,
+                field: "points".into(),
+                old: None,
+                new: Some(new.into()),
+            })?;
+        }
+        let ev = tx.ticket_events(ids[0])?;
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].new.as_deref(), Some("a"));
+        assert_eq!(ev[0].actor_username.as_deref(), Some("alice"));
+
+        // lists
+        let q = |f: &dyn Fn(&mut TicketQuery)| {
+            let mut q = TicketQuery {
+                space_ids: vec![space],
+                status_ids: vec![],
+                category: None,
+                assignee: None,
+                types: vec![],
+                label: None,
+                priorities: vec![],
+                sprint: None,
+                epic: None,
+                parent: None,
+                text: None,
+                sort: TicketSort::Key,
+                descending: false,
+                limit: 50,
+                offset: 0,
+            };
+            f(&mut q);
+            q
+        };
+        let keys =
+            |tx: &mut dyn Tx, q: &TicketQuery| -> Result<Vec<String>, crate::domain::Error> {
+                Ok(tx.list_tickets(q)?.iter().map(|t| t.key()).collect())
+            };
+        assert_eq!(keys(tx, &q(&|_| {}))?, ["ENG-1", "ENG-2", "ENG-3"]);
+        assert_eq!(
+            keys(tx, &q(&|q| q.descending = true))?,
+            ["ENG-3", "ENG-2", "ENG-1"]
+        );
+        assert_eq!(
+            keys(tx, &q(&|q| q.category = Some(CategoryFilter::Open)))?,
+            ["ENG-1", "ENG-2"]
+        );
+        assert_eq!(keys(tx, &q(&|q| q.label = Some("api".into())))?, ["ENG-1"]);
+        assert_eq!(
+            keys(tx, &q(&|q| q.priorities = vec![Priority::High]))?,
+            ["ENG-1"]
+        );
+        assert_eq!(keys(tx, &q(&|q| q.text = Some("BET".into())))?, ["ENG-2"]);
+        assert_eq!(keys(tx, &q(&|q| q.text = Some("%".into())))?.len(), 0);
+        assert_eq!(
+            keys(
+                tx,
+                &q(&|q| {
+                    q.limit = 1;
+                    q.offset = 1;
+                })
+            )?,
+            ["ENG-2"]
+        );
+        assert_eq!(
+            keys(
+                tx,
+                &q(&|q| {
+                    q.sort = TicketSort::Points;
+                    q.descending = true;
+                })
+            )?[0],
+            "ENG-2"
+        );
+        assert_eq!(keys(tx, &q(&|q| q.assignee = Some(Some(user))))?.len(), 0);
+        assert_eq!(keys(tx, &q(&|q| q.assignee = Some(None)))?.len(), 3);
+
+        // parent and epic links
+        tx.set_page_parent(ids[1], Some(ids[0]))?;
+        let mut sub = tx.ticket(ids[1])?.expect("sub");
+        sub.kind = TicketType::Subtask;
+        sub.epic_id = Some(ids[2]);
+        tx.save_ticket(&sub)?;
+        assert_eq!(tx.subtask_ids(ids[0])?, vec![ids[1]]);
+        assert!(tx.ticket_has_dependents(ids[0])?);
+        assert!(tx.ticket_has_dependents(ids[2])?);
+        assert!(!tx.ticket_has_dependents(ids[1])?);
+        tx.set_page_parent(ids[1], None)?;
+        assert!(tx.subtask_ids(ids[0])?.is_empty());
+
+        // a trashed ticket leaves lookups and lists; purge removes its rows and clears epic_id
+        tx.delete_subtree(space, ids[2], user, 50)?;
+        assert!(tx.ticket(ids[2])?.is_none());
+        assert!(tx.ticket_by_key("ENG", 3)?.is_none());
+        assert_eq!(keys(tx, &q(&|_| {}))?, ["ENG-1", "ENG-2"]);
+        tx.purge_subtree(space, ids[2])?;
+        assert_eq!(tx.ticket(ids[1])?.expect("sub").epic_id, None);
+        assert_eq!(tx.take_ticket_number(space)?, 4, "numbers are never reused");
+        Ok(())
+    })
+    .await
+    .expect("rows");
 }

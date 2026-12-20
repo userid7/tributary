@@ -42,10 +42,11 @@ fn version_meta_json(v: &VersionMeta) -> Value {
     })
 }
 
-fn page_json(v: &PageView) -> Value {
+pub(super) fn page_json(v: &PageView) -> Value {
     let p = &v.page;
     json!({
         "id": p.id.0,
+        "kind": p.kind.as_str(),
         "space_key": v.space_key,
         "parent_id": p.parent_id.map(|i| i.0),
         "title": p.title,

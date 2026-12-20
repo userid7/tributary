@@ -82,7 +82,7 @@ pub fn slugify(title: &str) -> String {
     }
 }
 
-fn check_title(title: &str) -> Result<&str> {
+pub(crate) fn check_title(title: &str) -> Result<&str> {
     let title = title.trim();
     if title.is_empty() {
         return Err(Error::Invalid("Enter a title for the page."));
@@ -141,22 +141,60 @@ pub fn create_page(
         .map(|n| n.position + 1)
         .max()
         .unwrap_or(0);
-    let body = markdown::normalise(markdown);
-    let saved = tx.save_page(&PageWrite {
-        id: None,
-        space_id: space.id,
-        parent_id: parent,
+    let (id, without_access) = create_in_space(
+        tx,
+        actor,
+        &space,
+        parent,
         position,
-        slug: slugify(title),
-        title: title.into(),
-        body: body.clone(),
-        base_version: None,
-        actor_id: actor.id,
-        via: client.via.clone(),
-        summary: summary.trim().into(),
+        PageKind::Page,
+        title,
+        markdown,
+        summary,
+        client,
         now,
-    })?;
-    let links = resolve_links(tx, actor, &space, &body)?;
+    )?;
+    let mut page_view = get_page(tx, actor, key, id)?;
+    page_view.mentions_without_access = without_access;
+    Ok(page_view)
+}
+
+/// The save steps of SPEC section 7 for a new page or ticket text: version 1, links, search,
+/// watch, mentions and the `page.created` audit event. The caller has checked the role, the
+/// title and the parent. Returns the page id and the mentioned users who cannot see the space.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn create_in_space(
+    tx: &mut dyn Tx,
+    actor: &User,
+    space: &Space,
+    parent: Option<PageId>,
+    position: i64,
+    kind: PageKind,
+    title: &str,
+    markdown: &str,
+    summary: &str,
+    client: &Client,
+    now: i64,
+) -> Result<(PageId, Vec<String>)> {
+    let body = markdown::normalise(markdown);
+    let saved = tx.save_page_kind(
+        &PageWrite {
+            id: None,
+            space_id: space.id,
+            parent_id: parent,
+            position,
+            slug: slugify(title),
+            title: title.into(),
+            body: body.clone(),
+            base_version: None,
+            actor_id: actor.id,
+            via: client.via.clone(),
+            summary: summary.trim().into(),
+            now,
+        },
+        kind,
+    )?;
+    let links = resolve_links(tx, actor, space, &body)?;
     let targets: Vec<PageId> = links.values().flatten().map(|(id, _)| *id).collect();
     tx.set_links(saved.id, &targets)?;
     tx.sync_search_index(saved.id)?;
@@ -188,9 +226,7 @@ pub fn create_page(
         detail: json!({ "title": title, "version": 1 }).to_string(),
         ip: client.ip.clone(),
     })?;
-    let mut page_view = get_page(tx, actor, key, saved.id)?;
-    page_view.mentions_without_access = resolved_mentions.without_access;
-    Ok(page_view)
+    Ok((saved.id, resolved_mentions.without_access))
 }
 
 /// Viewers and above: the space whose tree the actor may read. The API checks this on every tree

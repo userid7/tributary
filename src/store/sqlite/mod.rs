@@ -6,6 +6,7 @@ mod pages;
 mod people;
 mod spaces;
 mod talk;
+mod tickets;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

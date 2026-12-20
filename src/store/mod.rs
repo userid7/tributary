@@ -1,6 +1,12 @@
 pub mod blobs;
 mod notice;
+mod tickets;
 pub use notice::{FanOut, InboxQuery, Notice, NoticeKind, NoticeStore, WatchState, WatchedPage};
+pub use tickets::{
+    CategoryFilter, NewTicketEvent, Priority, SprintFilter, StatusCategory, TicketEvent,
+    TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary,
+    TicketType,
+};
 #[cfg(test)]
 pub mod contract;
 #[cfg(test)]
@@ -22,7 +28,14 @@ use crate::domain::{CommentId, GroupId, PageId, Result, SpaceId, UserId};
 
 #[allow(dead_code)]
 pub trait Tx:
-    PageStore + PeopleStore + SpaceStore + GroupStore + TalkStore + FileStore + NoticeStore
+    PageStore
+    + PeopleStore
+    + SpaceStore
+    + GroupStore
+    + TalkStore
+    + FileStore
+    + NoticeStore
+    + TicketStore
 {
 }
 
