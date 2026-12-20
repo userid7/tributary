@@ -27,6 +27,8 @@ export const inbox = {
     if (n.kind === 'comment') return ' commented on '
     if (n.kind === 'reply') return ' replied to your comment on '
     if (n.kind === 'mention') return n.comment_id ? ' mentioned you in a comment on ' : ' mentioned you in '
+    if (n.kind === 'assigned') return ' assigned you '
+    if (n.kind === 'status') return ' changed the status of '
     const others = n.others_count ?? 0
     return `${others > 0 ? ` and ${plural(others, 'other', 'others')}` : ''} edited `
   },

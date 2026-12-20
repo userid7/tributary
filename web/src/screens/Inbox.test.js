@@ -81,6 +81,8 @@ describe('Inbox screen', () => {
           row({ id: 6, kind: 'reply', page: { id: 12, space_key: 'eng', title: 'Plan', slug: 'plan' }, version: null, comment_id: 32, snippet: 'Agreed' }),
           row({ id: 7, kind: 'mention', page: { id: 13, space_key: 'eng', title: 'Ideas', slug: 'ideas' }, version: null, comment_id: 33, snippet: 'ping @bob' }),
           row({ id: 8, kind: 'mention', page: { id: 14, space_key: 'eng', title: 'Draft', slug: 'draft' }, version: 3 }),
+          row({ id: 9, kind: 'assigned', page: { id: 15, space_key: 'eng', title: 'Fix login', slug: 'fix-login' }, version: null }),
+          row({ id: 10, kind: 'status', page: { id: 16, space_key: 'eng', title: 'Ship it', slug: 'ship-it' }, version: null }),
         ],
       }),
     )
@@ -96,6 +98,8 @@ describe('Inbox screen', () => {
     expect(sentence('Plan')).toBe('Rina Putri replied to your comment on Plan')
     expect(sentence('Ideas')).toBe('Rina Putri mentioned you in a comment on Ideas')
     expect(sentence('Draft')).toBe('Rina Putri mentioned you in Draft')
+    expect(sentence('Fix login')).toBe('Rina Putri assigned you Fix login')
+    expect(sentence('Ship it')).toBe('Rina Putri changed the status of Ship it')
 
     // Snippets: "Compare vA and vB" for edits, the comment's first words for comments.
     expect(screen.getByText('Compare v12 and v17')).toBeTruthy()
