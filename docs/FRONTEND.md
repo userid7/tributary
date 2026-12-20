@@ -202,6 +202,10 @@ Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, siz
 | `TicketHeader`, `TicketSubtasks`, `TicketActivity` | built | ticket view | §5.25 |
 | `AssignedBlock` (with the loader `AssignedTickets`) | built | Home | §6 |
 | `StatusManager`, `TicketSettingsPanel` | built | space settings, Tickets tab | §5.25 |
+| `EpicPicker`, `SprintPicker` | built (M4 tickets 07 and 08, UI) | ticket view fields | §5.25 |
+| `EpicProgress`, `EpicList`, `EpicTickets` (with the loader `EpicChildren`) | built | Epics screen, an epic's ticket view | §5.25 |
+| `CustomFieldsManager` | built | space settings, Tickets tab | §5.25 |
+| `CustomFieldRows`, `CustomFieldInput` | built | ticket view, create dialog | §5.25 |
 | `TicketCard`, `BoardColumn`, `SprintHeader`, `Burndown`, `BacklogRow` | not built | board, backlog, sprint report | §5.25 |
 
 ## 6. Rules
@@ -359,6 +363,16 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Gotcha:** `Select` with `bind:value` alone did not update in tests; pass `value` and an `onchange` handler (as `AdminUsers` does).
 - **Strings:** `strings/tickets.js` (shared words, in the primitives), `ticketList.js`, `ticketScreen.js` (the ticket screen's own few words), `ticketView.js` (fields, activity), `ticketCreate.js`, `ticketSettings.js`.
 - **Showcase:** `dev/showcase/TicketsShowcase.svelte` shows every part above in its states (the settings panel and the screens need a server, so the Showcase has `StatusManager` and the presentational parts).
+
+### Built (`web/`, M4 tickets 07, 08 and 09: epics, sprint field and custom fields on screen)
+
+- **Routes:** `App.svelte` maps the four ticket paths (`/s/:key/tickets`, `/s/:key/tickets/epics`, `/s/:key/t/:number`, `/tickets`) to `Tickets.svelte` in one `.map` entry, so the table did not grow; `Tickets.svelte` picks `Epics.svelte` for `/s/:key/tickets/epics`. `Epics` is in the 40 KB group of `scripts/budget.mjs`. The Epics screen has no tabs yet: the Board, Backlog, List and Epics tabs (`TicketsNav`) come with the board work.
+- **Epics:** there is no progress route, so `app/ticketLookups.js` reads `GET .../tickets?type=epic` and then `?epic=KEY` for each epic (200 rows a page, following `next_cursor`, four epics at a time) and sums done over all by count and by points (`progress()`). The same sum feeds an epic's own ticket view ("Tickets in this epic", `EpicChildren`). Cost: one request per epic; a server `progress` field on the epic rows would remove them.
+- **Ticket view fields:** the Epic row is an `EpicPicker` (a search box over the space's epics, Enter takes the first match, Remove from epic clears) and a Sprint row is a `SprintPicker` (planned and active sprints from `GET .../sprints`; a ticket already in a closed sprint keeps it in the menu). Both lists load when the editor opens. The server's refusal shows under the row. A sub-task names its parent under the key. `FieldRow` now moves focus into its editor when it opens.
+- **Create dialog:** Sprint and Epic selects (the Epic select is hidden for an epic), a `initialType` prop (Create epic), and the space's custom fields under a "More fields" disclosure. The lists load the first time the dialog opens; a list that fails says so and the ticket can still be created.
+- **Custom fields:** `CustomFieldsManager` in the Tickets tab (add, edit name and select options, Move up and Move down, Delete after a confirm that says the values go; the kind never changes). On the ticket view `CustomFieldRows` edits each kind in place (`app/ticketFieldValues.js` checks number, date and text length first; a select reads its options from `GET .../ticket-fields` because the ticket JSON carries values only; a user uses the assignee lookup). The list has a Columns menu (checkboxes in a popover) and one filter per select field (`field:<id>` in the address and the request). List rows carry no custom values, so `TicketTable` reads each row's ticket (six at a time) when a column is on; a failed read says "Not loaded" in that cell. The chosen columns are not remembered across reloads.
+- **Strings:** `ticketEpics.js`, `ticketFields.js`, and additions to `ticketView.js`, `ticketCreate.js` and `ticketList.js`. **Showcase:** `dev/showcase/TicketFieldsShowcase.svelte`.
+- **Budget at the end (gzipped first load):** Ticket 38.5 KB, TicketList 38.3 KB, Epics 38.6 KB, SpaceSettings 38.4 KB of 40; Page 39.3 KB of 40; Space and Home 34.5 KB of 35.
 
 ### Not yet built
 
