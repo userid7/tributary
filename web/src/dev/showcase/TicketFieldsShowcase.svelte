@@ -5,6 +5,10 @@
   import EpicList from '../../parts/EpicList.svelte'
   import EpicTickets from '../../parts/EpicTickets.svelte'
   import CustomFieldsManager from '../../parts/CustomFieldsManager.svelte'
+  import CustomFieldRows from '../../parts/CustomFieldRows.svelte'
+  import CustomFieldInput from '../../parts/CustomFieldInput.svelte'
+  import TicketFilters from '../../parts/TicketFilters.svelte'
+  import TicketTable from '../../parts/TicketTable.svelte'
 
   const todo = { id: 1, name: 'To do', category: 'todo' }
   const epics = [
@@ -16,6 +20,18 @@
     { id: 4, name: 'Sprint 15', state: 'planned' },
   ]
   const none = () => {}
+  const values = [
+    { id: 11, name: 'Environment (sample)', kind: 'select', value: 'staging' },
+    { id: 12, name: 'Estimate (sample)', kind: 'number', value: 3.5 },
+    { id: 14, name: 'Release date (sample)', kind: 'date', value: '2026-12-31' },
+    { id: 15, name: 'Reviewer (sample)', kind: 'user', value: 'rina' },
+    { id: 13, name: 'Customer (sample)', kind: 'text', value: null },
+  ]
+  const patchOk = async () => ({ ok: true })
+  const patchFail = async () => ({ ok: false, message: 'Environment must be one of dev, staging, prod.' })
+  let filters = $state({ category: 'open' })
+  let columns = $state([12])
+  const tableRows = [{ id: 401, key: 'ENG-50', number: 50, space_key: 'eng', type: 'task', title: 'Write the form (sample)', status: todo, assignee: null, priority: 'medium', points: null, updated_at: Math.floor(Date.now() / 1000) - 600 }]
   const ok = async () => ({ ok: true })
   const refuse = async () => ({ ok: false, message: 'prod is still used by tickets.' })
   const customFields = [
@@ -92,6 +108,35 @@
     <CustomFieldsManager fields={customFields} onadd={ok} onedit={ok} onmove={ok} ondelete={ok} />
     <CustomFieldsManager fields={customFields} onadd={refuse} onedit={refuse} onmove={refuse} ondelete={refuse} />
     <CustomFieldsManager fields={[]} onadd={ok} onedit={ok} onmove={ok} ondelete={ok} />
+  </div>
+
+  <div class="group">
+    <h3>CustomFieldRows (ticket view): editor (saves), editor (refused), viewer; every kind, one value empty</h3>
+    <div class="row">
+      <div class="cell"><CustomFieldRows fields={values} canEdit spaceKey="eng" me="bob" onpatch={patchOk} /></div>
+      <div class="cell"><CustomFieldRows fields={values} canEdit spaceKey="eng" me="bob" onpatch={patchFail} /></div>
+      <div class="cell"><CustomFieldRows fields={values} spaceKey="eng" onpatch={patchOk} /></div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>CustomFieldInput: text, number, date, select, user, and a text with an error</h3>
+    <div class="row">
+      {#each [{ id: 1, name: 'Customer', kind: 'text', options: [] }, { id: 2, name: 'Estimate', kind: 'number', options: [] }, { id: 3, name: 'Release date', kind: 'date', options: [] }, { id: 4, name: 'Environment', kind: 'select', options: ['dev', 'prod'] }, { id: 5, name: 'Reviewer', kind: 'user', options: [] }] as field (field.id)}
+        <div class="cell"><CustomFieldInput {field} spaceKey="eng" me="bob" /></div>
+      {/each}
+      <div class="cell"><CustomFieldInput field={{ id: 6, name: 'Estimate', kind: 'number', options: [] }} value="many" error="Enter a number, like 3 or 2.5." spaceKey="eng" /></div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>TicketFilters with custom fields: a filter for each select and the Columns menu</h3>
+    <TicketFilters {filters} fields={[{ id: 11, name: 'Environment (sample)', kind: 'select', options: ['dev', 'staging', 'prod'] }, { id: 12, name: 'Estimate (sample)', kind: 'number', options: [] }]} {columns} oncolumns={(c) => (columns = c)} onchange={(f) => (filters = f)} />
+  </div>
+
+  <div class="group">
+    <h3>TicketTable with a custom column: the values are read per ticket, so here the cell shows "Not loaded"</h3>
+    <TicketTable rows={tableRows} fields={[{ id: 12, name: 'Estimate (sample)', kind: 'number' }]} />
   </div>
 </section>
 

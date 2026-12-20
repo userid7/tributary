@@ -39,7 +39,7 @@ describe('App', () => {
     go('/_showcase')
     // The first load compiles every Showcase section, which is slow on a cold run.
     expect(
-      await screen.findByRole('heading', { name: 'Tributary UI Showcase' }, { timeout: 15000 }),
+      await screen.findByRole('heading', { name: 'Tributary UI Showcase' }, { timeout: 25000 }),
     ).toBeTruthy()
 
     const toggle = screen.getByRole('button', { name: /Switch to .* theme/ })

@@ -38,14 +38,25 @@ const sprintRows = [
   { id: 2, name: 'Sprint 13', state: 'closed' },
 ]
 
+const defs = [
+  { id: 11, name: 'Environment', kind: 'select', options: ['dev', 'prod'], position: 0 },
+  { id: 12, name: 'Estimate', kind: 'number', options: [], position: 1 },
+  { id: 13, name: 'Customer', kind: 'text', options: [], position: 2 },
+  { id: 14, name: 'Release date', kind: 'date', options: [], position: 3 },
+  { id: 15, name: 'Reviewer', kind: 'user', options: [], position: 4 },
+]
+const withFields = (values = []) => defs.map((d, i) => ({ id: d.id, name: d.name, kind: d.kind, value: values[i] ?? null }))
+
 let calls
 let patches
+let fieldDefs = () => json(200, { fields: defs })
 
 function open({ role = 'editor', children = () => json(200, { tickets: [], next_cursor: null }), ticket = () => json(200, body(role)), patch = (b) => json(200, (() => { const d = body(role); Object.assign(d.ticket, b.points !== undefined ? { points: b.points } : {}); return d })()) } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
   patches = []
+  fieldDefs = () => json(200, { fields: defs })
   globalThis.fetch = vi.fn(async (url, init) => {
     calls.push(url)
     if (url === '/api/me') return json(200, { user: me })
@@ -58,6 +69,8 @@ function open({ role = 'editor', children = () => json(200, { tickets: [], next_
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
     if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return json(200, { tickets: epicRows, next_cursor: null })
     if (url === '/api/spaces/eng/sprints') return json(200, { sprints: sprintRows })
+    if (url === '/api/spaces/eng/ticket-fields') return fieldDefs()
+    if (url.startsWith('/api/spaces/eng/people?')) return json(200, { people: [{ username: 'rina', display_name: 'Rina Putri', can_see: true }, { username: 'sam', display_name: 'Sam Lee', can_see: true }] })
     if (url.startsWith('/api/spaces/eng/tickets?epic=ENG-42')) return children()
     if (url === '/api/spaces/eng/pages/7/versions')
       return json(200, { versions: [{ version: 2, author: 'Ed', via: null, summary: '', created_at: now - 100 }, { version: 1, author: 'Ed', via: null, summary: '', created_at: now - 900 }], next_cursor: null })
@@ -273,6 +286,131 @@ describe('Ticket view', () => {
     await screen.findByText("Couldn't load this ticket.")
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await screen.findByRole('heading', { level: 1, name: 'Login fails' })
+  })
+})
+
+describe('Custom fields on the ticket view', () => {
+  beforeEach(() => {
+    clearTreeCache()
+    document.body.innerHTML = ''
+  })
+
+  const values = ['dev', 3.5, null, '2026-12-31', 'rina']
+  const withCustom = (role = 'editor', v = values) => () => json(200, body(role, { fields: withFields(v) }))
+
+  it('shows every field in order by kind, and "Not set" for an empty one', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await screen.findByRole('button', { name: 'Edit environment' })
+    expect(screen.getByRole('button', { name: 'Edit environment' }).textContent).toContain('dev')
+    expect(screen.getByRole('button', { name: 'Edit estimate' }).textContent).toContain('3.5')
+    expect(screen.getByRole('button', { name: 'Edit customer' }).textContent).toContain('Not set')
+    expect(screen.getByRole('button', { name: 'Edit release date' }).textContent).toContain('Dec 31, 2026')
+    expect(screen.getByRole('button', { name: 'Edit reviewer' }).textContent).toContain('@rina')
+  })
+
+  it('edits text in place: Enter saves, and emptying it clears the value', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit customer' }))
+    const input = screen.getByLabelText('Customer')
+    await fireEvent.input(input, { target: { value: ' Acme ' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(patches).toEqual([{ fields: { 13: 'Acme' } }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit customer' }))
+    await fireEvent.input(screen.getByLabelText('Customer'), { target: { value: 'x'.repeat(501) } })
+    await fireEvent.keyDown(screen.getByLabelText('Customer'), { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toContain('Text is up to 500 characters.')
+    await fireEvent.keyDown(screen.getByLabelText('Customer'), { key: 'Escape' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit estimate' }))
+    await fireEvent.input(screen.getByLabelText('Estimate'), { target: { value: '' } })
+    await fireEvent.keyDown(screen.getByLabelText('Estimate'), { key: 'Enter' })
+    await waitFor(() => expect(patches.at(-1)).toEqual({ fields: { 12: null } }))
+  })
+
+  it('validates a number before asking, sends it as a number, and Escape cancels', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit estimate' }))
+    const input = screen.getByLabelText('Estimate')
+    await fireEvent.input(input, { target: { value: 'many' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toContain('Enter a number, like 3 or 2.5.')
+    expect(patches).toEqual([])
+    await fireEvent.input(input, { target: { value: '4.25' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(patches).toEqual([{ fields: { 12: 4.25 } }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit estimate' }))
+    await fireEvent.keyDown(screen.getByLabelText('Estimate'), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Edit estimate' })).toBeTruthy()
+  })
+
+  it('sets and clears a date', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit release date' }))
+    const input = screen.getByLabelText('Release date')
+    expect(input.type).toBe('date')
+    await fireEvent.input(input, { target: { value: '2027-01-15' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(patches).toEqual([{ fields: { 14: '2027-01-15' } }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit release date' }))
+    await fireEvent.input(screen.getByLabelText('Release date'), { target: { value: '' } })
+    await fireEvent.keyDown(screen.getByLabelText('Release date'), { key: 'Enter' })
+    await waitFor(() => expect(patches.at(-1)).toEqual({ fields: { 14: null } }))
+  })
+
+  it('a select offers the options of the field and saves the pick, or clears it', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit environment' }))
+    const select = await screen.findByLabelText('Environment')
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Not set', 'dev', 'prod'])
+    await fireEvent.change(select, { target: { value: 'prod' } })
+    await waitFor(() => expect(patches).toEqual([{ fields: { 11: 'prod' } }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit environment' }))
+    await fireEvent.change(await screen.findByLabelText('Environment'), { target: { value: '' } })
+    await waitFor(() => expect(patches.at(-1)).toEqual({ fields: { 11: null } }))
+  })
+
+  it('a user field uses the people lookup, and Clear takes the person off', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit reviewer' }))
+    await fireEvent.input(screen.getByLabelText('Reviewer'), { target: { value: 'sa' } })
+    await fireEvent.click(await screen.findByRole('option', { name: /Sam Lee/ }))
+    await waitFor(() => expect(patches).toEqual([{ fields: { 15: 'sam' } }]))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit reviewer' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Clear' }))
+    await waitFor(() => expect(patches.at(-1)).toEqual({ fields: { 15: null } }))
+  })
+
+  it('shows the server reason under the field when it refuses the value, and keeps the old one', async () => {
+    open({ ticket: withCustom(), patch: () => json(422, { code: 'invalid', message: 'Environment must be one of dev, prod.' }) })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit environment' }))
+    await fireEvent.change(await screen.findByLabelText('Environment'), { target: { value: 'prod' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('Environment must be one of dev, prod.')
+    expect(screen.getByRole('button', { name: 'Edit environment' }).textContent).toContain('dev')
+  })
+
+  it('says when the options of a select cannot be loaded, and Try again loads them', async () => {
+    open({ ticket: withCustom(), patch: withCustom() })
+    fieldDefs = () => json(500, { code: 'storage', message: 'x' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit environment' }))
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load the options.")
+    fieldDefs = () => json(200, { fields: defs })
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByLabelText('Environment')
+  })
+
+  it('a viewer reads the values and cannot edit them', async () => {
+    open({ role: 'viewer', ticket: withCustom('viewer') })
+    await screen.findByRole('region', { name: 'Ticket fields' })
+    expect(await screen.findByText('Dec 31, 2026')).toBeTruthy()
+    expect(screen.getByText('@rina')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit environment' })).toBeNull()
+    expect(calls).not.toContain('/api/spaces/eng/ticket-fields')
+  })
+
+  it('has no custom field section when the space has none', async () => {
+    open()
+    await screen.findByRole('region', { name: 'Ticket fields' })
+    expect(screen.queryByRole('list', { name: 'Custom fields' })).toBeNull()
+    expect(screen.queryByText('Not set')).toBeNull()
   })
 })
 

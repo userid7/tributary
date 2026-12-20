@@ -10,7 +10,7 @@ export async function listAll(spaceKey, query) {
   do {
     const res = await api.get(`${base(spaceKey)}/tickets?${query}&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
     if (!res.ok) return { ok: false, rows: [] }
-    rows.push(...res.data.tickets)
+    rows.push(...(res.data.tickets ?? []))
     cursor = res.data.next_cursor ?? ''
   } while (cursor)
   return { ok: true, rows }
@@ -24,12 +24,12 @@ export const fetchChildren = (spaceKey, epicKey) => listAll(spaceKey, `epic=${en
 /** Planned and active sprints, the ones a ticket can be put in. */
 export async function fetchSprints(spaceKey) {
   const res = await api.get(`${base(spaceKey)}/sprints`)
-  return res.ok ? { ok: true, rows: res.data.sprints.filter((s) => s.state !== 'closed') } : { ok: false, rows: [] }
+  return res.ok ? { ok: true, rows: (res.data.sprints ?? []).filter((s) => s.state !== 'closed') } : { ok: false, rows: [] }
 }
 
 export async function fetchFields(spaceKey) {
   const res = await api.get(`${base(spaceKey)}/ticket-fields`)
-  return res.ok ? { ok: true, rows: res.data.fields } : { ok: false, rows: [] }
+  return res.ok ? { ok: true, rows: res.data.fields ?? [] } : { ok: false, rows: [] }
 }
 
 /** Done over all, by count and by points. */

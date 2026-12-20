@@ -14,6 +14,8 @@ export const create = {
   assignee: 'Assignee',
   assignedTo: (u) => `Assigned to @${u}`,
   removeAssignee: 'Remove assignee',
+  moreFields: 'More fields',
+  fieldsError: "Couldn't load the custom fields. You can still create the ticket.",
   priority: 'Priority',
   sprint: 'Sprint',
   noSprint: 'No sprint',

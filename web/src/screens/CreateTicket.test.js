@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
@@ -18,7 +18,7 @@ const created = { page: { id: 9, kind: 'ticket', space_key: 'eng', title: 'New',
 
 let posts
 
-function open(path, { role = 'editor', post = () => json(201, created), tickets = [], epics = [], sprints = [], lookups = true } = {}) {
+function open(path, { role = 'editor', post = () => json(201, created), tickets = [], epics = [], sprints = [], lookups = true, fields = [], fieldsOk = true } = {}) {
   session.status = 'in'
   session.user = me
   posts = []
@@ -32,6 +32,8 @@ function open(path, { role = 'editor', post = () => json(201, created), tickets 
       return post()
     }
     if (url.startsWith('/api/spaces/eng/tickets?type=epic')) return lookups ? json(200, { tickets: epics, next_cursor: null }) : json(500, { code: 'storage', message: 'x' })
+    if (url === '/api/spaces/eng/ticket-fields') return fieldsOk ? json(200, { fields }) : json(500, { code: 'storage', message: 'x' })
+    if (url.startsWith('/api/spaces/eng/people?')) return json(200, { people: [{ username: 'sam', display_name: 'Sam Lee', can_see: true }] })
     if (url === '/api/spaces/eng/sprints') return lookups ? json(200, { sprints }) : json(500, { code: 'storage', message: 'x' })
     if (url.startsWith('/api/spaces/eng/tickets?')) return json(200, { tickets, next_cursor: null })
     if (url === '/api/spaces/eng/tickets/54') return json(200, created)
@@ -141,7 +143,7 @@ describe('Create ticket', () => {
     await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ title: 'With epic', epic: 'ENG-5', sprint_id: 3 })
-    document.body.innerHTML = ''
+    await screen.findByRole('region', { name: 'Ticket fields' })
   })
 
   it('has no Epic field for an epic, and still creates when the lists cannot load', async () => {
@@ -156,5 +158,71 @@ describe('Create ticket', () => {
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ title: 'An epic', type: 'epic' })
     expect(posts[0].epic).toBeUndefined()
+    await screen.findByRole('region', { name: 'Ticket fields' })
+  })
+
+  describe('custom fields', () => {
+    const fields = [
+      { id: 11, name: 'Environment', kind: 'select', options: ['dev', 'prod'], position: 0 },
+      { id: 12, name: 'Estimate', kind: 'number', options: [], position: 1 },
+      { id: 13, name: 'Customer', kind: 'text', options: [], position: 2 },
+      { id: 14, name: 'Release date', kind: 'date', options: [], position: 3 },
+      { id: 15, name: 'Reviewer', kind: 'user', options: [], position: 4 },
+    ]
+    const start = async (o) => {
+      open('/s/eng/tickets', { fields, ...o })
+      await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+      await fireEvent.input(await screen.findByLabelText(/^Title/), { target: { value: 'With fields' } })
+      await fireEvent.click(await screen.findByText('More fields'))
+    }
+    const submit = () => fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' }).at(-1))
+
+    it('sends every kind under More fields, keyed by the field id, and leaves the empty ones out', async () => {
+      await start()
+      await fireEvent.change(await within(await screen.findByRole('dialog')).findByLabelText('Environment'), { target: { value: 'prod' } })
+      await fireEvent.input(screen.getByLabelText('Estimate'), { target: { value: '2.5' } })
+      await fireEvent.input(screen.getByLabelText('Release date'), { target: { value: '2027-02-01' } })
+      await fireEvent.input(screen.getByLabelText('Reviewer'), { target: { value: 'sa' } })
+      await fireEvent.click(await screen.findByRole('option', { name: /Sam Lee/ }))
+      expect(screen.getByText('Reviewer: @sam')).toBeTruthy()
+      await submit()
+      await waitFor(() => expect(posts).toHaveLength(1))
+      expect(posts[0].fields).toEqual({ 11: 'prod', 12: 2.5, 14: '2027-02-01', 15: 'sam' })
+      await screen.findByRole('region', { name: 'Ticket fields' })
+    })
+
+    it('Clear takes a chosen person back out', async () => {
+      await start()
+      await fireEvent.input(await screen.findByLabelText('Reviewer'), { target: { value: 'sa' } })
+      await fireEvent.click(await screen.findByRole('option', { name: /Sam Lee/ }))
+      await fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      await submit()
+      await waitFor(() => expect(posts).toHaveLength(1))
+      expect(posts[0].fields).toBeUndefined()
+      await screen.findByRole('region', { name: 'Ticket fields' })
+    })
+
+    it('refuses a bad number or a long text before asking, under the field', async () => {
+      await start()
+      await fireEvent.input(await screen.findByLabelText('Estimate'), { target: { value: 'lots' } })
+      await fireEvent.input(screen.getByLabelText('Customer'), { target: { value: 'x'.repeat(501) } })
+      await submit()
+      await screen.findByText('Enter a number, like 3 or 2.5.')
+      expect(screen.getByText('Text is up to 500 characters.')).toBeTruthy()
+      expect(posts).toEqual([])
+    })
+
+    it('has no More fields when the space has no custom fields, and says so when they cannot load', async () => {
+      const a = open('/s/eng/tickets', { fields: [] })
+      await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+      await screen.findByRole('dialog')
+      await waitFor(() => expect(globalThis.fetch.mock.calls.some(([u]) => u === '/api/spaces/eng/ticket-fields')).toBe(true))
+      expect(screen.queryByText('More fields')).toBeNull()
+      a.unmount()
+      document.body.innerHTML = ''
+      open('/s/eng/tickets', { fieldsOk: false })
+      await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+      await screen.findByText("Couldn't load the custom fields. You can still create the ticket.")
+    })
   })
 })

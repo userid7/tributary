@@ -20,6 +20,8 @@
   let space = $state(null)
   let enabled = $state(false)
   let statuses = $state([])
+  let fields = $state([])
+  let columns = $state([])
   let rows = $state([])
   let nextCursor = $state(null)
   let listStatus = $state('loading') // loading, ready, error
@@ -53,8 +55,10 @@
     }
     enabled = tres.data.enabled
     if (enabled) {
-      const res = await api.get(`${base}/ticket-statuses`)
+      const [res, fres] = await Promise.all([api.get(`${base}/ticket-statuses`), api.get(`${base}/ticket-fields`)])
       statuses = res.ok ? res.data.statuses : []
+      fields = fres.ok ? fres.data.fields : []
+      columns = []
       import('../parts/TicketFilters.svelte').then((m) => (Filters = m.default))
       import('../parts/TicketTable.svelte').then((m) => (Table = m.default))
     }
@@ -146,7 +150,7 @@
         />
       {:else}
         {#if Filters}
-          <Filters {filters} {statuses} onchange={change} onclear={narrowed ? clear : undefined} />
+          <Filters {filters} {statuses} {fields} {columns} oncolumns={(ids) => (columns = ids)} onchange={change} onclear={narrowed ? clear : undefined} />
         {/if}
         {#if listStatus === 'loading'}
           <Loading variant="rows" label={t.loading} />
@@ -163,7 +167,7 @@
             <EmptyState title={t.emptyTitle} cause={canEdit ? t.emptyEditor : t.emptyViewer} action={canEdit ? { label: t.createTicket, variant: 'primary', onclick: openCreate } : undefined} />
           {/if}
         {:else if Table}
-          <Table {rows} sort={filters.sort ?? 'rank'} order={filters.order} onsort={(key) => change(nextSort(filters, key))} />
+          <Table {rows} sort={filters.sort ?? 'rank'} order={filters.order} onsort={(key) => change(nextSort(filters, key))} fields={fields.filter((f) => columns.includes(f.id))} />
           {#if moreFailed}<p class="more-error" role="alert">{t.moreFailed}</p>{/if}
           {#if nextCursor}
             <div class="more"><Button loading={moreBusy} onclick={loadMore}>{moreBusy ? t.loadingMore : t.loadMore}</Button></div>

@@ -9,6 +9,7 @@
   import AssigneePicker from './AssigneePicker.svelte'
   import EpicPicker from './EpicPicker.svelte'
   import SprintPicker from './SprintPicker.svelte'
+  import CustomFieldRows from './CustomFieldRows.svelte'
   import PriorityIcon from './PriorityIcon.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import TicketKey from './TicketKey.svelte'
@@ -179,6 +180,10 @@
       {#snippet editor()}<Input label={t.due} type="date" bind:value={draft} />{/snippet}
     </FieldRow>
   </dl>
+
+  {#if ticket.fields?.length}
+    <div class="custom"><CustomFieldRows fields={ticket.fields} {canEdit} {spaceKey} {me} {onpatch} /></div>
+  {/if}
 </section>
 
 <style>
@@ -206,6 +211,11 @@
     flex-direction: column;
     gap: var(--s-2);
     margin: 0;
+  }
+
+  .custom {
+    padding-top: var(--s-3);
+    border-top: 1px solid var(--line);
   }
 
   .muted,
