@@ -705,10 +705,11 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - **Phone:** each row wraps to two lines: key and title, then lozenge, points and avatar. Moving uses a "Move to" menu on the row instead of drag.
 
 **Built in M4 ticket 04, and where it differs from the text above**
-- The Sprint row of the field panel and the Epic field of the create dialog wait for the sprint ticket (sprints have no API yet); the Epic row of the panel takes a ticket key.
+- Built in M4 tickets 07 to 09 (UI): the Sprint and Epic rows (a menu of planned and active sprints, a search box over the epics), the Epic and Sprint fields of the create dialog, custom fields under "More fields" in the dialog and under a hairline in the panel, and the custom field filters and Columns menu on the list. The Epics screen draws the progress bar with the existing `ProgressBar` (4 px, `--action` on `--line`) and the words, not the 6 px bar named below.
+- The Sprint row's name links to that sprint's report.
 - The create dialog has no "Create another" box. Escape never loses text: the dialog keeps what was typed while the page stays open, instead of asking "Discard this ticket?". The description is a plain Markdown box, not the editor's compact mode.
 - Sort headers are on Key, Priority, Points and Updated; the Sort by select in the filter row also offers Rank and Due date.
-- Done is the Show filter's "Done"; the filter row has no custom field filters yet.
+- Done is the Show filter's "Done"; the filter row has a filter for each select custom field, and a Columns menu adds any custom field as a column (read per ticket, so a column fills in a moment after the rows).
 
 **Built in M4 tickets 05 and 07, and where it differs from the text above**
 - **Keyboard move** is a menu on each card and row, not Space and arrow keys: **Move** on a card (Move to <status>, Move up, Move down) and **Move to** on a backlog row (each other sprint, the Backlog). It shows on hover and focus, always on touch. A live region still announces a move ("ENG-42 moved to In progress, position 2 of 3."). A failed move shows an inline alert with a Dismiss button (the server's reason for a refusal), not a toast.
@@ -796,6 +797,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 
 ## 9. Implementation notes
 
+- Epic, sprint and custom field UI (M4 tickets 07 to 09) added no token: every size and colour reuses an existing one.
 - Ticket size tokens (M4 ticket 04): `--lozenge-h` 22 px (status lozenge), `--glyph` 12 px (status glyph in the picker), `--field-label-w` 96 px and `--field-panel-w` 300 px (ticket fields column). The activity stream line sits at `calc(var(--avatar-sm) / 2 - 1px)`, the avatar centre.
 - Board size tokens (M4 tickets 05 and 07): `--board-col-w` 240 px (a board column's minimum width), `--col-empty-h` 64 px (the dashed empty column box), `--points-h` 20 px (the points chip), `--backlog-row-h` 36 px (a backlog row) and `--chart-h` 240 px (the burndown chart's height; its width is the container's).
 

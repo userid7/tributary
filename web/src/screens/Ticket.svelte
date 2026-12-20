@@ -24,6 +24,7 @@
   let TicketHead = $state(null)
   let Fields = $state(null)
   let Subtasks = $state(null)
+  let Children = $state(null)
   let Activity = $state(null)
   let PageContent = $state(null)
   let PageComments = $state(null)
@@ -63,6 +64,7 @@
     import('../parts/TicketHeader.svelte').then((m) => (TicketHead = m.default))
     import('../parts/TicketFields.svelte').then((m) => (Fields = m.default))
     import('../parts/TicketSubtasks.svelte').then((m) => (Subtasks = m.default))
+    if (ticket.type === 'epic') import('../parts/EpicChildren.svelte').then((m) => (Children = m.default))
     import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
     if (page.html.includes('<pre') || page.html.includes('class="mention"'))
       Promise.all([import('../parts/PageContent.svelte'), import('../app/strings/pages.js')]).then(([m, s]) => {
@@ -171,6 +173,7 @@
           {#if Subtasks && (ticket.type !== 'subtask')}
             <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} canAdd={canEdit} onadd={() => openCreate({ key: ticket.key, title: page.title })} />
           {/if}
+          {#if Children && ticket.type === 'epic'}<Children spaceKey={params.key} epicKey={ticket.key} />{/if}
           {#if AttachmentsPanel}
             <AttachmentsPanel
               spaceKey={params.key}

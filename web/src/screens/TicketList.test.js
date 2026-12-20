@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
@@ -34,7 +34,7 @@ const ticket = (n, over = {}) => ({
 let calls
 
 // `list(url)` answers the ticket list; the rest of the space calls are built in.
-function open({ role = 'editor', enabled = true, list = () => json(200, { tickets: [ticket(2), ticket(1)], next_cursor: null }), search = '' } = {}) {
+function open({ role = 'editor', enabled = true, list = () => json(200, { tickets: [ticket(2), ticket(1)], next_cursor: null }), search = '', fields = [], detail = (n) => json(200, { ticket: { fields: [{ id: 11, name: 'Environment', kind: 'select', value: n === 2 ? 'prod' : null }, { id: 12, name: 'Estimate', kind: 'number', value: n === 2 ? 3.5 : 8 }, { id: 14, name: 'Release date', kind: 'date', value: '2026-12-31' }] } }) } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
@@ -44,6 +44,9 @@ function open({ role = 'editor', enabled = true, list = () => json(200, { ticket
     if (url === '/api/spaces/eng') return json(200, { space: { key: 'eng', name: 'Engineering', role } })
     if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled, prefix: 'ENG' })
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
+    if (url === '/api/spaces/eng/ticket-fields') return json(200, { fields })
+    const one = url.match(/^\/api\/spaces\/eng\/tickets\/(\d+)$/)
+    if (one) return detail(Number(one[1]))
     if (url === '/api/spaces/eng/tickets' || url.startsWith('/api/spaces/eng/tickets?')) return list(url)
     return json(404, { code: 'not_found', message: 'x' })
   })
@@ -142,5 +145,76 @@ describe('Ticket list', () => {
     open({ role: 'editor', enabled: false })
     await screen.findByText(/A space admin can turn them on/)
     expect(screen.queryByRole('link', { name: 'Open ticket settings' })).toBeNull()
+  })
+
+  describe('custom fields', () => {
+    const fields = [
+      { id: 11, name: 'Environment', kind: 'select', options: ['dev', 'prod'], position: 0 },
+      { id: 12, name: 'Estimate', kind: 'number', options: [], position: 1 },
+      { id: 14, name: 'Release date', kind: 'date', options: [], position: 2 },
+    ]
+    const detailCalls = () => calls.filter((u) => /\/tickets\/\d+$/.test(u))
+
+    it('has a Columns menu that adds a column per field, reading the values of the rows on screen', async () => {
+      open({ fields })
+      await screen.findByRole('table')
+      expect(detailCalls()).toEqual([])
+      await fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      const menu = await screen.findByRole('dialog', { name: 'Show custom fields as columns' })
+      await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Estimate' }))
+      await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Environment' }))
+      expect(screen.getByRole('columnheader', { name: 'Estimate' })).toBeTruthy()
+      const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr')
+      await waitFor(() => expect(row2.textContent).toContain('3.5'))
+      expect(row2.textContent).toContain('prod')
+      const row1 = screen.getByRole('link', { name: 'Ticket 1' }).closest('tr')
+      expect(row1.textContent).toContain('8')
+      expect(row1.querySelector('[aria-label="Not set"]')).toBeTruthy()
+      expect(detailCalls().sort()).toEqual(['/api/spaces/eng/tickets/1', '/api/spaces/eng/tickets/2'])
+      await fireEvent.click(within(menu).getByRole('checkbox', { name: 'Estimate' }))
+      expect(screen.queryByRole('columnheader', { name: 'Estimate' })).toBeNull()
+      expect(detailCalls()).toHaveLength(2)
+    })
+
+    it('says a value could not be read without hiding the row', async () => {
+      open({ fields, detail: (n) => (n === 1 ? json(500, { code: 'storage', message: 'x' }) : json(200, { ticket: { fields: [{ id: 12, name: 'Estimate', kind: 'number', value: 1 }] } })) })
+      await screen.findByRole('table')
+      await fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      await fireEvent.click(await screen.findByRole('checkbox', { name: 'Estimate' }))
+      await screen.findByText('Not loaded')
+      expect(screen.getByRole('link', { name: 'Ticket 1' })).toBeTruthy()
+    })
+
+    it('filters by a select field: the address and the request carry field:<id>', async () => {
+      open({ fields })
+      await screen.findByRole('table')
+      expect(screen.queryByLabelText('Estimate')).toBeNull()
+      await fireEvent.change(screen.getByLabelText('Environment'), { target: { value: 'prod' } })
+      await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open&field%3A11=prod'))
+      expect(location.search).toBe('?field%3A11=prod')
+      await screen.findByRole('button', { name: 'Clear filters' })
+      expect(screen.getByLabelText('Environment').value).toBe('prod')
+    })
+
+    it('reads a field filter from the address', async () => {
+      open({ fields, search: '?field%3A11=dev' })
+      await screen.findByRole('table')
+      expect(listCalls()[0]).toBe('/api/spaces/eng/tickets?category=open&field%3A11=dev')
+      await waitFor(() => expect(screen.getByLabelText('Environment').value).toBe('dev'))
+      await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+      await waitFor(() => expect(listCalls().at(-1)).toBe('/api/spaces/eng/tickets?category=open'))
+    })
+
+    it('shows no Columns menu or field filter when the space has no custom fields, and a viewer gets them', async () => {
+      const a = open()
+      await screen.findByRole('table')
+      expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull()
+      a.unmount()
+      document.body.innerHTML = ''
+      open({ role: 'viewer', fields })
+      await screen.findByRole('table')
+      expect(screen.getByRole('button', { name: 'Columns' })).toBeTruthy()
+      expect(screen.getByLabelText('Environment')).toBeTruthy()
+    })
   })
 })

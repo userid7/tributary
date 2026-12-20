@@ -2,13 +2,20 @@
   import Select from '../ui/Select.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
+  import Popover from '../ui/Popover.svelte'
   import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
   import { filters as t, list as c } from '../app/strings/ticketList.js'
 
   // The filter row of the ticket list (SPEC 17.5): status category (open by default), status,
   // assignee (me, none, a person), type, priority, label, and the sort. `filters` is the object the
   // address holds; `onchange(next)` gets a new one with the changed key set or removed.
-  let { filters, statuses = [], onchange, onclear = undefined, sorts = Object.keys(t.sorts) } = $props()
+  let { filters, statuses = [], fields = [], columns = [], oncolumns = undefined, onchange, onclear = undefined, sorts = Object.keys(t.sorts) } = $props()
+
+  let columnsOpen = $state(false)
+  // `fields` are the custom fields of the space: each select gets a filter, and any can be a column.
+  let selects = $derived(fields.filter((f) => f.kind === 'select'))
+  const fieldOptions = (f) => [{ value: '', label: t.anyField }, ...f.options.map((o) => ({ value: o, label: o }))]
+  const toggle = (id) => oncolumns(columns.includes(id) ? columns.filter((c) => c !== id) : [...columns, id])
 
   let personMode = $state(false)
   let assignee = $derived(personMode ? 'person' : !filters.assignee ? 'any' : ['me', 'none'].includes(filters.assignee) ? filters.assignee : 'person')
@@ -41,7 +48,19 @@
   <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={pick('type')} />
   <Select label={t.priority} options={priorityOptions} value={filters.priority ?? ''} onchange={pick('priority')} />
   <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  {#each selects as f (f.id)}
+    <Select label={f.name} options={fieldOptions(f)} value={filters[`field:${f.id}`] ?? ''} onchange={pick(`field:${f.id}`)} />
+  {/each}
   <Select label={t.sort} options={sortOptions} value={filters.sort ?? sorts[0]} onchange={pick('sort')} />
+  {#if oncolumns && fields.length}
+    <Popover bind:open={columnsOpen} label={t.columns} panelLabel={t.columnsLabel} align="end">
+      <ul class="columns">
+        {#each fields as f (f.id)}
+          <li><label class="check"><input type="checkbox" checked={columns.includes(f.id)} onchange={() => toggle(f.id)} />{f.name}</label></li>
+        {/each}
+      </ul>
+    </Popover>
+  {/if}
   {#if onclear}<Button variant="ghost" onclick={onclear}>{c.clearFilters}</Button>{/if}
 </form>
 
@@ -51,6 +70,32 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--s-3);
+  }
+
+  .columns {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--btn-h);
+    padding: 0 var(--s-2);
+    font-size: var(--t-ui);
+    cursor: pointer;
+  }
+
+  .check input {
+    accent-color: var(--action);
+  }
+
+  @media (pointer: coarse) {
+    .check {
+      min-height: var(--touch-target);
+    }
   }
 
   .filters :global(.field) {

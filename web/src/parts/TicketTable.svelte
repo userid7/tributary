@@ -4,6 +4,8 @@
   import StatusLozenge from './StatusLozenge.svelte'
   import PriorityIcon from './PriorityIcon.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
+  import { api } from '../app/api.js'
+  import { showValue } from '../app/ticketFieldValues.js'
   import { relativeTime, exactTime } from '../app/time.js'
   import { ticketPath, naturalOrder } from '../app/tickets.js'
   import { list as t } from '../app/strings/ticketList.js'
@@ -11,7 +13,29 @@
   // The ticket list as a data table (DESIGN 5.17, 5.25): 36 px rows, sortable headers with aria-sort.
   // rows: the summary rows of GET .../tickets. `sort` and `order` mark the sorted column; `onsort(key)`
   // is called by a header click (columns without a server sort are plain). Under 640 px each row stacks.
-  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel } = $props()
+  // `fields` are the custom fields shown as extra columns. The list rows carry no custom values, so the
+  // values of the rows on screen are read from each ticket (six at a time) when a column is on.
+  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [] } = $props()
+
+  let values = $state({}) // ticket key to { field id: value }, or null when it could not be read
+  const asked = new Set()
+
+  async function fill(list) {
+    for (let i = 0; i < list.length; i += 6)
+      await Promise.all(
+        list.slice(i, i + 6).map(async (r) => {
+          const res = await api.get(`/api/spaces/${encodeURIComponent(r.space_key)}/tickets/${r.number}`)
+          values[r.key] = res.ok ? Object.fromEntries((res.data.ticket?.fields ?? []).map((f) => [f.id, f.value])) : null
+        }),
+      )
+  }
+
+  $effect(() => {
+    if (!fields.length) return
+    const todo = rows.filter((r) => !asked.has(r.key))
+    todo.forEach((r) => asked.add(r.key))
+    if (todo.length) fill(todo)
+  })
 
   const SORTABLE = new Set(['key', 'updated', 'priority', 'points'])
   const COLUMNS = ['key', 'type', 'title', 'status', 'assignee', 'priority', 'points', 'updated']
@@ -38,6 +62,9 @@
             {/if}
           </th>
         {/each}
+        {#each fields as f (f.id)}
+          <th scope="col" data-col={`field-${f.id}`}>{f.name}</th>
+        {/each}
       </tr>
     </thead>
     <tbody>
@@ -59,6 +86,20 @@
             {#if r.points != null}<span class="points">{r.points}</span>{:else}<span class="muted" aria-label={t.noPoints}>–</span>{/if}
           </td>
           <td data-label={t.columns.updated} data-col="updated"><span class="muted" title={exactTime(r.updated_at)}>{relativeTime(r.updated_at)}</span></td>
+          {#each fields as f (f.id)}
+            {@const v = values[r.key]}
+            <td data-label={f.name} data-col={`field-${f.id}`}>
+              {#if v === undefined}
+                <span class="muted" role="status" aria-label={t.customLoading}>…</span>
+              {:else if v === null}
+                <span class="muted">{t.customFailed}</span>
+              {:else if showValue(f.kind, v[f.id])}
+                <span class:points={f.kind === 'number'}>{showValue(f.kind, v[f.id])}</span>
+              {:else}
+                <span class="muted" aria-label={t.customEmpty}>–</span>
+              {/if}
+            </td>
+          {/each}
         </tr>
       {/each}
     </tbody>

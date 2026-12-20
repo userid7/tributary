@@ -47,6 +47,7 @@
   import FoundationsShowcase from './showcase/FoundationsShowcase.svelte'
   import SidebarShowcase from './showcase/SidebarShowcase.svelte'
   import TicketsShowcase from './showcase/TicketsShowcase.svelte'
+  import TicketFieldsShowcase from './showcase/TicketFieldsShowcase.svelte'
   import BoardShowcase from './showcase/BoardShowcase.svelte'
   import BoardScreenShowcase from './showcase/BoardScreenShowcase.svelte'
   import BacklogShowcase from './showcase/BacklogShowcase.svelte'
@@ -251,6 +252,7 @@
   <FoundationsShowcase />
   <SidebarShowcase />
   <TicketsShowcase />
+  <TicketFieldsShowcase />
   <BoardShowcase />
   <BoardScreenShowcase />
   <BacklogShowcase />

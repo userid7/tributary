@@ -11,11 +11,14 @@ export const naturalOrder = { rank: 'asc', key: 'desc', updated: 'desc', priorit
 
 export const ticketPath = (spaceKey, number) => `/s/${encodeURIComponent(spaceKey)}/t/${number}`
 
-/** The list filters held in the address: `?assignee=me&type=bug`. No category means open tickets. */
+// A custom field filter is `field:<id>`; the fixed keys come first, then the field ones in the order given.
+const keysOf = (o) => [...FILTER_KEYS, ...Object.keys(o).filter((k) => k.startsWith('field:'))]
+
+/** The list filters held in the address: `?assignee=me&type=bug&field:7=prod`. No category means open tickets. */
 export function filtersFromSearch(search) {
   const p = new URLSearchParams(search)
   const f = {}
-  for (const k of FILTER_KEYS) if (p.get(k)) f[k] = p.get(k)
+  for (const k of keysOf(Object.fromEntries(p))) if (p.get(k)) f[k] = p.get(k)
   f.category ??= 'open'
   return f
 }
@@ -23,7 +26,7 @@ export function filtersFromSearch(search) {
 /** The address query for the filters; defaults (open, no sort) stay out of it. */
 export function searchFromFilters(f) {
   const p = new URLSearchParams()
-  for (const k of FILTER_KEYS) if (f[k] && !(k === 'category' && f[k] === 'open')) p.set(k, f[k])
+  for (const k of keysOf(f)) if (f[k] && !(k === 'category' && f[k] === 'open')) p.set(k, f[k])
   const s = p.toString()
   return s ? `?${s}` : ''
 }
@@ -31,14 +34,14 @@ export function searchFromFilters(f) {
 /** The API query: "all" sends no category; a cursor asks for the next page. */
 export function apiQuery(f, cursor) {
   const p = new URLSearchParams()
-  for (const k of FILTER_KEYS) if (f[k] && !(k === 'category' && f[k] === 'all')) p.set(k, f[k])
+  for (const k of keysOf(f)) if (f[k] && !(k === 'category' && f[k] === 'all')) p.set(k, f[k])
   if (cursor) p.set('cursor', cursor)
   const s = p.toString()
   return s ? `?${s}` : ''
 }
 
 /** True when anything beyond the default (open tickets) narrows the list. */
-export const isFiltered = (f) => FILTER_KEYS.some((k) => k !== 'sort' && k !== 'order' && f[k] && !(k === 'category' && f[k] === 'open'))
+export const isFiltered = (f) => keysOf(f).some((k) => k !== 'sort' && k !== 'order' && f[k] && !(k === 'category' && f[k] === 'open'))
 
 /** Header click: the same column flips the direction, a new one starts at its natural order. */
 export function nextSort(f, key, fallback = 'rank') {
