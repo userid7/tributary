@@ -190,7 +190,7 @@ Designed in M3 ticket 01 (board "M3-01 Team trial", DESIGN §5.24). Each one goe
 
 ### 5.2 M4 ticket components
 
-Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, sizes and every state are in DESIGN §5.25; data and screens in SPEC §17. Built in M4 ticket 04 (see §11): the ticket list, the ticket view, the create dialog, My tickets and the settings tab. The board, backlog, sprint and burndown parts wait for tickets 05 and later.
+Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, sizes and every state are in DESIGN §5.25; data and screens in SPEC §17. Built in M4 ticket 04 (see §11): the ticket list, the ticket view, the create dialog, My tickets and the settings tab. The board, backlog, sprint and burndown parts were built in M4 tickets 05 and 07 (below).
 
 | Component | Status | Used on | DESIGN.md |
 |---|---|---|---|
@@ -202,11 +202,15 @@ Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, siz
 | `TicketHeader`, `TicketSubtasks`, `TicketActivity` | built | ticket view | §5.25 |
 | `AssignedBlock` (with the loader `AssignedTickets`) | built | Home | §6 |
 | `StatusManager`, `TicketSettingsPanel` | built | space settings, Tickets tab | §5.25 |
+| `TicketCard`, `BoardColumn`, `ColumnTabs`, `BoardFilters`, `BoardView` | built (M4 ticket 05) | board | §5.25 |
+| `SprintHeader`, `CompleteSprintDialog` | built (M4 tickets 05, 07) | board, sprint report | §5.25 |
+| `BacklogRow`, `SprintBox` (a sprint's or the backlog's box with its header), `SprintDialog` (create, edit, start), `BacklogView` | built (M4 ticket 07) | backlog | §5.25 |
+| `Burndown`, `SprintReportView` | built (M4 ticket 07) | sprint report | §5.25 |
+| `TicketsNav` (List, Board, Backlog, Epics tabs), `TicketsFrame`, `TicketSpaceGate` | built | ticket list, board, backlog, sprint report | §4.7 |
 | `EpicPicker`, `SprintPicker` | built (M4 tickets 07 and 08, UI) | ticket view fields | §5.25 |
 | `EpicProgress`, `EpicList`, `EpicTickets` (with the loader `EpicChildren`) | built | Epics screen, an epic's ticket view | §5.25 |
 | `CustomFieldsManager` | built | space settings, Tickets tab | §5.25 |
 | `CustomFieldRows`, `CustomFieldInput` | built | ticket view, create dialog | §5.25 |
-| `TicketCard`, `BoardColumn`, `SprintHeader`, `Burndown`, `BacklogRow` | not built | board, backlog, sprint report | §5.25 |
 
 ## 6. Rules
 
@@ -364,9 +368,22 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `strings/tickets.js` (shared words, in the primitives), `ticketList.js`, `ticketScreen.js` (the ticket screen's own few words), `ticketView.js` (fields, activity), `ticketCreate.js`, `ticketSettings.js`.
 - **Showcase:** `dev/showcase/TicketsShowcase.svelte` shows every part above in its states (the settings panel and the screens need a server, so the Showcase has `StatusManager` and the presentational parts).
 
+### Built (`web/`, M4 tickets 05 and 07: board, backlog, sprint report)
+
+- **Routes.** `App.svelte`'s `/s/:key/tickets` line became `/s/:key/tickets/*` (no new line): `matchRoute` takes a trailing `*` that matches the bare path and everything below it. `screens/Tickets.svelte` picks the screen from the path: `/tickets/board`, `/tickets/backlog` and `/tickets/sprints/:id` are one screen, `screens/TicketViews.svelte`; anything else under `/tickets/` is the list. `/tickets/epics` belongs to the Epics screen of ticket 06.
+- **Why a gate and lazy views.** The first load of a ticket screen is tight, and each distinct lazy chunk, each Svelte runtime helper (an action, `bind:clientWidth`) and each route line grows the shared entry for every screen (`AdminGroupDetail` is at 39.9 of 40 KB). `TicketSpaceGate` loads the space, the settings, the statuses and the sprints and shows the loading, error, not found and "tickets are off" states; the board, backlog and report themselves (`TicketViews` with `BoardView`, `BacklogView`, `SprintReportView` and the dialogs) are one chunk it imports at the same time. Drag uses `app/dnd.js` from an `$effect` with an options function, not `use:drag`, and `Burndown` measures its box with a resize listener, for the same reason.
+- **Board.** One column per status, cards in rank order. The active sprint's tickets (`sprint=active`, so its Done cards show), or every open ticket when no sprint runs. Filters (assignee, type, label) live in the address like the list's. Up to 1,000 tickets load (5 pages of 200) and a note says when the board is cut. A move is applied at once and posted with `after` and `before` (the keys of the cards that end up above and below); a failure puts the card back and shows an inline alert (the server's reason for a 422), and while one move is in flight another cannot start. After a move that changes status category the sprints are fetched again so the header's progress is right. A live region announces each move.
+- **Drag (`app/dnd.js`).** A mouse drag starts after 5 px, touch and pen after a 250 ms hold (a swipe still scrolls; a non-passive `touchmove` listener stops the scroll once a drag is on); Escape cancels; the click that ends a drag is swallowed; links are not natively dragged. The floating copy is the card's clone moved with a transform; the card's place shows a dashed outline. Drop targets are `[data-drop]` boxes; a target is `{ container, index, before, after }`.
+- **Backlog.** The running sprint, planned sprints (by start date, undated last) and the open tickets with no sprint, each with ticket count and points. A row drags onto a box or uses its Move to menu (`PATCH sprint_id`). The API has no order inside a sprint or the backlog, so dropping onto a box is all there is: the box is outlined, there is no insertion line, and a moved row keeps its place in the rank order. Create sprint, Edit, Start (a dialog with the dates; Start sprint is disabled with a note while another sprint runs, and a refusal from the server stays in the dialog) and Complete sprint (the choice of the backlog or a planned sprint).
+- **Sprint report.** The header, the burndown (`Burndown`: stepped actual line, dashed ideal line, today, "Left" and "Ideal" at the line ends, `role="img"` with a summary, a hidden table always present and Show as table to swap it in; states for loading, not started, no dates and error) and the sprint's tickets in `TicketTable`. Closed and planned sprints open too; only a running sprint has Complete sprint.
+- **Strings:** `strings/ticketNav.js` (tiny, in the list's first load), `ticketGate.js`, `board.js`, `boardParts.js`, `sprints.js`, `backlog.js`, `sprintReport.js`.
+- **Tests:** `app/dnd.test.js` (mouse, touch, Escape, click swallowed), `parts/BoardParts.test.js`, `parts/Burndown.test.js`, `screens/Board.test.js`, `Backlog.test.js`, `SprintReport.test.js`. Drag tests fake the layout (`app/dnd.test.helper.js`, happy-dom has none).
+- **Showcase:** `BoardShowcase` (cards, columns, a live board), `BoardScreenShowcase` (sprint header, complete dialog, filters, column tabs), `BacklogShowcase`, `SprintReportShowcase`.
+- **Not done:** the epic filter and epic chip (the list rows carry only `epic_id`; ticket 06 owns epics), the "Mentions you" chip on cards (list rows have no mention data), a sprint on the create dialog (that dialog is ticket 06's), a hover tooltip on the burndown (the table is the way to read exact numbers), edge scrolling while dragging. Not checked in a browser: touch drag, the look of every part, the 5,000-ticket speed check.
+
 ### Built (`web/`, M4 tickets 07, 08 and 09: epics, sprint field and custom fields on screen)
 
-- **Routes:** `App.svelte` maps the four ticket paths (`/s/:key/tickets`, `/s/:key/tickets/epics`, `/s/:key/t/:number`, `/tickets`) to `Tickets.svelte` in one `.map` entry, so the table did not grow; `Tickets.svelte` picks `Epics.svelte` for `/s/:key/tickets/epics`. `Epics` is in the 40 KB group of `scripts/budget.mjs`. The Epics screen has no tabs yet: the Board, Backlog, List and Epics tabs (`TicketsNav`) come with the board work.
+- **Routes:** `/s/:key/tickets/epics` falls under main's `/s/:key/tickets/*` route; `Tickets.svelte` picks `Epics.svelte` for it. `Epics` is in the 40 KB group of `scripts/budget.mjs`. The Epics screen shows the `TicketsNav` tabs like the list.
 - **Epics:** there is no progress route, so `app/ticketLookups.js` reads `GET .../tickets?type=epic` and then `?epic=KEY` for each epic (200 rows a page, following `next_cursor`, four epics at a time) and sums done over all by count and by points (`progress()`). The same sum feeds an epic's own ticket view ("Tickets in this epic", `EpicChildren`). Cost: one request per epic; a server `progress` field on the epic rows would remove them.
 - **Ticket view fields:** the Epic row is an `EpicPicker` (a search box over the space's epics, Enter takes the first match, Remove from epic clears) and a Sprint row is a `SprintPicker` (planned and active sprints from `GET .../sprints`; a ticket already in a closed sprint keeps it in the menu). Both lists load when the editor opens. The server's refusal shows under the row. A sub-task names its parent under the key. `FieldRow` now moves focus into its editor when it opens.
 - **Create dialog:** Sprint and Epic selects (the Epic select is hidden for an epic), a `initialType` prop (Create epic), and the space's custom fields under a "More fields" disclosure. The lists load the first time the dialog opens; a list that fails says so and the ticket can still be created.

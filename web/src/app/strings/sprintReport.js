@@ -1,0 +1,38 @@
+// The sprint report and its burndown chart (DESIGN 5.25). Loaded with them.
+export const report = {
+  loading: 'Loading the sprint…',
+  errorTitle: "Couldn't load the sprint.",
+  error: 'Reload the page, or check that the server is running.',
+  retry: 'Try again',
+  missingTitle: 'No such sprint.',
+  missing: "It doesn't exist in this space, or you don't have access.",
+  backlog: 'Back to the Backlog',
+  ticketsTitle: 'Tickets in this sprint',
+  ticketsLabel: 'Tickets in this sprint',
+  empty: 'No tickets are in this sprint.',
+}
+
+export const burndown = {
+  titlePoints: (name, range) => `Points left in ${name}${range ? `, ${range}` : ''}`,
+  titleCount: (name, range) => `Tickets left in ${name}${range ? `, ${range}` : ''}`,
+  noPoints: 'These tickets have no points, so this counts tickets.',
+  summaryPoints: (done, total, left, days) => `${done} of ${total} points done, ${left} left${days}`,
+  summaryCount: (done, total, left, days) => `${done} of ${total} tickets done, ${left} left${days}`,
+  toGo: (n) => `, ${n} ${n === 1 ? 'day' : 'days'} to go`,
+  left: 'Left',
+  ideal: 'Ideal',
+  today: 'Today',
+  showTable: 'Show as table',
+  showChart: 'Show as chart',
+  tableLabel: 'Burndown data',
+  day: 'Day',
+  leftPoints: 'Points left',
+  leftTickets: 'Tickets left',
+  idealCol: 'Ideal',
+  loading: 'Loading the burndown…',
+  notStarted: (name) => `${name} hasn't started. The burndown begins on its first day.`,
+  noDates: (name) => `${name} has no dates yet. The burndown needs a start and an end date.`,
+  errorTitle: "Couldn't load the burndown.",
+  error: 'Reload the page, or check that the server is running.',
+  retry: 'Try again',
+}

@@ -1,5 +1,6 @@
 <script>
   import Header from '../parts/Header.svelte'
+  import TicketsNav from '../parts/TicketsNav.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -138,6 +139,7 @@
     {:else if status === 'error'}
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => loadBase(params.key) }} />
     {:else}
+      <TicketsNav spaceKey={params.key} current="list" />
       <div class="title-row">
         <h1 class="title">{t.heading}</h1>
         {#if enabled && canEdit}<Button variant="primary" onclick={openCreate}>{t.createTicket}</Button>{/if}
