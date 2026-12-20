@@ -39,7 +39,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink);
   }
 

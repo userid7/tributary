@@ -9,4 +9,10 @@ export const tree = {
   createFirst: 'Create the first page',
   error: "Couldn't load pages. Reload the page, or check that the server is running.",
   retry: 'Try again',
+  spaceLine: (n) => (n === undefined ? 'Space' : `Space · ${n} ${n === 1 ? 'page' : 'pages'}`),
+  footLabel: 'Space',
+  tickets: 'Tickets',
+  recent: 'Recent changes',
+  trash: 'Trash',
+  settings: 'Space settings',
 }

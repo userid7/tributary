@@ -115,6 +115,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 |---|---|---|
 | `Header` | every screen (plus lazy `HeaderSearch` and `HeaderSearchPopover` via `App.svelte`) | §5.2 |
 | `SpaceSwitcher` | sidebar | §5.2 |
+| `SidebarSpace`, `SidebarLink` | sidebar (inside `PageTree`): the space header (`href`, `name`, `line`) and one nav row (`href`, `icon`, `label`, `note`, `current`) | §4.7 |
 | `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
 | `ActorLine` | page title, versions, comments, inbox; takes `via` (key name) and `isMe`, and renders `AgentMarker` after the name when `via` is set | §5.3 |
@@ -258,7 +259,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, ticket 08)
 
-- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (Atkinson Hyperlegible Next 400/500/600/700 and Mono 400 via `@fontsource`, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
+- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (fonts, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
 - **Styles (`web/src/styles/`):** `tokens.css` (light and dark colour tokens, typography, spacing, radii, shadows, motion, and layout grid from DESIGN.md §4), `base.css`, and `colours.test.js`.
 - **App (`web/src/app/`):** `router.svelte.js` (History API router with pattern matching, link interception, and `popstate`), `api.js` (JSON fetch wrapper with typed error results, `409` `current` field, network failure mapping, and `X-Requested-With: tributary` on non-GET), and `theme.svelte.js` (`prefers-color-scheme` default with `data-theme` + `localStorage` override).
 - **Primitives (`web/src/ui/`):**
@@ -513,3 +514,12 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Budget:** Page 39.3 KB of 40 (after this ticket; 38.9 on main after the inbox merge), Search 36.6 of 40, EditPage 36.4 of 40, Space 34.86 of 35 (the new lazy parts share `ErrorState` and `Avatar` chunks with the entry screens), editor chunk 181.2 KB (not in any first load).
 - **Showcase:** `dev/showcase/CommentsShowcase.svelte` (items, editing, delete, the section in every state, composer, files, search matches) and `dev/showcase/MentionsShowcase.svelte` (Suggestions, MentionPicker, MentionWarning, the picker in a box and in the editor, the chip).
 - **Not done here:** comment matches in the header search popover; no `title` with the display name on a mention.
+
+### Built (`web/`, M4 ticket 03: restyle to Reed)
+
+- **Tokens and fonts:** `styles/tokens.css` takes the Reed values of DESIGN §4 (every name kept; new: `--font-wordmark`, `--t-wordmark`, `--t-wordmark-lh`, `--t-wordmark-ls`). `styles/fonts.css` declares Public Sans (variable, latin and latin-ext), Red Hat Mono 400 (latin and latin-ext) and the Source Serif 4 600 wordmark (full latin file, see DESIGN §4.2) from the `@fontsource` packages; `main.js` imports it and the two Atkinson packages are gone from `package.json`. Weight 500 is now 600 everywhere. Fonts are not part of the JS budget.
+- **Frame:** `Header` is white with the serif wordmark as the logo (named "Tributary, home"); `AuthLayout` uses the same wordmark at 32 px. The sidebar (`PageTree`) gains `SidebarSpace` (tile, name, "Space · N pages", links to the space home), a Pages section with a hairline, and a foot of `SidebarLink` rows: Recent changes for everyone, Trash and Space settings for space admins. `app/spaceTree.svelte.js` gains `spaceInfo` and `loadSpaceInfo` (one cached `GET /api/spaces/{key}` per space for the name and role). The Tickets section is in `PageTree` but renders only when that space JSON has `tickets_enabled: true`, which the server does not send yet, so nothing shows until the ticket UI work adds the field.
+- **Components:** avatars, tree rows and quick switcher rows use `--r-2`; `DataTable` cells 8 px by 12 px; tabs 34 px; `SearchField` on `--sunken` with a `--line` border; page title uses `--t-title`; headings inside page content are 700.
+- **Not done:** an avatar menu and an icon theme toggle in the header (the icon set pulled into every first load costs 1.4 KB gzipped and broke the budget); a space switcher; the Tickets rows (Board, Backlog, List, Epics) and the ticket parts of DESIGN §5.25.
+- **Budget (gzipped first load, before then after):** Page 39.2 then 39.2 of 40, Space 34.4 then 34.4 of 35, Home 34.3 then 34.2 of 35, EditPage 36.8 then 36.7 of 40, Search 36.9 then 36.8 of 40.
+- **Showcase:** `dev/showcase/FoundationsShowcase.svelte` (wordmark sizes, type scale, colour tokens) and `dev/showcase/SidebarShowcase.svelte` (`SidebarSpace` and `SidebarLink` in every state); `PageTreeShowcase` shows the whole sidebar.

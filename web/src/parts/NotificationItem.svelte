@@ -46,7 +46,7 @@
 
   .row[data-unread='true'] {
     background: var(--accent-tint);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .dot {

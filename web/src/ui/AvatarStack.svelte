@@ -58,7 +58,7 @@
     background: var(--chrome);
     color: var(--ink-muted);
     border: 1px solid var(--line);
-    border-radius: var(--r-1);
+    border-radius: var(--r-2);
     font-size: var(--t-small);
     line-height: 1;
     font-weight: 600;

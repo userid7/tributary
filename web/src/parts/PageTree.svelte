@@ -6,8 +6,10 @@
   import IconButton from '../ui/IconButton.svelte'
   import Loading from '../ui/Loading.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
-  import { go } from '../app/router.svelte.js'
-  import { ancestorsOf, nestPages } from '../app/spaceTree.svelte.js'
+  import SidebarLink from './SidebarLink.svelte'
+  import SidebarSpace from './SidebarSpace.svelte'
+  import { go, route } from '../app/router.svelte.js'
+  import { ancestorsOf, nestPages, spaceInfo, loadSpaceInfo } from '../app/spaceTree.svelte.js'
   import { tree as t } from '../app/strings/tree.js'
 
   let {
@@ -32,7 +34,17 @@
   let wasOpen = false
   let lastAutoKey = ''
 
-  let createHref = $derived(`/s/${encodeURIComponent(spaceKey)}/new`)
+  let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
+  let createHref = $derived(`${base}/new`)
+  let info = $derived(spaceInfo(spaceKey))
+  let isAdmin = $derived(info?.role === 'admin')
+  // The Tickets section shows only for a space with tickets on; GET /api/spaces/{key} does not carry
+  // `tickets_enabled` yet, so for now it never renders (DESIGN 4.7).
+  let ticketsOn = $derived(info?.tickets_enabled === true)
+
+  $effect(() => {
+    loadSpaceInfo(spaceKey)
+  })
   let items = $derived(nestPages(spaceKey, pages))
   let ancestors = $derived(ancestorsOf(pages, currentId))
 
@@ -135,6 +147,26 @@
 </script>
 
 {#snippet body()}
+  <SidebarSpace
+    href={base}
+    name={info?.name ?? spaceKey}
+    line={t.spaceLine(status === 'ready' ? pages.length : undefined)}
+    onclick={closeDrawer}
+  />
+
+  {#if ticketsOn}
+    <div class="head">
+      <span class="heading">{t.tickets}</span>
+    </div>
+    <SidebarLink
+      href={`${base}/tickets`}
+      icon="list"
+      label={t.tickets}
+      current={route.path.startsWith(`${base}/tickets`)}
+      onclick={closeDrawer}
+    />
+  {/if}
+
   <div class="head">
     <span class="heading">{t.pages}</span>
     <div class="head-actions">
@@ -182,6 +214,26 @@
       />
     {/if}
   </div>
+
+  <nav class="foot" aria-label={t.footLabel}>
+    <SidebarLink href={`${base}#recent-heading`} icon="clock" label={t.recent} onclick={closeDrawer} />
+    {#if isAdmin}
+      <SidebarLink
+        href={`${base}/settings/trash`}
+        icon="trash"
+        label={t.trash}
+        current={route.path === `${base}/settings/trash`}
+        onclick={closeDrawer}
+      />
+      <SidebarLink
+        href={`${base}/settings`}
+        icon="sliders"
+        label={t.settings}
+        current={route.path === `${base}/settings`}
+        onclick={closeDrawer}
+      />
+    {/if}
+  </nav>
 {/snippet}
 
 <div class="mobile-bar" data-drawer-only={drawerOnly ? 'true' : undefined}>
@@ -229,12 +281,11 @@
   .sidebar {
     width: var(--sidebar-w);
     flex-shrink: 0;
-    padding: var(--s-4) var(--s-3);
+    padding: var(--s-3) var(--s-2);
     background: var(--chrome);
     border-right: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
   }
 
   .backdrop {
@@ -252,14 +303,13 @@
     z-index: 91;
     width: var(--sidebar-w);
     max-width: 100vw;
-    padding: var(--s-4) var(--s-3);
+    padding: var(--s-3) var(--s-2);
     background: var(--chrome);
     border-right: 1px solid var(--line);
     box-shadow: var(--shadow-float);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
   }
 
   .drawer:focus {
@@ -272,7 +322,10 @@
     justify-content: space-between;
     gap: var(--s-2);
     min-height: var(--row-h);
-    padding-left: var(--s-2);
+    padding: 0 var(--s-1) 0 var(--s-2);
+    margin-top: var(--s-4);
+    margin-bottom: var(--s-1);
+    border-bottom: 1px solid var(--line);
   }
 
   .heading {
@@ -314,6 +367,15 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-2);
+    margin-bottom: var(--s-4);
+  }
+
+  .foot {
+    display: flex;
+    flex-direction: column;
+    margin-top: auto;
+    padding-top: var(--s-2);
+    border-top: 1px solid var(--line);
   }
 
   .empty {

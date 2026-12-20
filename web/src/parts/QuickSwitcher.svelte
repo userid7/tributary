@@ -330,7 +330,7 @@
     flex-direction: column;
     gap: calc(var(--s-1) / 2);
     padding: var(--s-2) var(--s-3);
-    border-radius: var(--r-1);
+    border-radius: var(--r-2);
     color: var(--ink);
     text-decoration: none;
     transition: background-color var(--motion-fast);
@@ -348,7 +348,7 @@
   .row-title {
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink);
     overflow-wrap: anywhere;
   }
