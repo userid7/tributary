@@ -226,6 +226,16 @@ pub struct TicketStatus {
     pub position: i64,
 }
 
+/// A ticket that came from an import: the key it had in Jira or Taiga.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalKey {
+    pub key: String,
+    pub number: i64,
+    pub kind: TicketType,
+    /// False for a ticket in the trash.
+    pub live: bool,
+}
+
 /// The work fields of one ticket, exactly as stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TicketRow {
@@ -388,6 +398,8 @@ pub trait TicketStore {
     fn ticket_by_number(&mut self, space: SpaceId, number: i64) -> Result<Option<TicketRow>>;
     /// A live ticket by the prefix and number of its key, in any space.
     fn ticket_by_key(&mut self, prefix: &str, number: i64) -> Result<Option<TicketRow>>;
+    /// Every ticket of the space that has an `external_key`, trashed ones too.
+    fn ticket_external_keys(&mut self, space: SpaceId) -> Result<Vec<ExternalKey>>;
     fn insert_ticket(&mut self, t: &TicketRow) -> Result<()>;
     /// Writes every work field of the row (not `number`, `space_id` or `external_key`).
     fn save_ticket(&mut self, t: &TicketRow) -> Result<()>;

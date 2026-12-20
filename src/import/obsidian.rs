@@ -1495,14 +1495,14 @@ pub async fn import_vault(
     Ok(report)
 }
 
-fn format_domain_err(err: Error) -> String {
+pub(super) fn format_domain_err(err: Error) -> String {
     match err {
         Error::Storage(inner) => inner.to_string(),
         other => other.to_string(),
     }
 }
 
-fn resolve_actor(tx: &mut dyn Tx, as_user: Option<&str>) -> crate::domain::Result<User> {
+pub(super) fn resolve_actor(tx: &mut dyn Tx, as_user: Option<&str>) -> crate::domain::Result<User> {
     if let Some(username) = as_user {
         let user = tx
             .user_by_name(username)?

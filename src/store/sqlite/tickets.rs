@@ -5,9 +5,10 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
-    BurnEvent, BurnTicket, CategoryFilter, FieldKind, NewTicketEvent, Priority, Sprint,
-    SprintFilter, SprintState, SprintTotals, StatusCategory, TicketEvent, TicketField, TicketQuery,
-    TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
+    BurnEvent, BurnTicket, CategoryFilter, ExternalKey, FieldKind, NewTicketEvent, Priority,
+    Sprint, SprintFilter, SprintState, SprintTotals, StatusCategory, TicketEvent, TicketField,
+    TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary,
+    TicketType,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -362,6 +363,30 @@ impl TicketStore for SqliteTx<'_> {
                 ticket_row,
             )
             .optional()
+            .map_err(storage_err)
+    }
+
+    fn ticket_external_keys(&mut self, space: SpaceId) -> Result<Vec<ExternalKey>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT t.external_key, t.number, t.type, p.deleted_at IS NULL FROM tickets t
+                 JOIN pages p ON p.id = t.page_id
+                 WHERE t.space_id = ?1 AND t.external_key IS NOT NULL",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                let kind: String = r.get(2)?;
+                Ok(ExternalKey {
+                    key: r.get(0)?,
+                    number: r.get(1)?,
+                    kind: TicketType::parse(&kind).ok_or_else(|| bad_value(2))?,
+                    live: r.get(3)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage_err)
     }
 

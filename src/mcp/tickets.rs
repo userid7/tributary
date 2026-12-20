@@ -356,6 +356,7 @@ impl Wiki {
                     epic: p.epic,
                     parent: p.parent,
                     fields: field_values(p.fields)?,
+                    external_key: None,
                 };
                 tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
             })
