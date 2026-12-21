@@ -2,23 +2,23 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces & neutrals (Sedge) */
+  /* Surfaces & neutrals (Slate) */
   --surface: #FFFFFF;
-  --chrome: #F5F6F2;
-  --sunken: #EDEFEA;
-  --hover: #E7EBE3;
-  --line: #DCE0D8;
-  --line-strong: #848C80;
-  --ink: #1A1D18;
-  --ink-muted: #586054;
+  --chrome: #F5F7FA;
+  --sunken: #EDF0F4;
+  --hover: #E6EAF0;
+  --line: #DADFE6;
+  --line-strong: #838C98;
+  --ink: #171B21;
+  --ink-muted: #55606D;
 
   /* Selection */
-  --sel-bg: #E3EFE4;
-  --sel-line: #BFD8C3;
+  --sel-bg: #E5EDF7;
+  --sel-line: #BED0E6;
 
-  /* Core: Reed green */
-  --action: #2F6B3F;
-  --action-hover: #24552F;
+  /* Core: Channel navy */
+  --action: #1F4E8C;
+  --action-hover: #173D6E;
   --on-action: #FFFFFF;
 
   /* Accent: Berry */
@@ -37,8 +37,8 @@
   --del-line: #E8BCB9;
 
   /* Elevation & modal backdrop */
-  --shadow-float: 0 8px 24px rgb(26 29 24 / 0.10), 0 1px 2px rgb(26 29 24 / 0.06);
-  --backdrop: rgb(26 29 24 / 0.35);
+  --shadow-float: 0 8px 24px rgb(23 27 33 / 0.10), 0 1px 2px rgb(23 27 33 / 0.06);
+  --backdrop: rgb(23 27 33 / 0.35);
 
   /* Typography */
   --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
@@ -138,21 +138,21 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --surface: #141813;
-  --chrome: #10130F;
-  --sunken: #1B2019;
-  --hover: #21271F;
-  --line: #293026;
-  --line-strong: #687265;
-  --ink: #E4E9E1;
-  --ink-muted: #A0A99B;
+  --surface: #13171D;
+  --chrome: #0F1217;
+  --sunken: #1A1F27;
+  --hover: #20262F;
+  --line: #28303A;
+  --line-strong: #67727F;
+  --ink: #E3E8EE;
+  --ink-muted: #9EA8B4;
 
-  --sel-bg: #1C3322;
-  --sel-line: #2D4D35;
+  --sel-bg: #172A40;
+  --sel-line: #25415F;
 
-  --action: #86C795;
-  --action-hover: #A3D6AE;
-  --on-action: #0B1F10;
+  --action: #8DB5EA;
+  --action-hover: #ADCAF1;
+  --on-action: #0A1A2E;
 
   --accent: #EE7FAE;
   --on-accent: #2A0716;
@@ -175,21 +175,21 @@
   :root:not([data-theme]) {
     color-scheme: dark;
 
-    --surface: #141813;
-    --chrome: #10130F;
-    --sunken: #1B2019;
-    --hover: #21271F;
-    --line: #293026;
-    --line-strong: #687265;
-    --ink: #E4E9E1;
-    --ink-muted: #A0A99B;
+    --surface: #13171D;
+    --chrome: #0F1217;
+    --sunken: #1A1F27;
+    --hover: #20262F;
+    --line: #28303A;
+    --line-strong: #67727F;
+    --ink: #E3E8EE;
+    --ink-muted: #9EA8B4;
 
-    --sel-bg: #1C3322;
-    --sel-line: #2D4D35;
+    --sel-bg: #172A40;
+    --sel-line: #25415F;
 
-    --action: #86C795;
-    --action-hover: #A3D6AE;
-    --on-action: #0B1F10;
+    --action: #8DB5EA;
+    --action-hover: #ADCAF1;
+    --on-action: #0A1A2E;
 
     --accent: #EE7FAE;
     --on-accent: #2A0716;

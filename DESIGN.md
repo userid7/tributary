@@ -1,8 +1,10 @@
 # Tributary design system
 
-Status: **v1.0, owner approved 2026-12-20.** Direction "Reed" with a serif wordmark, picked on the M4 design board (https://claude.ai/artifact/UsNipBLHDwKkqAXs1PDyN5; a copy is in `.scratch/m4-work-tracking/design/board.html`). The v0.1 direction (Atkinson Hyperlegible, Kingfisher blue and orange) is in git history before this change.
+Status: **v1.1, owner approved 2026-12-21.** Direction "Reed", recoloured to "Channel" (below), with a serif wordmark, picked on the M4 design board (https://claude.ai/artifact/UsNipBLHDwKkqAXs1PDyN5; a copy is in `.scratch/m4-work-tracking/design/board.html`). The v0.1 direction (Atkinson Hyperlegible, Kingfisher blue and orange) is in git history before this change.
 
 **M4 restyle, decided (owner, 2026-12-20):** v0.1 was fine but read as an open-source project. The owner compared four directions on the same screens (Estuary, Ledger, Reed, and a combined Delta) and chose **Reed unchanged, with only the "Tributary" wordmark set in Estuary's serif (Source Serif 4)**. Page and ticket titles stay in Public Sans. **R-30 owner override:** the owner asked for Confluence and Jira level density, hierarchy and polish as the reference; Tributary keeps its own identity: no Atlassian blue (#0052CC / #0C66E4 family), logo, icons or copied screens. Every token keeps its v0.1 name and only its value changes (§4), so the restyle is mostly `tokens.css` plus components (ticket 03).
+
+**Channel recolour, decided (owner, 2026-12-21):** blue reads better for the app and feels more enterprise. The owner compared three blues on the real board, ticket and dark board (Navy `#1F4E8C`, Steel `#36597F`, Indigo `#3347A0`) and chose **Navy**. Reed green and its green-tinted Sedge greys are replaced by a navy core on cool Slate greys; type, layout, components and the Berry accent stay as Reed defined them. The R-30 line still holds: navy `#1F4E8C` is darker and greyer than Atlassian's `#0052CC` / `#0C66E4`.
 
 Product and data rules live in [`docs/SPEC.md`](docs/SPEC.md). This file covers only how Tributary looks, sounds and behaves.
 
@@ -63,62 +65,62 @@ Each one is a tie-breaker for a design argument.
 
 | Role | Name | Why |
 |---|---|---|
-| Core | **Reed green** (`--action`) | Reed grows at the river's edge, and it has nothing in common with Atlassian blue. Used for everything you can act on: links, primary buttons, focus, the selected sidebar row, the In progress lozenge. |
-| Neutrals | **Sedge** (greys with a slight green tilt) | White work surface, a tinted sidebar and board columns, greys tuned toward the reed so the whole screen reads as one family. |
-| Accent | **Berry** (`--accent`) | Reed's complement, so "this is for you" can never be mistaken for an action. Used only for the unread count, mentions of you, your unread inbox rows and the "Mentions you" chip on a card. Nowhere else. |
+| Core | **Channel navy** (`--action`) | The deep channel of a river: dependable and calm, the colour of tools people trust with their work, and darker and greyer than Atlassian blue. Used for everything you can act on: links, primary buttons, focus, the selected sidebar row, the In progress lozenge. |
+| Neutrals | **Slate** (greys with a slight blue tilt) | White work surface, a tinted sidebar and board columns, greys tuned toward the navy so the whole screen reads as one family. |
+| Accent | **Berry** (`--accent`) | Far from navy on the colour wheel, so "this is for you" can never be mistaken for an action. Used only for the unread count, mentions of you, your unread inbox rows and the "Mentions you" chip on a card. Nowhere else. |
 
-**Semantic colours:** green (`--add-*`) only in diffs and the TIP alert, and red (`--del-*`) only in diffs, the CAUTION alert, destructive text, the high and highest priority icons and the bug type icon. The diff green is yellower than reed so an insertion is never read as a selection. Neither is ever decoration.
+**Semantic colours:** green (`--add-*`) only in diffs and the TIP alert, and red (`--del-*`) only in diffs, the CAUTION alert, destructive text, the high and highest priority icons and the bug type icon. Selection is blue, so an insertion (green) is never read as a selection. Neither is ever decoration.
 
-**Done is grey, not green:** the Done status lozenge is `--ink-muted` with `--surface` text. Finished work recedes, and it does not compete with the reed core. No new token is needed for it.
+**Done is grey, not green:** the Done status lozenge is `--ink-muted` with `--surface` text. Finished work recedes, and it does not compete with the navy core. No new token is needed for it.
 
-Every token keeps its v0.1 name. The "was" column is the v0.1 value, so ticket 03 changes values, not names.
+Every token keeps its v0.1 name. The "was" column is the Reed (v1.0) value that Channel replaced; "unchanged" means Channel kept it.
 
 #### Light theme
 
 | Token | Hex | Was | Use |
 |---|---|---|---|
-| `--surface` | `#FFFFFF` | `#FFFFFF` | Content area, header, inputs, menus, board cards |
-| `--chrome` | `#F5F6F2` | `#F6F7F8` | Sidebar, board columns, small tags |
-| `--sunken` | `#EDEFEA` | `#F0F2F4` | Search field, code blocks, inline code, table header, avatars, points chip, To do lozenge, chart and progress tracks |
-| `--hover` | `#E7EBE3` | `#EEF1F3` | Hover and open state of rows, icon buttons, ghost buttons, editable field values |
-| `--line` | `#DCE0D8` | `#E1E5E8` | Dividers, stream lines, card and panel edges, section header hairlines (decorative only) |
-| `--line-strong` | `#848C80` | `#8A949C` | Input and button borders, card hover border (3.47:1 on surface, 3.20:1 on chrome) |
-| `--ink` | `#1A1D18` | `#161B1F` | Body text, titles, the wordmark |
-| `--ink-muted` | `#586054` | `#57616A` | Metadata, labels, icons at rest; Done lozenge background |
-| `--sel-bg` / `--sel-line` | `#E3EFE4` / `#BFD8C3` | `#E3F1F6` / `#BFDDE8` | Selected sidebar and tree row, In progress lozenge, pressed toolbar button, NOTE alert |
-| `--action` | `#2F6B3F` | `#0A6A86` | Links, primary button, focus ring, selected row text, progress fill |
-| `--action-hover` | `#24552F` | `#08576E` | Hover on primary |
-| `--on-action` | `#FFFFFF` | `#FFFFFF` | Text on primary buttons and the space tile |
-| `--accent` | `#B02E66` | `#C2541A` | Unread badge, unread marker |
-| `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text on the unread badge |
-| `--accent-tint` / `--accent-ink` | `#F8E3EC` / `#861F4C` | `#FBE7DA` / `#8C3A0E` | Mention-of-you chip, unread inbox row, "Mentions you" card chip |
-| `--accent-line` | `#E9B7CC` | `#ECC2A8` | Edge of a highlighted comment (decorative) |
-| `--add-bg` / `--add-ink` / `--add-line` | `#E8F2DA` / `#2E5516` / `#C5DDA8` | `#E3F1E4` / `#1F5A2A` / `#B8DAB9` | Diff insertions, TIP alert |
+| `--surface` | `#FFFFFF` | unchanged | Content area, header, inputs, menus, board cards |
+| `--chrome` | `#F5F7FA` | `#F5F6F2` | Sidebar, board columns, small tags |
+| `--sunken` | `#EDF0F4` | `#EDEFEA` | Search field, code blocks, inline code, table header, avatars, points chip, To do lozenge, chart and progress tracks |
+| `--hover` | `#E6EAF0` | `#E7EBE3` | Hover and open state of rows, icon buttons, ghost buttons, editable field values |
+| `--line` | `#DADFE6` | `#DCE0D8` | Dividers, stream lines, card and panel edges, section header hairlines (decorative only) |
+| `--line-strong` | `#838C98` | `#848C80` | Input and button borders, card hover border (3.40:1 on surface, 3.17:1 on chrome) |
+| `--ink` | `#171B21` | `#1A1D18` | Body text, titles, the wordmark |
+| `--ink-muted` | `#55606D` | `#586054` | Metadata, labels, icons at rest; Done lozenge background |
+| `--sel-bg` / `--sel-line` | `#E5EDF7` / `#BED0E6` | `#E3EFE4` / `#BFD8C3` | Selected sidebar and tree row, In progress lozenge, pressed toolbar button, NOTE alert |
+| `--action` | `#1F4E8C` | `#2F6B3F` | Links, primary button, focus ring, selected row text, progress fill |
+| `--action-hover` | `#173D6E` | `#24552F` | Hover on primary |
+| `--on-action` | `#FFFFFF` | unchanged | Text on primary buttons and the space tile |
+| `--accent` | `#B02E66` | unchanged | Unread badge, unread marker |
+| `--on-accent` | `#FFFFFF` | unchanged | Text on the unread badge |
+| `--accent-tint` / `--accent-ink` | `#F8E3EC` / `#861F4C` | unchanged | Mention-of-you chip, unread inbox row, "Mentions you" card chip |
+| `--accent-line` | `#E9B7CC` | unchanged | Edge of a highlighted comment (decorative) |
+| `--add-bg` / `--add-ink` / `--add-line` | `#E8F2DA` / `#2E5516` / `#C5DDA8` | unchanged | Diff insertions, TIP alert |
 | `--del-bg` / `--del-ink` / `--del-line` | `#F8E1E0` / `#8B1E1E` / `#E8BCB9` | unchanged | Diff deletions, CAUTION alert, destructive text, high priority and bug icons |
-| `--shadow-float` | `0 8px 24px rgb(26 29 24 / 0.10), 0 1px 2px rgb(26 29 24 / 0.06)` | same with `22 27 31` | Menus, dialogs, toasts, the key tooltip, a card being dragged |
-| `--backdrop` | `rgb(26 29 24 / 0.35)` | `rgb(22 27 31 / 0.35)` | Dialog backdrop |
+| `--shadow-float` | `0 8px 24px rgb(23 27 33 / 0.10), 0 1px 2px rgb(23 27 33 / 0.06)` | same with `26 29 24` | Menus, dialogs, toasts, the key tooltip, a card being dragged |
+| `--backdrop` | `rgb(23 27 33 / 0.35)` | `rgb(26 29 24 / 0.35)` | Dialog backdrop |
 
 #### Dark theme
 
 | Token | Hex | Was |
 |---|---|---|
-| `--surface` | `#141813` | `#151A1E` |
-| `--chrome` | `#10130F` | `#0F1316` |
-| `--sunken` | `#1B2019` | `#0F1316` |
-| `--hover` | `#21271F` | `#1E252A` |
-| `--line` | `#293026` | `#262E34` |
-| `--line-strong` | `#687265` (3.58:1 on surface, 3.73:1 on chrome) | `#65717A` |
-| `--ink` | `#E4E9E1` | `#E5E9EC` |
-| `--ink-muted` | `#A0A99B` | `#98A3AB` |
-| `--sel-bg` / `--sel-line` | `#1C3322` / `#2D4D35` | `#12313B` / `#1D4756` |
-| `--action` | `#86C795` | `#4FB8D6` |
-| `--action-hover` | `#A3D6AE` | `#74C8E0` |
-| `--on-action` | `#0B1F10` | `#06222B` |
-| `--accent` | `#EE7FAE` | `#F08A4B` |
-| `--on-accent` | `#2A0716` | `#1F0D03` |
-| `--accent-tint` / `--accent-ink` | `#3A1A28` / `#F4A9C8` | `#3B2414` / `#F5A877` |
-| `--accent-line` | `#6A2E48` | `#613C22` |
-| `--add-bg` / `--add-ink` / `--add-line` | `#1E3115` / `#B5D99A` / `#3A5428` | `#17311D` / `#9FD8A8` / `#285432` |
+| `--surface` | `#13171D` | `#141813` |
+| `--chrome` | `#0F1217` | `#10130F` |
+| `--sunken` | `#1A1F27` | `#1B2019` |
+| `--hover` | `#20262F` | `#21271F` |
+| `--line` | `#28303A` | `#293026` |
+| `--line-strong` | `#67727F` (3.67:1 on surface, 3.83:1 on chrome) | `#687265` |
+| `--ink` | `#E3E8EE` | `#E4E9E1` |
+| `--ink-muted` | `#9EA8B4` | `#A0A99B` |
+| `--sel-bg` / `--sel-line` | `#172A40` / `#25415F` | `#1C3322` / `#2D4D35` |
+| `--action` | `#8DB5EA` | `#86C795` |
+| `--action-hover` | `#ADCAF1` | `#A3D6AE` |
+| `--on-action` | `#0A1A2E` | `#0B1F10` |
+| `--accent` | `#EE7FAE` | unchanged |
+| `--on-accent` | `#2A0716` | unchanged |
+| `--accent-tint` / `--accent-ink` | `#3A1A28` / `#F4A9C8` | unchanged |
+| `--accent-line` | `#6A2E48` | unchanged |
+| `--add-bg` / `--add-ink` / `--add-line` | `#1E3115` / `#B5D99A` / `#3A5428` | unchanged |
 | `--del-bg` / `--del-ink` / `--del-line` | `#3A1A1A` / `#F2A7A7` / `#632C2C` | unchanged |
 | `--shadow-float` / `--backdrop` | unchanged | `0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line)` / `rgb(0 0 0 / 0.6)` |
 
@@ -128,40 +130,40 @@ In dark, `--sunken` is no longer the same as `--chrome`: the search field, code 
 
 #### Measured contrast (WCAG AA)
 
-Checked with the antislop contrast checker on 2026-12-20. Text needs 4.5:1; rows marked 3:1 are non-text parts.
+Recomputed for Channel on 2026-12-21 with the WCAG 2 formula, same pairs as the Reed check of 2026-12-20. Text needs 4.5:1; rows marked 3:1 are non-text parts.
 
 | Pair | Light | Dark |
 |---|---|---|
-| ink on surface (also the wordmark) | 17.03 | 14.57 |
-| ink on chrome | 15.69 | 15.19 |
-| ink on sel-bg | 14.38 | 11.02 |
-| ink on accent-tint | 13.94 | 12.55 |
-| ink-muted on surface | 6.53 | 7.39 |
-| ink-muted on chrome | 6.02 | 7.70 |
-| ink-muted on sunken | 5.64 | 6.82 |
-| ink-muted on hover | 5.41 | 6.29 |
-| ink-muted on sel-bg | 5.51 | 5.59 |
-| ink-muted on accent-tint | 5.35 | 6.36 |
-| action on surface | 6.37 | 9.08 |
-| action on chrome | 5.87 | 9.46 |
-| action on sunken | 5.50 | 8.38 |
-| action on sel-bg (selected row, In progress lozenge) | 5.38 | 6.87 |
-| action on accent-tint | 5.22 | 7.82 |
-| on-action on action | 6.37 | 8.72 |
-| on-action on action-hover | 8.69 | 10.50 |
+| ink on surface (also the wordmark) | 17.28 | 14.59 |
+| ink on chrome | 16.10 | 15.23 |
+| ink on sel-bg | 14.64 | 11.82 |
+| ink on accent-tint | 14.15 | 12.55 |
+| ink-muted on surface | 6.40 | 7.46 |
+| ink-muted on chrome | 5.97 | 7.79 |
+| ink-muted on sunken | 5.60 | 6.87 |
+| ink-muted on hover | 5.30 | 6.32 |
+| ink-muted on sel-bg | 5.42 | 6.04 |
+| ink-muted on accent-tint | 5.24 | 6.42 |
+| action on surface | 8.31 | 8.50 |
+| action on chrome | 7.74 | 8.87 |
+| action on sunken | 7.27 | 7.82 |
+| action on sel-bg (selected row, In progress lozenge) | 7.04 | 6.89 |
+| action on accent-tint | 6.80 | 7.31 |
+| on-action on action | 8.31 | 8.27 |
+| on-action on action-hover | 10.89 | 10.41 |
 | on-accent on accent | 6.12 | 7.26 |
 | accent-ink on accent-tint | 7.43 | 8.36 |
-| surface on ink-muted (Done lozenge) | 6.53 | 7.39 |
+| surface on ink-muted (Done lozenge) | 6.40 | 7.46 |
 | add-ink on add-bg | 7.48 | 8.87 |
 | del-ink on del-bg | 7.31 | 8.09 |
-| del-ink on surface (destructive text, priority and bug icons) | 9.12 | 9.28 |
-| line-strong on surface (3:1) | 3.47 | 3.58 |
-| line-strong on chrome (3:1) | 3.20 | 3.73 |
-| accent badge on surface (3:1) | 6.12 | 7.08 |
+| del-ink on surface (destructive text, priority and bug icons) | 9.12 | 9.30 |
+| line-strong on surface (3:1) | 3.40 | 3.67 |
+| line-strong on chrome (3:1) | 3.17 | 3.83 |
+| accent badge on surface (3:1) | 6.12 | 7.09 |
 | accent marker on accent-tint (3:1) | 5.01 | 6.10 |
-| action progress fill on sunken track (3:1) | 5.50 | 8.38 |
+| action progress fill on sunken track (3:1) | 7.27 | 7.82 |
 
-Mermaid (checked in ticket 03): its theme variables are read from these tokens at render time (`web/src/app/mermaid.js`), so nothing is hard-coded. Node text is `--ink` on `--sel-bg` (14.38 light, 11.02 dark), note text is `--accent-ink` on `--accent-tint` (7.43, 8.36), and lines and node borders use `--line-strong` on `--surface` (3.47, 3.58), all from the table above.
+Mermaid (checked in ticket 03): its theme variables are read from these tokens at render time (`web/src/app/mermaid.js`), so nothing is hard-coded. Node text is `--ink` on `--sel-bg` (14.64 light, 11.82 dark), note text is `--accent-ink` on `--accent-tint` (7.43, 8.36), and lines and node borders use `--line-strong` on `--surface` (3.40, 3.67), all from the table above.
 
 ### 4.2 Typography
 
@@ -468,7 +470,7 @@ Built in ticket 07: `MentionedIn` renders under `LinkedFrom` in `RightRail` (hid
 Login and "Choose a new password". Owner picked **Option A, column** on the canvas (board 01).
 - **No card.** One 360 px column on the `--surface` page, centred, starting about 96 px from the top (stacked from the top on phone).
 - Wordmark in Source Serif 4 600 at 32 px (`--font-wordmark`), "Your team's wiki." in `--ink-muted`, then a 1 px `--line` hairline.
-- An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Reed green appears only on that button and the focus ring.
+- An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Navy appears only on that button and the focus ring.
 - The help line ("Forgot your password? Ask a site admin to reset it.") sits below its own hairline.
 - Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
 - "Choose a new password" has a minimal 48 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
@@ -817,7 +819,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 | Logo: a drawn mark next to the wordmark (a stream joining a river would fit the motif) | The Source Serif 4 wordmark is the logo from 2026-12-20. A drawn mark is still `[DECIDE]` later; none is invented until then (R-23). |
 | Typography | Decided 2026-12-20: Public Sans for all text, Red Hat Mono for code and keys, Source Serif 4 for the wordmark only (§4.2). Replaces Atkinson Hyperlegible (2026-12-14). |
 | Custom icons vs Phosphor stopgap | Decided 2026-12-15: custom set (§4.5) |
-| Colours | Decided 2026-12-20: Reed palette, reed green action and berry accent on warm neutrals (§4.1), from the M4 board. Replaces the Kingfisher and Slate palette (2026-12-14). |
+| Colours | Decided 2026-12-21: Channel palette, navy action and berry accent on cool Slate neutrals (§4.1), picked from three blues on the real board. Replaces the Reed palette (2026-12-20), which replaced Kingfisher and Slate (2026-12-14). |
 | Visual direction (M4) | Decided 2026-12-20: Reed, unchanged except the serif wordmark from Estuary. Chosen over Estuary, Ledger and the combined Delta. Board: the status line at the top. |
 
 ## 11. Delivery gate

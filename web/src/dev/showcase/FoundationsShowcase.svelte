@@ -1,5 +1,5 @@
 <script>
-  // The Reed foundations (DESIGN 4): the wordmark, the type scale and the colour tokens, in the active theme.
+  // The foundations (DESIGN 4, Channel palette): the wordmark, the type scale and the colour tokens, in the active theme.
   const swatches = [
     ['surface', 'Content, header, inputs'],
     ['chrome', 'Sidebar, columns'],
@@ -17,7 +17,7 @@
 </script>
 
 <section class="panel">
-  <h2>Foundations (Reed)</h2>
+  <h2>Foundations (Channel)</h2>
   <p class="note">
     The logo is the word "Tributary" in Source Serif 4 600 and nowhere else uses the serif. Text is Public Sans, code
     and keys are Red Hat Mono. Switch the theme to check both sets of colours.
