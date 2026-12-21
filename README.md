@@ -1,0 +1,149 @@
+<h1 align="center">Tributary</h1>
+
+<p align="center"><b>Where your team's knowledge flows together.</b><br>
+A self-hosted wiki and ticket tracker for small teams that work with AI agents every day.<br>
+One binary, one SQLite file, about 60 MB of RAM under load.</p>
+
+<p align="center"><img src="docs/images/board.png" alt="The Tributary board: tickets for Tributary itself in To do, In progress, In review and Done columns" width="900"></p>
+
+## The problem
+
+Small teams that build with AI agents end up with their knowledge in four places: a wiki nobody updates, a tracker that agents cannot touch, chat threads, and the markdown files each person's agent wrote on their own laptop. Confluence and Jira solve this for big companies, but they cost a licence per seat, need a server farm to self-host, and treat an agent as an afterthought.
+
+Tributary is the small version of that stack, built for people and agents writing in the same place:
+
+- **People and agents are equal writers.** Everything you can do in the browser, an agent can do through the built-in MCP server: search, read, write and move pages, comment, upload files, create and update tickets. Every change records whether a person or an agent made it, and which key it used.
+- **A wiki and a tracker in one place.** A ticket is a page with fields, so specs, decisions and the work they turn into link to each other with `[[TRIB-12]]` or `[[Page title]]`.
+- **It runs on the machine you already have.** One binary with no Node, Postgres or Redis behind it. Backups are one command.
+
+We build Tributary in Tributary: its tickets, sprints and docs live in a Tributary space, and the screenshots below are that space.
+
+## What you get
+
+### A wiki
+
+<img src="docs/images/page.png" alt="A Tributary page: the page tree on the left, the SPEC page in the middle, and the page's details on the right" width="900">
+
+- Spaces with roles (viewer, editor, admin) for people and groups.
+- A page tree you can rearrange, and a rich editor that stores Markdown: tables, task lists, code blocks, callouts and Mermaid diagrams.
+- Full-text search over pages and comments, plus a quick switcher (Ctrl+K) on every screen.
+- Every version kept: compare any two, restore any one.
+- Comments with replies, @mentions, watching, and an inbox that tells you what changed since you last looked.
+- Backlinks, recent changes and an audit log.
+- Import an Obsidian vault with its folders, links, embeds and attachments.
+
+### Tickets
+
+<img src="docs/images/ticket.png" alt="A Tributary ticket: description, sub-tasks and activity on the left, status, assignee, sprint and other fields on the right" width="900">
+
+- Tickets per space with their own keys (`TRIB-42`), statuses you define, priorities, labels, due dates and story points.
+- A board with drag and drop (and a keyboard menu), a backlog, sprints with a burndown report, epics with progress, and sub-tasks.
+- Up to 20 custom fields per space (text, number, date, select, person), with filters and columns.
+- Assignment and status-change notifications, and "My tickets" across every space.
+- Import from Jira (CSV export) and Taiga (project export).
+
+### Agents
+
+- An MCP server at `/mcp`, with tools for every page and ticket action except deleting.
+- Each person makes API keys for their agents in **Connect an agent**, which prints the setup line for Claude Code, Codex, Claude Desktop and Antigravity.
+- An agent's edits show its key's name next to the person who owns the key, so you always know who to ask.
+- A `SKILL.md` that teaches an agent how to use the wiki well.
+
+### A light and a dark theme
+
+<img src="docs/images/dark.png" alt="The Epics screen in the dark theme: each milestone with its progress bar, done count and status" width="900">
+
+## Small and fast, measured
+
+Measured with `scripts/loadtest.py` on a Windows laptop shared with other work, release build, client and server on one machine:
+
+| Test | Result |
+|---|---|
+| Idle, after setup | 9.5 MB of RAM |
+| 10,000 pages, 10 users sending requests back to back | page view p95 41.6 ms, page tree 26.1 ms, search 64.6 ms, save 106.7 ms |
+| Same corpus, 60 users | peak 58.8 MB of RAM, no errors |
+| 5,000 tickets, 1 user | ticket list p95 16.4 ms, one board page p95 47.3 ms |
+
+Speed budgets are part of the spec (`docs/SPEC.md`, section 2) and the load test checks them with `--check`. The 5,000-ticket numbers at 10 users are still being measured on a quiet machine.
+
+## Quick start
+
+You need Rust 1.89 or newer. The web app is already built into the repository, so Node is not needed.
+
+```sh
+git clone https://github.com/userid7/tributary
+cd tributary
+cargo build --release
+```
+
+Create the first site admin (it asks for a password), then start the server:
+
+```sh
+export TRIB_DATA_DIR=./data
+export TRIB_BASE_URL=http://127.0.0.1:8080
+./target/release/trib user create --site-admin --display-name "Your Name" yourname
+./target/release/trib serve
+```
+
+Open http://127.0.0.1:8080, log in, and create a space. There is no web setup page on purpose, so a fresh server on the internet cannot be claimed by a stranger.
+
+Prebuilt binaries and a Docker image are coming with the first release (M5).
+
+### Connect an agent
+
+In Tributary, open **Connect an agent**, make a key, and copy the line it shows. For Claude Code it is:
+
+```sh
+claude mcp add --transport http --scope user trib http://127.0.0.1:8080/mcp --header "Authorization: Bearer <your key>"
+```
+
+Then ask your agent to "search the wiki for our deploy steps" or "create a ticket for the login bug in TRIB".
+
+### Bring your data
+
+```sh
+trib import obsidian ~/vault --space eng
+trib import jira jira-export.csv --space eng --dry-run
+trib import taiga taiga-project.json --space eng
+```
+
+Each import prints a report, writes nothing with `--dry-run`, and is safe to run again.
+
+### Back it up
+
+```sh
+trib backup /backups/tributary-2026-12-21
+```
+
+It copies the database and the files folder, and is safe while the server runs.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRIB_DATA_DIR` | `./data` | Database and files |
+| `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
+| `TRIB_BASE_URL` | required | Public URL, used for MCP, links and CSRF checks |
+| `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
+| `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop |
+
+Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` and `Origin` through unchanged.
+
+## How it is built
+
+- **Server:** Rust (axum), one process, one SQLite database with FTS5 for search and zstd-compressed page history. Attachments are stored once per content hash.
+- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Every screen has a size budget (35 to 40 KB gzipped on first load).
+- **MCP:** served from the same process at `/mcp`, calling the same domain functions as the JSON API, so permission checks live in one place.
+- **Storage port:** the domain code talks to a storage interface with its own contract tests; SQL lives in one module.
+
+The spec (`docs/SPEC.md`), the design system (`DESIGN.md`), the architecture (`docs/ARCHITECTURE.md`) and the frontend guide (`docs/FRONTEND.md`) describe every decision and why it was made.
+
+## Status
+
+Tributary is young and not yet at 1.0. The wiki, agents, comments, notifications and tickets are built (milestones M1 to M4) and the team building it uses it every day. Before the first release (M5): prebuilt binaries, a Docker image, install docs, CI and a security review. Expect breaking changes until then, and keep backups.
+
+Not planned for now: live co-editing, page-level restrictions, email notifications (a later phase), a hosted version, and a plugin system (MCP is the extension point).
+
+## License
+
+AGPL-3.0. You can run, change and self-host it freely; if you offer a changed version to others over a network, you share your changes under the same licence.
