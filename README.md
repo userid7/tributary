@@ -45,7 +45,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 ### Agents
 
 - An MCP server at `/mcp`, with tools for every page and ticket action except deleting.
-- Each person makes API keys for their agents in **Connect an agent**, which prints the setup line for Claude Code, Codex, Claude Desktop and Antigravity.
+- Each person makes API keys for their agents in **Connect an agent**, which prints the setup line for Claude Code, Claude Desktop, Codex, Antigravity, T3 Code, Cursor and any other MCP client.
 - An agent's edits show its key's name next to the person who owns the key, so you always know who to ask.
 - A `SKILL.md` that teaches an agent how to use the wiki well.
 
@@ -64,11 +64,11 @@ Measured with `scripts/loadtest.py` on a Windows laptop shared with other work, 
 | Same corpus, 60 users | peak 58.8 MB of RAM, no errors |
 | 5,000 tickets, 1 user | ticket list p95 16.4 ms, one board page p95 47.3 ms |
 
-Speed budgets are part of the spec (`docs/SPEC.md`, section 2) and the load test checks them with `--check`. The 5,000-ticket numbers at 10 users are still being measured on a quiet machine.
+Speed budgets are part of the [spec](docs/SPEC.md) (section 2) and the load test checks them with `--check`. The 5,000-ticket numbers at 10 users are still being measured on a quiet machine.
 
 ## Quick start
 
-You need Rust 1.89 or newer. The web app is already built into the repository, so Node is not needed.
+You need Rust 1.89 or newer and git. The web app is already built into the repository, so Node is not needed. Tributary is developed and used daily on Windows; Linux and macOS should build the same way but are not tested yet.
 
 ```sh
 git clone https://github.com/userid7/tributary
@@ -76,13 +76,13 @@ cd tributary
 cargo build --release
 ```
 
+The binary is `target/release/trib` (`trib.exe` on Windows). Put it on your PATH; the commands below call it `trib`. With no settings, it keeps its data in `./data` and listens on http://127.0.0.1:8080.
+
 Create the first site admin (it asks for a password), then start the server:
 
 ```sh
-export TRIB_DATA_DIR=./data
-export TRIB_BASE_URL=http://127.0.0.1:8080
-./target/release/trib user create --site-admin --display-name "Your Name" yourname
-./target/release/trib serve
+trib user create --site-admin --display-name "Your Name" yourname
+trib serve
 ```
 
 Open http://127.0.0.1:8080, log in, and create a space. There is no web setup page on purpose, so a fresh server on the internet cannot be claimed by a stranger.
@@ -107,15 +107,11 @@ trib import jira jira-export.csv --space eng --dry-run
 trib import taiga taiga-project.json --space eng
 ```
 
-Each import prints a report, writes nothing with `--dry-run`, and is safe to run again.
+Each import prints a report and is safe to run again: pages and tickets it already brought in are skipped. The Jira and Taiga imports write nothing with `--dry-run`.
 
 ### Back it up
 
-```sh
-trib backup /backups/tributary-2026-12-21
-```
-
-It copies the database and the files folder, and is safe while the server runs.
+Stop the server and copy the whole data folder (`TRIB_DATA_DIR`). Keep the `tributary.db-wal` file with the database. A `trib backup` command that works while the server runs is coming with the first release (M5).
 
 ## Configuration
 
@@ -123,7 +119,7 @@ It copies the database and the files folder, and is safe while the server runs.
 |---|---|---|
 | `TRIB_DATA_DIR` | `./data` | Database and files |
 | `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
-| `TRIB_BASE_URL` | required | Public URL, used for MCP, links and CSRF checks |
+| `TRIB_BASE_URL` | `http://` + `TRIB_BIND` | Public URL, used for MCP, links and CSRF checks. Set it when Tributary is behind a proxy or a domain |
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
 | `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop |
 
@@ -136,11 +132,11 @@ Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` 
 - **MCP:** served from the same process at `/mcp`, calling the same domain functions as the JSON API, so permission checks live in one place.
 - **Storage port:** the domain code talks to a storage interface with its own contract tests; SQL lives in one module.
 
-The spec (`docs/SPEC.md`), the design system (`DESIGN.md`), the architecture (`docs/ARCHITECTURE.md`) and the frontend guide (`docs/FRONTEND.md`) describe every decision and why it was made.
+The [spec](docs/SPEC.md), the [design system](DESIGN.md), the [architecture](docs/ARCHITECTURE.md) and the [frontend guide](docs/FRONTEND.md) describe every decision and why it was made.
 
 ## Status
 
-Tributary is young and not yet at 1.0. The wiki, agents, comments, notifications and tickets are built (milestones M1 to M4) and the team building it uses it every day. Before the first release (M5): prebuilt binaries, a Docker image, install docs, CI and a security review. Expect breaking changes until then, and keep backups.
+Tributary is young and not yet at 1.0. The wiki, agents, comments, notifications and tickets are built (milestones M1 to M4) and the team building it uses it every day. Before the first release (M5): prebuilt binaries, a Docker image, `trib backup`, install docs, CI and a security review. Expect breaking changes until then, and keep backups.
 
 Not planned for now: live co-editing, page-level restrictions, email notifications (a later phase), a hosted version, and a plugin system (MCP is the extension point).
 

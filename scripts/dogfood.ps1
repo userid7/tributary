@@ -4,8 +4,8 @@ The binary and data live in %LOCALAPPDATA%\Tributary, apart from the repo, so a 
 
   powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 start     # start in the background on http://127.0.0.1:8080
   powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 stop
-  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 backup    # trib backup into %LOCALAPPDATA%\Tributary\backups\<time>
-  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 upgrade   # backup, stop, copy target\release\trib.exe in, start (migrations run on start)
+  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 backup    # stop, copy the data folder into %LOCALAPPDATA%\Tributary\backups\<time>, start again
+  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 upgrade   # stop, backup, copy target\release\trib.exe in, start (migrations run on start)
 #>
 param([Parameter(Mandatory)][ValidateSet('start', 'stop', 'backup', 'upgrade')][string]$Command)
 
@@ -30,24 +30,25 @@ function Start-Server {
 
 function Stop-Server { Get-Server | Stop-Process -Confirm:$false; Write-Output 'stopped' }
 
+# shortcut: copies the data folder with the server stopped, because `trib backup` is an M5 item; switch to it once built.
 function Backup-Data {
     $dir = Join-Path $Home_ ('backups\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    & $Exe backup $dir
-    if ($LASTEXITCODE -ne 0) { throw 'backup failed' }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Copy-Item $env:TRIB_DATA_DIR $dir -Recurse
     Write-Output "backup in $dir"
 }
 
 switch ($Command) {
     'start' { Start-Server }
     'stop' { Stop-Server }
-    'backup' { Backup-Data }
+    'backup' { $was = Get-Server; if ($was) { Stop-Server }; Backup-Data; if ($was) { Start-Server } }
     'upgrade' {
         $new = Join-Path (Split-Path $PSScriptRoot) 'target\release\trib.exe'
         if (-not (Test-Path $new)) {
             $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
             $new = Join-Path $target 'release\trib.exe'
         }
-        if (Test-Path $Exe) { Backup-Data; Stop-Server }
+        if (Test-Path $Exe) { Stop-Server; Backup-Data }
         New-Item -ItemType Directory -Force $Home_ | Out-Null
         Copy-Item $new $Exe -Force
         Start-Server
