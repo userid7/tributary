@@ -1,20 +1,28 @@
 <h1 align="center">Tributary</h1>
 
-<p align="center"><b>Where your team's knowledge flows together.</b><br>
-A self-hosted wiki and ticket tracker for small teams that work with AI agents every day.<br>
-One binary, one SQLite file, about 60 MB of RAM under load.</p>
+<p align="center"><b>An open-source Confluence and Jira for small teams and their AI agents.</b><br>
+Docs and tickets in one place that your team uses in the browser and your agents use over MCP.<br>
+One binary and one SQLite file. Free under AGPL-3.0.</p>
+
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#connect-an-agent">Connect an agent</a> · <a href="#what-you-get">Screenshots</a></p>
 
 <p align="center"><img src="docs/images/board.png" alt="The Tributary board: tickets for Tributary itself in To do, In progress, In review and Done columns" width="900"></p>
 
-## The problem
+## Why I built it
 
-Small teams that build with AI agents end up with their knowledge in four places: a wiki nobody updates, a tracker that agents cannot touch, chat threads, and the markdown files each person's agent wrote on their own laptop. Confluence and Jira solve this for big companies, but they cost a licence per seat, need a server farm to self-host, and treat an agent as an afterthought.
+At my last company we used Jira and Confluence, and I thought they were too much: too many screens, too many settings, too much process. Then I changed jobs, lost them, and learned what they had been doing for us. Specs, decisions and the tickets that come out of them lived in one place, linked to each other, and the whole team read the same page.
 
-Tributary is the small version of that stack, built for people and agents writing in the same place:
+That shared place matters more now that AI agents write a good part of our code and docs. An agent that cannot read the spec or update the ticket works from a stale copy on someone's laptop.
 
-- **People and agents are equal writers.** Everything you can do in the browser, an agent can do through the built-in MCP server: search, read, write and move pages, comment, upload files, create and update tickets. Every change records whether a person or an agent made it, and which key it used.
-- **A wiki and a tracker in one place.** A ticket is a page with fields, so specs, decisions and the work they turn into link to each other with `[[TRIB-12]]` or `[[Page title]]`.
-- **It runs on the machine you already have.** One binary with no Node, Postgres or Redis behind it. Backups are one command.
+Tributary is that pair of tools, made small enough for a team that has no time to run another big system, and built so agents can work in it next to people.
+
+## Why teams pick it
+
+- **You already know how it works.** Spaces, a page tree, tickets with keys like `TRIB-42`, a board, a backlog, sprints, epics and sub-tasks. If your team has used Confluence and Jira, there is nothing new to learn.
+- **Agents are teammates, not an add-on.** The built-in MCP server gives an agent the same actions you have in the browser: search, read, write and move pages, comment, upload files, create and update tickets. Every change shows whether a person or an agent made it, and through which key.
+- **Small enough to say yes to.** One binary with no Node, Postgres or Redis behind it. It idles at 9.5 MB of RAM and stayed under 60 MB with 60 simulated users on 10,000 pages (numbers [below](#small-and-fast-measured)). Two commands take you from a fresh build to a running server.
+- **Your data stays yours.** Everything lives in one SQLite file and a files folder on your machine. Pages are stored as Markdown, and you can bring in an Obsidian vault, a Jira export or a Taiga project.
+- **Docs and work link to each other.** A ticket is a page with fields, so `[[TRIB-12]]` in a spec and `[[Page title]]` in a ticket both work, and both show up as backlinks.
 
 We build Tributary in Tributary: its tickets, sprints and docs live in a Tributary space, and the screenshots below are that space.
 
