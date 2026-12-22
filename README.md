@@ -150,4 +150,4 @@ Not planned for now: live co-editing, page-level restrictions, email notificatio
 
 ## License
 
-AGPL-3.0. You can run, change and self-host it freely; if you offer a changed version to others over a network, you share your changes under the same licence.
+AGPL-3.0 (full text in [LICENSE](LICENSE)). You can run, change and self-host it freely; if you offer a changed version to others over a network, you share your changes under the same licence.
