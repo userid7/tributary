@@ -483,7 +483,16 @@ pub async fn recent(
 ) -> Response {
     match st
         .db
-        .read(move |tx| pages::recent_changes_filtered(tx, &user, q.space.as_deref(), None, q.limit, q.cursor.as_deref()))
+        .read(move |tx| {
+            pages::recent_changes_filtered(
+                tx,
+                &user,
+                q.space.as_deref(),
+                None,
+                q.limit,
+                q.cursor.as_deref(),
+            )
+        })
         .await
     {
         Ok(page) => Json(json!({
