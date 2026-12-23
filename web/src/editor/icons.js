@@ -56,4 +56,14 @@ Object.assign(extraIcons, {
     'M2.5 7 H13.5',
     'M8 3 V13',
   ],
+  callout: [
+    'M2.5 3 H13.5 V13 H2.5 Z',
+    'M8 7.25 V10.5',
+    'M8 5.25 V5.5',
+  ],
+  diagram: [
+    'M2.5 2.5 H7 V6 H2.5 Z',
+    'M9 10 H13.5 V13.5 H9 Z',
+    'M4.75 6 V8 H11.25 V10',
+  ],
 })

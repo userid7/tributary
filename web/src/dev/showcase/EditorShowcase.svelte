@@ -21,9 +21,11 @@
     { id: 'task', label: t.taskList, icon: 'list-task' },
     { id: 'table', label: t.table, icon: 'table', gap: true },
     { id: 'codeblock', label: t.codeBlock, icon: 'code-block' },
+    { id: 'callout', label: t.callout, icon: 'callout', gap: true },
+    { id: 'diagram', label: t.diagram, icon: 'diagram' },
   ].map((i) => ({ ...i, onclick: none }))
-  const pressed = base.map((i) => ({ ...i, pressed: ['h2', 'bold', 'bullet'].includes(i.id) }))
-  const disabled = base.map((i) => ({ ...i, disabled: ['link', 'table'].includes(i.id) }))
+  const pressed = base.map((i) => ({ ...i, pressed: ['h2', 'bold', 'bullet', 'callout'].includes(i.id) }))
+  const disabled = base.map((i) => ({ ...i, disabled: ['link', 'table', 'diagram'].includes(i.id) }))
 
   // The real editor, loaded the way the edit screen loads it: its own chunk, on demand.
   let Editor = $state(null)

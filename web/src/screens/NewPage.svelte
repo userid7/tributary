@@ -2,7 +2,6 @@
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import Input from '../ui/Input.svelte'
-  import Textarea from '../ui/Textarea.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -21,7 +20,12 @@
   let space = $state(null)
   let parent = $state(null)
   let title = $state('')
-  let markdown = $state('')
+  // The same rich editor as Edit, in its own chunk (never part of this screen's first load).
+  let EditorPart = $state(null)
+  let editor = $state(null)
+  let toolbar = $state(null)
+  let editorFailed = $state(false)
+  let mentions = $state(undefined)
   let titleError = $state(undefined)
   let alert = $state(undefined)
   let FormAlert = $state(null)
@@ -39,12 +43,33 @@
       return
     }
     space = res.data.space
-    const pid = new URLSearchParams(location.search).get('parent')
+    const query = new URLSearchParams(location.search)
+    title = query.get('title') ?? ''
+    const pid = query.get('parent')
     if (pid && space.role !== 'viewer') {
       const p = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${encodeURIComponent(pid)}`)
       if (p.ok) parent = p.data.page
     }
     status = 'ready'
+    if (space.role !== 'viewer') loadEditor(key)
+  }
+
+  // The editor, its labels and the @ picker's lookups. `?title=` prefills the title (a missing
+  // [[link]] on a page leads here).
+  function loadEditor(key) {
+    editorFailed = false
+    Promise.all([import('../editor/Editor.svelte'), import('../app/strings/editor.js')]).then(
+      ([m, strings]) => {
+        toolbar = strings.toolbar
+        EditorPart = m.default
+      },
+      () => (editorFailed = true),
+    )
+    import('../app/mentions.js').then(({ findPeople, spaceNameOf }) => {
+      const search = (query) => findPeople(key, query, session.user?.username)
+      mentions = { search, spaceName: key }
+      spaceNameOf(key).then((spaceName) => (mentions = { search, spaceName }))
+    })
   }
 
   $effect(() => {
@@ -53,7 +78,7 @@
 
   async function submit(event) {
     event.preventDefault()
-    if (busy) return
+    if (busy || !editor) return
     alert = undefined
     const name = title.trim()
     titleError = !name ? t.titleMissing : name.length > 200 ? t.titleLong : undefined
@@ -61,7 +86,7 @@
     busy = true
     const res = await api.post(`/api/spaces/${encodeURIComponent(params.key)}/pages`, {
       title: name,
-      markdown,
+      markdown: editor.getMarkdown().trim(), // no original to keep: drop the empty paragraph Tiptap adds at the end
       parent_id: parent?.id ?? null,
     })
     busy = false
@@ -109,9 +134,17 @@
       {#if parent}<p class="under">{t.underParent(parent.title)}</p>{/if}
       {#if alert && FormAlert}<FormAlert title={alert.title} message={alert.message} />{/if}
       <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
-      <Textarea label={t.markdown} name="markdown" rows={14} bind:value={markdown} />
+      {#if EditorPart}
+        <EditorPart bind:this={editor} markdown="" labels={toolbar} spaceKey={params.key} {mentions} />
+      {:else if editorFailed}
+        {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}
+          <ErrorState title={t.editorFailTitle} cause={t.editorFail} action={{ label: pv.retry, onclick: () => loadEditor(params.key) }} />
+        {/await}
+      {:else}
+        <Loading variant="rows" label={t.loadingEditor} />
+      {/if}
       <div class="actions">
-        <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.busy : t.submit}</Button>
         <Button href={parent ? `${base}/p/${parent.id}-${parent.slug}` : base}>{t.cancel}</Button>
       </div>
     </form>

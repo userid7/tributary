@@ -4,6 +4,7 @@
   // A listbox popover that a text field drives (a combobox pattern): focus stays in the field,
   // which points at the active row with aria-activedescendant. Row `i` has the id `${id}-${i}`.
   // options: { id, label, detail, note, group }; the first row of each new `group` gets its label.
+  // `avatars` off gives plain text rows (page titles).
   let {
     label,
     id,
@@ -13,6 +14,7 @@
     emptyText = '',
     loadingText = '',
     errorText = '',
+    avatars = true,
     onpick = undefined,
   } = $props()
 </script>
@@ -40,11 +42,11 @@
           onmousedown={(event) => event.preventDefault()}
           onclick={() => onpick?.(option)}
         >
-          <Avatar name={option.label} decorative />
+          {#if avatars}<Avatar name={option.label} decorative />{/if}
           <span class="text">
             <span class="line">
               <span class="label">{option.label}</span>
-              <span class="detail">{option.detail}</span>
+              {#if option.detail}<span class="detail">{option.detail}</span>{/if}
             </span>
             {#if option.note}<span class="note">{option.note}</span>{/if}
           </span>

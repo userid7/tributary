@@ -497,6 +497,53 @@ describe('Page view', () => {
 describe('New page', () => {
   const space = (role) => ({ key: 'eng', name: 'Engineering', description: '', role })
   beforeEach(() => clearTreeCache())
+  // The rich editor loads in its own chunk after the form; the create button waits for it.
+  const editorSurface = () =>
+    waitFor(
+      () => {
+        const el = document.querySelector('.ProseMirror')
+        if (!el?.editor) throw new Error('editor not mounted')
+        return el
+      },
+      { timeout: 15000 },
+    )
+
+  it('uses the rich editor, with the callout and diagram buttons, not a Markdown box', async () => {
+    visit('/s/eng/new')
+    as((url) => url === '/api/spaces/eng' && json(200, { space: space('editor') }))
+    render(App)
+    await editorSurface()
+    expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Insert callout' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Insert diagram' })).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Content (Markdown)' })).toBeNull()
+  })
+
+  it('prefills the title from ?title= (a missing [[link]] leads here)', async () => {
+    visit('/s/eng/new?title=Release%20notes')
+    as((url) => url === '/api/spaces/eng' && json(200, { space: space('editor') }))
+    render(App)
+    expect((await screen.findByRole('textbox', { name: 'Title' })).value).toBe('Release notes')
+  })
+
+  it('creates a page whose body was built with the toolbar', async () => {
+    visit('/s/eng/new')
+    let posted
+    as((url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: space('editor') })
+      if (url === '/api/spaces/eng/pages' && init?.method === 'POST') {
+        posted = JSON.parse(init.body)
+        return json(500, { code: 'internal', message: 'x' })
+      }
+    })
+    render(App)
+    await editorSurface()
+    await fireEvent.input(await screen.findByRole('textbox', { name: 'Title' }), { target: { value: 'Diagram page' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Insert diagram' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    await screen.findByText('Page not created.')
+    expect(posted.markdown).toMatch(/^```mermaid\nflowchart LR/)
+  })
 
   it('viewers see no form', async () => {
     visit('/s/eng/new')
@@ -519,10 +566,11 @@ describe('New page', () => {
     })
     render(App)
     const title = await screen.findByRole('textbox', { name: 'Title' })
+    const surface = await editorSurface()
     await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
     expect(await screen.findByText('Enter a title for the page.')).toBeTruthy()
     await fireEvent.input(title, { target: { value: 'Fresh' } })
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Content (Markdown)' }), { target: { value: '# hi' } })
+    surface.editor.commands.setContent('# hi', { contentType: 'markdown' })
     await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
     expect(await screen.findByRole('heading', { name: 'Fresh' })).toBeTruthy()
     expect(posted).toEqual({ title: 'Fresh', markdown: '# hi', parent_id: null })
@@ -543,6 +591,7 @@ describe('New page', () => {
     })
     render(App)
     expect(await screen.findByText('Under Deploys')).toBeTruthy()
+    await editorSurface()
     await fireEvent.input(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Child' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
     expect(await screen.findByText('Page not created.')).toBeTruthy()
@@ -579,6 +628,7 @@ describe('New page', () => {
     expect(within(tree).getByRole('treeitem', { name: 'Old' })).toBeTruthy()
     expect(treeCalls).toBe(1)
 
+    await editorSurface()
     await fireEvent.input(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Fresh' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
 

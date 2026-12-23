@@ -22,10 +22,12 @@
   // attach files to (Attach file is off and the hint says so).
   // `mentions` = { search(query) -> { ok, people }, spaceName } turns on the @ picker; people who
   // cannot see the space are listed under the editor until their @name is gone.
-  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined } = $props()
+  // `spaceKey` turns on the [[ page picker (titles of that space's pages); it loads on the first `[[`.
+  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined, spaceKey = undefined } = $props()
 
   const uid = $props.id()
   const pickerId = `mention-${uid}`
+  const linkId = `pagelink-${uid}`
   let host = $state(null)
   let pickerHost = $state(null)
   let token = $state.raw(null) // the @word before the cursor: { from, to, query }
@@ -43,6 +45,9 @@
   let maxMb = $derived(bytesToMaxMb(session.maxUploadBytes))
   let files = $derived([...added.filter((a) => !(attach?.files ?? []).some((f) => f.id === a.id)), ...(attach?.files ?? [])])
   let editor = $state.raw(null)
+  let linkToken = $state.raw(null) // the [[word before the cursor: { from, to, query }
+  let LinkPicker = $state(null) // PageLinkPicker.svelte, imported on the first [[
+  let linkPicker = $state(null)
   let open = $derived(Boolean(mentions && token && shown && token.from !== dismissed))
   let tick = $state(0) // bumped on every transaction so the pressed states follow the cursor
 
@@ -77,17 +82,36 @@
     const same = token && token.from === next.from && token.query === next.query
     token = next
     if (same) return
+    place(view, next.to)
+    searchPeople(next.query)
+  }
+
+  // The picker sits under the cursor; the position goes in as CSS variables, not inline styles.
+  function place(view, pos) {
     try {
-      // The picker sits under the cursor; the position goes in as CSS variables, not inline styles.
-      const caret = view.coordsAtPos(next.to)
+      const caret = view.coordsAtPos(pos)
       const box = pickerHost.parentElement.getBoundingClientRect()
       pickerHost.style.setProperty('--caret-x', `${caret.left - box.left}px`)
       pickerHost.style.setProperty('--caret-y', `${caret.bottom - box.top}px`)
     } catch {
       // no layout (tests): the picker stays at the corner
     }
-    searchPeople(next.query)
   }
+
+  // Called on every transaction with the [[word before the cursor (or null).
+  function linkChanged(next, view) {
+    if (!next) {
+      linkToken = null
+      return
+    }
+    if (!LinkPicker) import('./PageLinkPicker.svelte').then((m) => (LinkPicker = m.default))
+    const same = linkToken && linkToken.from === next.from && linkToken.to === next.to && linkToken.query === next.query
+    if (same) return
+    linkToken = next
+    place(view, next.to)
+  }
+
+  const linkKey = (event) => linkPicker?.handleKey(event) ?? false
 
   function mentionKey(event) {
     if (!open) return false
@@ -158,6 +182,7 @@
         mermaidLabels,
         maxMb: bytesToMaxMb(session.maxUploadBytes),
         mention: mentions ? { onchange: mentionChanged, onkeydown: mentionKey } : undefined,
+        pageLink: spaceKey ? { onchange: linkChanged, onkeydown: linkKey } : undefined,
       }),
       content: markdown,
       contentType: 'markdown',
@@ -229,6 +254,21 @@
     else chain.unsetLink().run()
   }
 
+  // A starter Mermaid block after the current block, or in place of an empty line; the caret ends inside it.
+  function insertDiagram() {
+    const end = editor.state.selection.$to
+    const blank = end.parent.isTextblock && end.parent.content.size === 0
+    const from = blank ? end.before() : end.after()
+    const sample = labels.diagramStarter
+    const node = { type: 'codeBlock', attrs: { language: 'mermaid' }, content: [{ type: 'text', text: sample }] }
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(blank ? { from, to: end.after() } : from, node)
+      .setTextSelection(from + 1 + sample.length)
+      .run()
+  }
+
   let items = $derived.by(() => {
     tick
     const e = editor
@@ -260,6 +300,8 @@
         onclick: run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
       },
       { id: 'codeblock', label: labels.codeBlock, icon: 'code-block', pressed: e.isActive('codeBlock'), onclick: run((c) => c.toggleCodeBlock()) },
+      { id: 'callout', label: labels.callout, icon: 'callout', gap: true, pressed: e.isActive('callout'), onclick: run((c) => c.wrapIn('callout')) },
+      { id: 'diagram', label: labels.diagram, icon: 'diagram', pressed: e.isActive('codeBlock', { language: 'mermaid' }), onclick: insertDiagram },
       { id: 'attach', label: labels.attachFile, icon: 'paperclip', gap: true, disabled: !attach, onclick: () => fileInput.click() },
     ]
   })
@@ -281,6 +323,9 @@
         spaceName={mentions.spaceName}
         onpick={choose}
       />
+    {/if}
+    {#if linkToken && LinkPicker}
+      <LinkPicker bind:this={linkPicker} id={linkId} {editor} {spaceKey} token={linkToken} />
     {/if}
   </div>
   <EditorToolbar label={labels.label} {items} />

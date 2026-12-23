@@ -44,6 +44,7 @@
   import EditorAttachmentsShowcase from './showcase/EditorAttachmentsShowcase.svelte'
   import CommentsShowcase from './showcase/CommentsShowcase.svelte'
   import MentionsShowcase from './showcase/MentionsShowcase.svelte'
+  import PageLinkShowcase from './showcase/PageLinkShowcase.svelte'
   import FoundationsShowcase from './showcase/FoundationsShowcase.svelte'
   import SidebarShowcase from './showcase/SidebarShowcase.svelte'
   import TicketsShowcase from './showcase/TicketsShowcase.svelte'
@@ -249,6 +250,7 @@
   <EditorAttachmentsShowcase />
   <CommentsShowcase />
   <MentionsShowcase />
+  <PageLinkShowcase />
   <FoundationsShowcase />
   <SidebarShowcase />
   <TicketsShowcase />
