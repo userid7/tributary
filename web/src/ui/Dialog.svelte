@@ -16,6 +16,7 @@
   const titleId = `dialog-title-${uid}`
 
   let dialogEl = $state(null)
+  let headerEl = $state(null)
   let previouslyFocused = null
   let wasOpen = false
 
@@ -79,7 +80,11 @@
       tick().then(() => {
         if (!open || !dialogEl) return
         const focusables = getFocusables()
-        const target = (initialFocus && dialogEl.querySelector(initialFocus)) || focusables[0]
+        // The first field or action in the body or footer, never Close in the header (Escape and Close still work).
+        const target =
+          (initialFocus && dialogEl.querySelector(initialFocus)) ||
+          focusables.find((el) => !headerEl?.contains(el)) ||
+          focusables[0]
         if (target) {
           target.focus()
         } else {
@@ -115,7 +120,7 @@
       aria-labelledby={titleId}
       tabindex="-1"
     >
-      <div class="header">
+      <div class="header" bind:this={headerEl}>
         <h2 id={titleId} class="title">{title}</h2>
         <Button variant="ghost" size="mini" onclick={close}>{closeLabel}</Button>
       </div>

@@ -18,6 +18,13 @@ describe('ConfirmDialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('opens on Cancel (the safe action), not on Close or the destructive button', async () => {
+    render(ConfirmDialog, base())
+    await tick()
+    await tick()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
   it('Cancel closes without confirming', async () => {
     const p = base()
     render(ConfirmDialog, p)

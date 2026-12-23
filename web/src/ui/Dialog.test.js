@@ -44,4 +44,20 @@ describe('Dialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('puts focus on the first field when it opens, not on Close, and Escape still returns it to the opener', async () => {
+    render(DialogTestHost)
+    const trigger = screen.getByRole('button', { name: 'Open dialog' })
+    trigger.focus()
+    await fireEvent.click(trigger)
+    await tick()
+    await tick()
+
+    expect(document.activeElement).toBe(screen.getByLabelText('Page title'))
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }))
+
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await tick()
+    expect(document.activeElement).toBe(trigger)
+  })
 })

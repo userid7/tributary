@@ -785,6 +785,7 @@ Tributary is a single-page app, so every data view needs its own loading state. 
 
 - Tables and code blocks scroll horizontally **inside their own box**. The page itself never scrolls sideways.
 - Mermaid diagrams scale down to the column width and can be opened full size.
+- **Dialog focus:** a dialog opens with focus on its first field, or on its first action when it has no field (Cancel in a confirm dialog, never the destructive button), and never on Close. Escape closes it and focus returns to what opened it.
 
 ## 8. Voice and copy
 
