@@ -168,6 +168,8 @@ pub struct TrashEntry {
     pub deleted_by_name: Option<String>,
     pub deleted_at: i64,
     pub child_count: u32,
+    /// The ticket key (`ENG-3`) when the trashed page is a ticket.
+    pub key: Option<String>,
 }
 
 #[allow(dead_code)]

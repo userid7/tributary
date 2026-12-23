@@ -147,8 +147,10 @@ fn the_default_prefix_is_the_space_key_made_valid_and_unique() {
             for (key, want) in [
                 ("eng", "ENG"),
                 ("e-n-g", "ENG2"),
-                ("2024-plan", "S2024PLAN"),
-                ("a-very-long-space-key", "AVERYLONGS"),
+                ("2024-plan", "S202"),
+                ("a-very-long-space-key", "AVE"),
+                ("engineering", "ENG3"),
+                ("trib", "TRIB"),
                 ("x1", "X1"),
             ] {
                 create_space(tx, &a, key, key, &web(), 1).or_else(|e| match e {
@@ -366,3 +368,4 @@ mod fields;
 mod keys;
 mod rows;
 mod sprints;
+mod trash;

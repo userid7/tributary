@@ -34,6 +34,7 @@
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
+  import TicketTrashShowcase from './showcase/TicketTrashShowcase.svelte'
   import RailShowcase from './showcase/RailShowcase.svelte'
   import ApiKeysShowcase from './showcase/ApiKeysShowcase.svelte'
   import ConnectAgentShowcase from './showcase/ConnectAgentShowcase.svelte'
@@ -243,6 +244,7 @@
   <HistoryShowcase />
   <TrashShowcase />
   <SpaceTrashShowcase />
+  <TicketTrashShowcase />
   <RailShowcase />
   <ApiKeysShowcase />
   <ConnectAgentShowcase />

@@ -386,7 +386,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - **Wiki links:** a link to an existing page is `--action` text like any link. A link to a page that does not exist ("missing link") is `--ink-muted` text with a 1 px dashed underline. For editors and space admins it is a real link to New page with the title filled in (tooltip: Create the page "Title"; `--action-hover` on hover, the usual focus ring); for viewers, and for a link into another space, it is plain text with the tooltip "No page has this title." and no link, so the page never says whether a hidden page exists (review fix Minor 12).
 - **Diagrams:** a bar under the diagram with "Mermaid diagram" and **Open full size**.
 - **Comments:** 30 px initials avatar, name, key mark on agent comments, time, ghost Reply. Replies hang off a stream line. The composer has the user's avatar, a textarea and a secondary **Post comment** button. Every state is in §5.24.
-- **Toast:** confirmations ("Saved as v15. 2 watchers were notified.", "Link copied.") appear at the bottom centre in `--ink` on `--surface` colours, `--r-3`, with a Dismiss button. They stay until dismissed or the next action. No timers on important messages.
+- **Toast:** confirmations ("Saved as v15. 2 watchers were notified.", "Link copied.") appear at the bottom centre in `--ink` on `--surface` colours, `--r-3`, with a Dismiss button. They stay until dismissed or the next action. No timers on important messages. One exception, set by the caller: the toast after **Move to trash** carries an **Undo** button and leaves by itself after 10 s (it restores through the trash route, so only a space admin sees it; an editor gets the plain toast).
 
 ### 5.6 Editor
 
@@ -655,6 +655,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - As a link (in text, `[[ENG-42]]`, and in the epic field): `--action`, underlined on hover, focus ring. A resolved ticket's link gets the check glyph after the key, so "done" never depends on colour.
 - Missing or no access: plain `--ink-muted` text with the title "Not found, or you don't have access." (same rule as a missing wiki link).
 - Ticket view: a ghost mini **Copy key** beside the key, "Copied" for 1.5 s.
+- **Ticket view title row** (right side, in this order): **Watch** (ghost, `aria-pressed`, the same button and toasts as the page view), **History** (ghost), **Move to trash** (destructive, editors and admins) and **Edit** (primary). Move to trash opens the same confirm dialog as for a page, worded for the ticket ("Move ENG-42 \"Login fails\" to the trash? Its 1 sub-task goes with it. A space admin can restore it from the trash."), then the browser goes to the ticket list and the toast has Undo (space admins). A trashed ticket shows in Space settings, Trash with its key before the title.
 
 **Status lozenge (`StatusLozenge`)**
 - 22 px tall, `--r-1`, `--t-small` 600, an 11 px status glyph before the name. The look follows the status category, so custom status names still read correctly:
@@ -714,7 +715,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - **States:** empty title: "Give the ticket a title." under the field. Creating: "Creating…" on the button. Done: the dialog closes and a toast says "Created ENG-54." with **Open ENG-54**. Error: "Ticket not created. Your text is kept. Check your connection and try again." Escape or Cancel with anything typed asks "Discard this ticket?" first.
 
 **Backlog row (`BacklogRow`)**
-- The Backlog lists each planned or active sprint as a box (1 px `--line`, `--r-3`) with a header row (sprint name 600, dates or "No dates yet", ticket count, points, and **Start sprint** or **Complete sprint**), then the Backlog box for open tickets without a sprint.
+- The Backlog lists work items only: epics are not rows (they stay under Epics and show as chips and links on their children). It lists each planned or active sprint as a box (1 px `--line`, `--r-3`) with a header row (sprint name 600, dates or "No dates yet", ticket count, points, and **Start sprint** or **Complete sprint**), then the Backlog box for open tickets without a sprint.
 - A row is 36 px: a drag grip (shown on hover and focus, always on touch), type icon, key, title (one line, ellipsis), up to two label tags and "+N", the epic key chip, the status lozenge, the points chip and the assignee avatar.
 - **States:** hover: `--hover`. Focus: the focus ring on the row link. Dragging and drop target: as on the board (floating shadow, 2 px `--action` insertion line), between rows and between boxes. Keyboard move: Space, arrow keys up and down (and into the next box), Space, Escape, with the live region. Empty sprint box: "No tickets in this sprint. Drag tickets here from the backlog." Empty backlog: "The backlog is empty. Open tickets without a sprint show up here." + Create ticket. Start sprint blocked: disabled, with a NOTE "Sprint 14 is running. Complete it before starting another."
 - **Phone:** each row wraps to two lines: key and title, then lozenge, points and avatar. Moving uses a "Move to" menu on the row instead of drag.

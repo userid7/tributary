@@ -12,6 +12,8 @@ export const view = {
   tickets: 'Tickets',
   edit: 'Edit',
   history: 'History',
+  watch: 'Watch',
+  moveToTrash: 'Move to trash',
   addSubtask: 'Add sub-task',
   subtasks: 'Sub-tasks',
   noSubtasks: 'No sub-tasks yet.',

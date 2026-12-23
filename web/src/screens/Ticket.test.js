@@ -4,6 +4,7 @@ import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { clearTreeCache } from '../app/spaceTree.svelte.js'
+import { clearToasts } from '../ui/toast.svelte.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -51,7 +52,7 @@ let calls
 let patches
 let fieldDefs = () => json(200, { fields: defs })
 
-function open({ role = 'editor', children = () => json(200, { tickets: [], next_cursor: null }), ticket = () => json(200, body(role)), patch = (b) => json(200, (() => { const d = body(role); Object.assign(d.ticket, b.points !== undefined ? { points: b.points } : {}); return d })()) } = {}) {
+function open({ role = 'editor', extra = () => undefined, children = () => json(200, { tickets: [], next_cursor: null }), ticket = () => json(200, body(role)), patch = (b) => json(200, (() => { const d = body(role); Object.assign(d.ticket, b.points !== undefined ? { points: b.points } : {}); return d })()) } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
@@ -59,6 +60,8 @@ function open({ role = 'editor', children = () => json(200, { tickets: [], next_
   fieldDefs = () => json(200, { fields: defs })
   globalThis.fetch = vi.fn(async (url, init) => {
     calls.push(url)
+    const other = extra(url, init)
+    if (other) return other
     if (url === '/api/me') return json(200, { user: me })
     if (url === '/api/spaces/eng/tickets/42' && init?.method === 'PATCH') {
       const b = JSON.parse(init.body)
@@ -88,6 +91,7 @@ function open({ role = 'editor', children = () => json(200, { tickets: [], next_
 describe('Ticket view', () => {
   beforeEach(() => {
     clearTreeCache()
+    clearToasts()
     document.body.innerHTML = ''
   })
 
@@ -106,6 +110,60 @@ describe('Ticket view', () => {
     expect(lines[1]).toContain('commented')
     expect(lines[2]).toContain('changed status from To do to In progress')
     expect(lines[3]).toContain('created this ticket')
+  })
+
+  it('Watch toggles the ticket page watch, and a viewer gets Watch but not Move to trash', async () => {
+    const sent = []
+    open({ role: 'viewer', extra: (url, init) => (url === '/api/spaces/eng/pages/7/watch' ? (sent.push(init.method), json(200, { watching: init.method === 'PUT' })) : undefined) })
+    const watch = await screen.findByRole('button', { name: 'Watch' })
+    expect(watch.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull()
+    await fireEvent.click(watch)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('true'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('false'))
+    expect(sent).toEqual(['PUT', 'DELETE'])
+  })
+
+  const trashed = (role, restore) => ({
+    role,
+    extra: (url, init) => {
+      if (url === '/api/spaces/eng/pages/7' && init?.method === 'DELETE') return json(200, { ok: true, id: 7, title: 'Login fails', child_count: 1 })
+      if (url === '/api/spaces/eng/trash/7/restore' && init?.method === 'POST') return restore()
+      return undefined
+    },
+  })
+
+  it('Move to trash asks first, trashes the ticket page and opens the list; an admin can Undo', async () => {
+    open(trashed('admin', () => json(200, { page: body().page, restored_to_top_level: false })))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
+    expect(within(dialog).getByText(/Move ENG-42 "Login fails" to the trash\? Its 1 sub-task goes with it\./)).toBeTruthy()
+    expect(calls.filter((u) => u === '/api/spaces/eng/pages/7')).toHaveLength(0)
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/tickets'))
+    expect(await screen.findByText('Moved "Login fails" to the trash.')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/t/42'))
+    expect(await screen.findByText('Restored "Login fails".')).toBeTruthy()
+    expect(screen.queryByText('Moved "Login fails" to the trash.')).toBeNull()
+  })
+
+  it('an editor can trash a ticket but gets no Undo (only a space admin restores); a refusal stays in the dialog', async () => {
+    open(trashed('editor', () => json(403, { code: 'forbidden', message: 'no' })))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+    expect(await screen.findByText('Moved "Login fails" to the trash.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+
+    document.body.innerHTML = ''
+    open({ extra: (url, init) => (url === '/api/spaces/eng/pages/7' && init?.method === 'DELETE' ? json(500, { code: 'x', message: 'boom' }) : undefined) })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    const again = await screen.findByRole('dialog', { name: 'Move to trash' })
+    await fireEvent.click(within(again).getByRole('button', { name: 'Move to trash' }))
+    expect(await within(again).findByText('Ticket not moved to trash.')).toBeTruthy()
+    expect(location.pathname).toBe('/s/eng/t/42')
   })
 
   it('a viewer sees the fields read-only: no Edit link, no field buttons, a plain status', async () => {

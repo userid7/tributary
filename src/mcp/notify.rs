@@ -89,7 +89,7 @@ pub struct MarkReadOutput {
 #[tool_router(router = notify_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Watch a page you can see: you are told in your inbox when it changes. Watching again is fine. You already watch pages you create, edit or comment on."
+        description = "Watch a page you can see: you are told in your inbox when it changes. It also works for a ticket: pass the ticket's page_id. Watching again is fine. You already watch pages you create, edit or comment on."
     )]
     async fn watch_page(
         &self,
@@ -111,7 +111,9 @@ impl Wiki {
         }))
     }
 
-    #[tool(description = "Stop watching a page. Unwatching a page you do not watch is fine.")]
+    #[tool(
+        description = "Stop watching a page or a ticket (pass its page_id). Unwatching a page you do not watch is fine."
+    )]
     async fn unwatch_page(
         &self,
         context: RequestContext<RoleServer>,

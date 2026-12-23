@@ -4,13 +4,26 @@
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import Button from '../ui/Button.svelte'
   import CopyButton from '../ui/CopyButton.svelte'
+  import WatchButton from './WatchButton.svelte'
   import { ticketPath } from '../app/tickets.js'
   import { key as kt } from '../app/strings/tickets.js'
   import { pickers as pt } from '../app/strings/ticketView.js'
   import { view as t } from '../app/strings/ticketScreen.js'
 
-  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with History and Edit.
-  let { ticket, page, spaceKey, canEdit = false } = $props()
+  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with Watch, History, Move to trash
+  // and Edit. A ticket is a page underneath, so Watch uses the page's watch route; `onwatch` gets the new
+  // `{ watching, watchers }` and `ontrash` opens the confirmation.
+  let { ticket, page, spaceKey, canEdit = false, onwatch, ontrash } = $props()
+  let busy = $state(false)
+
+  async function toggle() {
+    if (busy) return
+    busy = true
+    const { setWatch } = await import('../app/watch.js')
+    const next = await setWatch(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/watch`, !page.watching, page.watchers)
+    if (next) onwatch(next)
+    busy = false
+  }
 
   let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
   let pagePath = $derived(`${base}/p/${page.id}-${page.slug}`)
@@ -38,8 +51,12 @@
 <div class="title-row">
   <h1 class="title">{page.title}</h1>
   <div class="title-actions">
+    <WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} ontoggle={toggle} />
     <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
-    {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>{/if}
+    {#if canEdit}
+      <Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>
+      <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
+    {/if}
   </div>
 </div>
 

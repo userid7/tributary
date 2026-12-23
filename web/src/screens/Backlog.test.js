@@ -85,6 +85,13 @@ describe('Backlog', () => {
     expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/tickets?sprint=active&limit=200')
   })
 
+  it('leaves epics out: only work items are rows', async () => {
+    setup({ tickets: [...open(), ticket(9, null, { type: 'epic', title: 'Epic nine' })] })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    expect(rowsIn('Backlog')).toEqual(['Ticket 3', 'Ticket 4'])
+    expect(screen.queryByText('Epic nine')).toBeNull()
+  })
+
   it('Start sprint is disabled while another runs, and says why', async () => {
     setup()
     await screen.findByRole('region', { name: 'Backlog, tickets' })
