@@ -434,7 +434,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - **Lines view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
 - **Way back:** the breadcrumb is the one way back (space, pages, this page, History). The screen has no Back to history or Back to page buttons. The restore button names the version it restores: "Restore version 3" (the From version).
-- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
+- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
 
 ### 5.9 Mention chip and notifications
 
