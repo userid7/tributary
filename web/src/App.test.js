@@ -42,7 +42,8 @@ describe('App', () => {
       await screen.findByRole('heading', { name: 'Tributary UI Showcase' }, { timeout: 25000 }),
     ).toBeTruthy()
 
-    const toggle = screen.getByRole('button', { name: /Switch to .* theme/ })
+    // The Showcase's own toggle comes first; the header-menu samples further down repeat the label.
+    const toggle = screen.getAllByRole('button', { name: /Switch to .* theme/ })[0]
     const initial = document.documentElement.getAttribute('data-theme') || 'light'
     await fireEvent.click(toggle)
     const next = document.documentElement.getAttribute('data-theme')
