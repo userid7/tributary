@@ -53,15 +53,17 @@ pub fn normalise_prefix(raw: &str) -> Result<String> {
     }
 }
 
-/// The space key in capitals without dashes, made valid and unique (`eng` is `ENG`; a second
-/// space whose key gives `ENG` too gets `ENG2`).
+/// The space key in capitals without dashes, kept whole when it has at most 4 characters and cut
+/// to its first 3 otherwise (`eng` is `ENG`, `engineering` is `ENG`), made valid and unique (a
+/// second space whose key gives `ENG` too gets `ENG2`).
 fn default_prefix(tx: &mut dyn Tx, space_key: &str) -> Result<String> {
-    let mut base: String = space_key
+    let all: Vec<char> = space_key
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_uppercase())
-        .take(10)
         .collect();
+    let keep = if all.len() <= 4 { all.len() } else { 3 };
+    let mut base: String = all.into_iter().take(keep).collect();
     if !base.starts_with(|c: char| c.is_ascii_uppercase()) {
         base.insert(0, 'S');
         base.truncate(10);
