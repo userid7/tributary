@@ -619,9 +619,9 @@ The built web app is embedded in the binary and served by `src/assets.rs`.
 - **Caching.** Files under `/assets/` have a content hash in the name: `Cache-Control: public, max-age=31536000, immutable`. `index.html` and every other path: `Cache-Control: no-cache`.
 - **Missing files.** A missing path under `/assets/` is `404` (so a stale chunk name after an upgrade fails cleanly instead of loading HTML as a script). Any other unknown path is the SPA's `index.html`, so the browser router can handle it.
 
-`trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
-
 ### First user
+
+`trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
 
 ### Config
 
@@ -633,8 +633,8 @@ Environment variables, each with a default:
 | `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
 | `TRIB_BASE_URL` | `http://` + `TRIB_BIND` | Public URL. Used for MCP hosts, email links and CSRF. An `https://` value also turns on `Secure` for the session cookie. |
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
-| `TRIB_SMTP_URL` | unset (email off; email is a later phase) | e.g. `smtps://user:pass@smtp.example.com:465` |
-| `TRIB_SMTP_FROM` | unset | Sender address |
+| `TRIB_SMTP_URL` | not read yet (email is a later phase, nothing sends mail today) | e.g. `smtps://user:pass@smtp.example.com:465` |
+| `TRIB_SMTP_FROM` | not read yet | Sender address |
 | `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop for the client IP in the audit log and login lockout |
 
 ### CLI
@@ -648,7 +648,7 @@ Environment variables, each with a default:
 | `trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]` | Reads Jira's "Export CSV (all fields)" and creates tickets in an existing space (section 17.7): types, statuses with their category, priorities, sprints, epics, sub-tasks, points, labels, custom fields, comments and attachment links, with Jira wiki markup turned into Markdown. Written as the matching user, or `--as` (default the oldest active site admin), with `via` "Jira import". Prints a report; safe to rerun; `--dry-run` writes nothing. |
 | `trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]` | Reads Taiga's project export (JSON) and creates tickets in an existing space (section 17.7): epics, stories, tasks as sub-tasks, issues as bugs, milestones as sprints, points, tags, custom attributes, comments and attachments (stored once by sha256, respecting `TRIB_MAX_UPLOAD_MB`), with `via` "Taiga import". Same report, rerun and `--dry-run` rules as the Jira import. |
 | `trib export obsidian <space-key> <dir>` | Writes the space as a vault: one `.md` per page in the tree's folders, attachments in `attachments/`, links in Obsidian form |
-| `trib version` | Print the version |
+| `trib --version` (or `-V`) | Prints `trib <version>`. `trib --help` prints the command list and `trib <command> --help` that command's usage, both on stdout with exit code 0; an unknown or incomplete command prints the list on stderr and exits 2 |
 
 TLS is out of scope. Run behind Caddy or nginx. The proxy must pass `Host` and `Origin` unchanged.
 
