@@ -320,7 +320,7 @@ Every component below has written states. "Default, hover, focus, active, disabl
 
 - Height 32 px on desktop (28 px "mini" inside figures, toasts and comment rows), **44 px tap target on touch** (R-03). Corners `--r-2`.
 - Every button has a visible hover state. A control that does not react to the pointer reads as broken.
-- Labels are verb + object: "Save page", "Create API key", "Restore this version". Never "Submit", "OK" or "Get started" (R-15).
+- Labels are verb + object: "Save page", "Create API key", "Restore version 3". Never "Submit", "OK" or "Get started" (R-15).
 - No arrows on buttons (R-08).
 
 ### 5.2 Header (app shell)
@@ -423,6 +423,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
 - **Raw view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
+- **Way back:** the breadcrumb is the one way back (space, pages, this page, History). The screen has no Back to history or Back to page buttons. The restore button names the version it restores: "Restore version 3" (the From version).
 - **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
 
 ### 5.9 Mention chip and notifications
@@ -470,7 +471,7 @@ Built in ticket 07: `MentionedIn` renders under `LinkedFrom` in `RightRail` (hid
 
 Login and "Choose a new password". Owner picked **Option A, column** on the canvas (board 01).
 - **No card.** One 360 px column on the `--surface` page, centred, starting about 96 px from the top (stacked from the top on phone).
-- Wordmark in Source Serif 4 600 at 32 px (`--font-wordmark`), "Your team's wiki." in `--ink-muted`, then a 1 px `--line` hairline.
+- Wordmark in Source Serif 4 600 at 32 px (`--font-wordmark`), "Your team's docs and tickets." in `--ink-muted`, then a 1 px `--line` hairline.
 - An h1 ("Log in" or "Choose a new password", 20 px, 600), the fields (44 px tall, labels above, 16 px text), one primary button full width. Navy appears only on that button and the focus ring.
 - The help line ("Forgot your password? Ask a site admin to reset it.") sits below its own hairline.
 - Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
@@ -488,7 +489,7 @@ Built in ticket 09:
 - Home after login is a shell for now: the bar with the person's name and Log out, the heading "Your spaces" and the empty message (site admin: "No spaces yet. Create the first space so your team has somewhere to write."; the button arrives with the spaces ticket).
 
 Fixed already:
-- Login shows the wordmark and one line: "Your team's wiki. Log in with the account a site admin made for you." No sign-up, no "keep me signed in" (sessions last 30 days).
+- Login shows the wordmark and one line: "Your team's docs and tickets. Log in with the account a site admin made for you." No sign-up, no "keep me signed in" (sessions last 30 days).
 - One message for a wrong username or password. Lockout names the time it ends. "Forgot your password? Ask a site admin to reset it." is always shown.
 - "Choose a new password" never asks for the current one, and only Log out and the theme toggle are reachable from it.
 
@@ -553,7 +554,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 ### 5.23 API keys and Connect an agent (M2)
 
 - **API keys** is a data table (§5.17) with three columns and the actions cell: **Key**, Created, Last used ("Never used" in `--ink-muted` until the first call), and Revoke. Revised 2026-12-19 (owner feedback, M2 01 board): the Key cell leads with a 28 px `--sunken` tile holding the key glyph (§4.5), then the key name (600) over one muted 13 px line "Agent: <client last seen>" (the client name without its version; for "mcp-remote" it adds ", the bridge Claude Desktop and T3 Code use"), or "No agent has connected yet" before the first call. The separate Client last seen column is gone. Revoke uses the inline confirm (§5.18): "Agents using <name> stop working at once. Their past edits keep the key mark that names <name>." One muted line under the table shows the key glyph and says "Your edits made with a key show [key] beside your name; pointing at it, tapping it or tabbing to it shows the key's name. "Agent" is the name the agent gave itself when it last connected; site admins see it in the audit log." **Connect an agent** is the one primary.
-- **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" (Search and read pages you can open; Create, edit and move pages you can edit; Comment, watch and read your notifications; Attach files to pages) and "It can't" (Delete anything; Manage users, groups or spaces), ending "Same permissions as you, never more." Attach files was added with M3 ticket 11.
+- **Connect an agent** is its own page under API keys. At the top an **agent scope** box (1 px `--line`, `--r-2`) lists "It can" (Search and read pages and tickets you can open; Create, edit and move pages you can edit; Create, update, move and comment on tickets you can edit; Attach files to pages; Comment on pages, watch them and read your notifications) and "It can't" (Delete anything; Manage users, groups or spaces), ending "Same permissions as you, never more." Attach files was added with M3 ticket 11.
 - **Four numbered steps** split by `--line` dividers, each with a 28 px Mono number square that turns `--sel-bg` / `--action` when done:
   1. Pick your agent: a choice group (§5.21) of the supported clients in SPEC §12.
   2. Name the key: defaults to the agent's name. The visible hint (never a tooltip) says the name is the agent's identity and everyone who can see your edits sees it in the key mark: "Made by <key name> with <your name>'s API key". After creation it becomes the secret reveal (§5.11) and repeats that sentence.
@@ -658,7 +659,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - **Interactive variant** (ticket view, phone ticket view): a button at button height (32 px, 44 px on touch) with a chevron after the name. Hover: inset 1 px `--line-strong` ring. Focus: the focus ring. Open: a menu of the space's statuses grouped by category, the current one checked. Saving: the new lozenge shows at once with the name and "Saving…" for screen readers (`aria-live`). Error: it goes back and a toast says "Status not changed. Check your connection and try again." Viewers get the plain lozenge.
 
 **Priority icon (`PriorityIcon`) and type icon (`TicketTypeIcon`)**
-- 16 px glyphs from §4.5. Priority: highest and high in `--del-ink` (9.12 / 9.28 on surface), medium, low and lowest in `--ink-muted`. Type: bug in `--del-ink`, the rest `--ink-muted`.
+- 16 px glyphs from §4.5. Wherever only the glyph shows (list, board card) it carries the name "Highest priority" for screen readers (`role="img"` and `aria-label`) and as a tooltip (the SVG `<title>`); beside a written name (the ticket fields) it is decorative. Priority: highest and high in `--del-ink` (9.12 / 9.28 on surface), medium, low and lowest in `--ink-muted`. Type: bug in `--del-ink`, the rest `--ink-muted`.
 - Always with an accessible name ("Highest priority", "Bug") and a `title`. On cards and rows the icon stands alone; in the field panel it sits before the word.
 
 **Board card (`TicketCard`)**
@@ -676,6 +677,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - **Phone:** one column at a time. Above it, a row of 44 px column tabs ("In progress 3") that scrolls sideways; the selected tab is `--sel-bg` with `--action` text. Cards move between columns through the status lozenge on the ticket, not by drag.
 
 **Sprint header (`SprintHeader`)**
+- **Header order on every ticket view (List, Board, Backlog, Epics):** breadcrumbs, then the heading (with its actions on the right), then the view tabs. List, Backlog and Epics use `TicketsHead` (heading in `--t-title`); the Board gets the same order through the sprint header below.
 - On the Board: breadcrumbs, then the sprint name as the `h1` (`--t-title`), then one `--t-ui` line in `--ink-muted`: clock icon and dates ("Dec 14 to Dec 25, 2026", with the dates in `--ink`), the goal, and "11 tickets · 9 of 30 points done". On the right: **Complete sprint** (secondary) and **Create ticket** (the screen's primary). Under it the Board / Backlog / List / Epics tabs (§4.7).
 - No active sprint: the `h1` is "All open tickets" and the line says "No sprint is running. Start one from the Backlog." with Backlog as a link.
 - Past its end date: the dates read "Ended Dec 25, 2026" in `--del-ink`; the word "Ended" carries the meaning, not the colour.
@@ -734,7 +736,7 @@ Every list and every data view has three states written out. Each one names the 
 | Search | "No pages match *deploy*. Try fewer words, or search all spaces." (A typo or a question with no exact match shows results with the notice line from 5.22 instead.) | "Searching…" in the results area | "Search failed. Your query is kept, try again." |
 | Quick switcher | Recent empty: "No recent pages yet. Open a space to create a page." No match: "No page titled *deploy*. Press Enter to search page text." | "Finding pages…" after 300 ms | "Couldn't load pages. Your query is kept, try again." + Try again |
 | Recent changes | "No changes yet. Edits by you and your team will show up here." | n/a | as above |
-| Inbox | "You're all caught up. Mentions of you, replies and changes to pages you watch show up here." | "Loading your notifications…" | "Couldn't load your notifications. Reload the page, or check that the server is running." + Load notifications again. Mark all read: "Not marked read. Check your connection and try again." |
+| Inbox | "You're all caught up. Nothing new since you last looked. Watch a page to hear when it changes." (the line under the heading already says what the inbox holds, so the empty state does not repeat it) | "Loading your notifications…" | "Couldn't load your notifications. Reload the page, or check that the server is running." + Load notifications again. Mark all read: "Not marked read. Check your connection and try again." |
 | Home unread block | Block hidden when nothing is unread | "Loading notifications…" inside the block | "Couldn't load your notifications. Your spaces and recent changes still work." + Try again |
 | Comments | "No comments yet. Ask a question or leave a note for the next reader." + the comment box | "Loading comments…"; "Posting…" on the button; "Saving…" when editing | "Couldn't load comments. Reload the page, or check that the server is running." + Load comments again. Posting: "Comment not posted. Your text is kept, try again." Editing: "Comment not saved. Your text is kept, try again." Empty box: "Write a comment first." |
 | Attachments | Section hidden when the page has no files (space admins: "No files on this page." with Show trashed files) | Upload row: "Uploading, 1.1 of 2.4 MB" with a progress bar | Too large: "Not attached: <name> is 180 MB. Files can be up to 25 MB on this wiki. Share a link to the file instead, or ask a site admin to raise the limit." Failed: "Couldn't upload <name>. The connection dropped partway. Check your connection and try again." + Try again |
