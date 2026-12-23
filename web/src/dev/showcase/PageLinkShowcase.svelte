@@ -27,6 +27,16 @@
     <div class="anchor"><Suggestions id="pl4" label={t.pageLinkList} avatars={false} status="error" errorText={t.pageLinkError} /></div>
   </div>
 
+  <h3>Missing [[link]] on a page: a link to New page for editors, plain text for viewers</h3>
+  <div class="content">
+    <p>
+      Editors see
+      <a class="wikilink wikilink-missing" href="/s/eng/new?title=Runbook%20draft" title={`Create the page "Runbook draft"`}>Runbook draft</a>
+      and viewers see
+      <span class="wikilink wikilink-missing" data-title="Runbook draft" title="No page has this title.">Runbook draft</span>.
+    </p>
+  </div>
+
   <h3>The editor with the picker (the dev server has no pages, so the picker shows its error text)</h3>
   {#if Editor}
     <Editor markdown="See " labels={t} spaceKey="showcase" />

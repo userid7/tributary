@@ -115,6 +115,44 @@ describe('PageContent', () => {
     expect(container.querySelector('[data-testid="rendered-mermaid"]')).toBeTruthy()
   })
 
+  describe('a missing [[wiki link]] (review finding Minor 12)', () => {
+    const html =
+      '<p>See <span class="wikilink wikilink-missing" data-title="No Such Page">No Such Page</span>, ' +
+      '<span class="wikilink wikilink-missing" data-title="Spaced out &amp; more">alias text</span> and ' +
+      '<span class="wikilink wikilink-missing" data-title="Secret" data-space="sec">Secret</span>.</p>'
+    const props = { html, createTitle: (t) => `Create the page "${t}"`, missingTitle: 'No page has this title.' }
+
+    it('is a link to New page with the title filled in, for people who can create pages', async () => {
+      const { container } = render(PageContent, { ...props, createIn: 'eng' })
+      await settle()
+      const links = container.querySelectorAll('a.wikilink-missing')
+      expect(links).toHaveLength(2)
+      expect(links[0].getAttribute('href')).toBe('/s/eng/new?title=No%20Such%20Page')
+      expect(links[0].textContent).toBe('No Such Page')
+      expect(links[0].getAttribute('title')).toBe('Create the page "No Such Page"')
+      // The shown text is the alias; the title in the link is the page's title.
+      expect(links[1].getAttribute('href')).toBe('/s/eng/new?title=Spaced%20out%20%26%20more')
+      expect(links[1].textContent).toBe('alias text')
+    })
+
+    it('leaves a link into another space as text: the page may exist there, hidden from you', async () => {
+      const { container } = render(PageContent, { ...props, createIn: 'eng' })
+      await settle()
+      const other = container.querySelector('span.wikilink-missing[data-space="sec"]')
+      expect(other).toBeTruthy()
+      expect(other.getAttribute('title')).toBe('No page has this title.')
+    })
+
+    it('is plain text for viewers (no createIn)', async () => {
+      const { container } = render(PageContent, props)
+      await settle()
+      expect(container.querySelector('a.wikilink-missing')).toBeNull()
+      const spans = container.querySelectorAll('span.wikilink-missing')
+      expect(spans).toHaveLength(3)
+      expect(spans[0].getAttribute('title')).toBe('No page has this title.')
+    })
+  })
+
   it('leaves heading, block, and footnote anchors intact and clickable', async () => {
     const html = `
       <h2 id="steps"><a id="^s1"></a>Steps</h2>

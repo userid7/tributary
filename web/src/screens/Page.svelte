@@ -81,7 +81,8 @@
       status = 'ready'
       // Comments come after the text has rendered, so they never join the first load.
       if (!PageComments) import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
-      if ((page.html.includes('<pre') || page.html.includes('class="mention"')) && !PageContent) {
+      const makesPages = page.role === 'admin' || page.role === 'editor'
+      if ((page.html.includes('<pre') || page.html.includes('class="mention"') || (makesPages && page.html.includes('wikilink-missing'))) && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
       if (railHas(page) && !RightRail) {
@@ -319,6 +320,9 @@
             loadingDiagramLabel={c.loadingDiagram}
             diagramErrorTitle={c.diagramError}
             closeDialogLabel={c.close}
+            createIn={canEdit ? params.key : undefined}
+            createTitle={c.createPageLink}
+            missingTitle={c.missingPage}
           />
         {:else}
           <div class="content">{@html page.html}</div>

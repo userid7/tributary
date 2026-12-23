@@ -494,6 +494,30 @@ describe('Page view', () => {
   })
 })
 
+describe('Missing wiki link on the page view', () => {
+  const html = '<p>Go to <span class="wikilink wikilink-missing" data-title="Release plan">Release plan</span>.</p>'
+  beforeEach(() => {
+    clearTreeCache()
+    clearToasts()
+    visit('/s/eng/p/7-deploys')
+  })
+
+  it('editors get a link that opens New page with the title filled in', async () => {
+    as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page({ html, role: 'editor' }) }))
+    render(App)
+    const link = await screen.findByRole('link', { name: 'Release plan' })
+    expect(link.getAttribute('href')).toBe('/s/eng/new?title=Release%20plan')
+    expect(link.classList.contains('wikilink-missing')).toBe(true)
+  })
+
+  it('viewers get plain text', async () => {
+    as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page({ html, role: 'viewer' }) }))
+    render(App)
+    expect(await screen.findByText('Release plan')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Release plan' })).toBeNull()
+  })
+})
+
 describe('New page', () => {
   const space = (role) => ({ key: 'eng', name: 'Engineering', description: '', role })
   beforeEach(() => clearTreeCache())

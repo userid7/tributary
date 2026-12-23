@@ -12,6 +12,10 @@
     loadingDiagramLabel = 'Rendering diagram...',
     diagramErrorTitle = 'Diagram error',
     closeDialogLabel = 'Close',
+    // The space key when the reader may create pages: a missing [[link]] then opens New page.
+    createIn = undefined,
+    createTitle = (title) => `Create the page "${title}"`,
+    missingTitle = 'No page has this title.',
   } = $props()
 
   let root = $state(null)
@@ -41,6 +45,27 @@
   $effect(() => {
     html
     markMentions(root, session.user?.username)
+  })
+
+  // A [[link]] to a page that does not exist: a link to New page with that title for people who can
+  // create pages, plain text for the rest. A link into another space stays text (the page may be
+  // there, out of sight). The look is the missing-link style of content.css either way.
+  $effect(() => {
+    html
+    if (!root) return
+    for (const el of root.querySelectorAll('span.wikilink-missing')) {
+      const title = el.dataset.title
+      if (!createIn || el.dataset.space || !title) {
+        el.title = missingTitle
+        continue
+      }
+      const a = document.createElement('a')
+      a.className = el.className
+      a.href = `/s/${encodeURIComponent(createIn)}/new?title=${encodeURIComponent(title)}`
+      a.title = createTitle(title)
+      a.textContent = el.textContent
+      el.replaceWith(a)
+    }
   })
 
   $effect(() => {

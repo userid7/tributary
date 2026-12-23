@@ -109,6 +109,15 @@
   text-underline-offset: 2px;
 }
 
+/* For people who can create pages the missing link is a link (to New page): same look, action colour on hover. */
+.content a.wikilink-missing {
+  color: var(--ink-muted);
+}
+
+.content a.wikilink-missing:hover {
+  color: var(--action-hover);
+}
+
 .content strong {
   font-weight: 600;
 }

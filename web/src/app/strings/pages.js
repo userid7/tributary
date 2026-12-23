@@ -30,6 +30,8 @@ export const content = {
   loadingDiagram: 'Rendering diagram…',
   diagramError: 'Diagram error',
   close: 'Close',
+  createPageLink: (title) => `Create the page "${title}"`,
+  missingPage: 'No page has this title.',
 }
 
 export const create = {

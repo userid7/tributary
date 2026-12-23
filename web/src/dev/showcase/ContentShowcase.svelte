@@ -7,7 +7,7 @@
       Links: <a class="wikilink" href="/p/Deploy-guide">Deploy guide</a>,
       <a class="wikilink" href="/p/Deploy-guide#rollback">Deploy guide &gt; Rollback</a>,
       <a class="wikilink" href="/ops/On-call-rota">On-call rota</a>, and missing links
-      <span class="wikilink wikilink-missing" data-title="Runbook draft">Runbook draft</span> or
+      <span class="wikilink wikilink-missing" data-title="Runbook draft">Runbook draft</span> (a link to New page for editors, see Page link picker) or
       <span class="wikilink wikilink-missing" data-title="Secret plan" data-space="sec">Secret plan</span>.
     </p>
     <p id="^para-1">
