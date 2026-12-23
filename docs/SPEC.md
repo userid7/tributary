@@ -612,6 +612,13 @@ Every response (API JSON, embedded assets, the SPA fallback, errors) has:
 
 ### First user
 
+### Web assets (review finding M10)
+
+The built web app is embedded in the binary and served by `src/assets.rs`.
+- **Precompressed at build time.** A small Vite plugin (`web/scripts/precompress.js`, `node:zlib`, no package) writes `<file>.gz` next to every emitted `.js`, `.css`, `.svg` and `.html` file over 1 KB. The server never compresses per request. When the request's `Accept-Encoding` allows gzip (listed and not `q=0`) and a `.gz` exists, it sends that with `Content-Encoding: gzip`; a file that has a `.gz` always carries `Vary: Accept-Encoding`. Brotli is not built.
+- **Caching.** Files under `/assets/` have a content hash in the name: `Cache-Control: public, max-age=31536000, immutable`. `index.html` and every other path: `Cache-Control: no-cache`.
+- **Missing files.** A missing path under `/assets/` is `404` (so a stale chunk name after an upgrade fails cleanly instead of loading HTML as a script). Any other unknown path is the SPA's `index.html`, so the browser router can handle it.
+
 `trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
 
 ### Config
