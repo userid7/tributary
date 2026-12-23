@@ -20,6 +20,7 @@
   let burnStatus = $state('loading') // loading, ready, error, notstarted, nodates
   let rows = $state([])
   let rowsStatus = $state('loading') // loading, ready, error
+  let rowsCause = $state('')
   let completeOpen = $state(false)
 
   let enc = $derived(encodeURIComponent(spaceKey))
@@ -45,6 +46,7 @@
     rowsStatus = 'loading'
     const res = await fetchTickets(spaceKey, { sprint: String(sprintId), category: 'all' })
     rows = res.tickets ?? []
+    rowsCause = res.cause ?? ''
     rowsStatus = res.ok ? 'ready' : 'error'
   }
 
@@ -81,7 +83,7 @@
     {#if rowsStatus === 'loading'}
       <Loading variant="rows" label={t.loading} />
     {:else if rowsStatus === 'error'}
-      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: loadRows }} />
+      <ErrorState title={t.errorTitle} cause={rowsCause || t.error} action={{ label: t.retry, onclick: loadRows }} />
     {:else if rows.length === 0}
       <EmptyState cause={t.empty} />
     {:else}

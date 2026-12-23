@@ -16,7 +16,7 @@ const burn = { unit: 'points', total: 12, days: [{ date: '2026-12-14', remaining
 
 let calls
 
-function open({ id = 7, role = 'editor', sprints = [sprint(), planned], burndown = () => json(200, burn), post } = {}) {
+function open({ id = 7, role = 'editor', sprints = [sprint(), planned], burndown = () => json(200, burn), tickets, post } = {}) {
   session.status = 'in'
   session.user = me
   calls = []
@@ -29,6 +29,7 @@ function open({ id = 7, role = 'editor', sprints = [sprint(), planned], burndown
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses: [todo, done] })
     if (url === '/api/spaces/eng/sprints' && method === 'GET') return json(200, { sprints })
     if (/\/sprints\/\d+\/burndown$/.test(url)) return burndown(url)
+    if (url.startsWith('/api/spaces/eng/tickets?') && tickets) return tickets()
     if (url.startsWith('/api/spaces/eng/tickets?')) return json(200, { tickets: [t(1), t(2, done), t(3)], next_cursor: null })
     if (method === 'POST' && post) return post(url, init.body ? JSON.parse(init.body) : undefined)
     return json(404, { code: 'not_found', message: 'x' })
@@ -52,12 +53,18 @@ describe('Sprint report', () => {
     expect(container.querySelector('path.actual')).toBeTruthy()
     expect(container.querySelector('path.ideal')).toBeTruthy()
     expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/sprints/7/burndown')
-    expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/tickets?sprint=7&category=all&limit=200')
+    expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/tickets?sprint=7&limit=200')
     const hidden = screen.getByRole('table', { name: 'Burndown data' })
     expect(within(hidden).getAllByRole('row').length).toBe(4)
     const list = await screen.findByRole('table', { name: 'Tickets in this sprint' })
     expect(within(list).getByRole('link', { name: 'Ticket 2' }).getAttribute('href')).toBe('/s/eng/t/2')
     expect(screen.getByRole('link', { name: 'Back to the Backlog' }).getAttribute('href')).toBe('/s/eng/tickets/backlog')
+  })
+
+  it('a rejected ticket list names the server cause, not the network', async () => {
+    open({ tickets: () => json(422, { code: 'invalid', message: 'The category is todo, in_progress, done or open.' }) })
+    expect(await screen.findByText('The category is todo, in_progress, done or open.')).toBeTruthy()
+    expect(screen.queryByText(/check that the server is running/)).toBeNull()
   })
 
   it('a planned sprint says it has not started and asks for no burndown', async () => {
