@@ -5,6 +5,10 @@ use crate::store::sqlite::Db;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
+    /// `trib --version`.
+    Version,
+    /// `trib --help` or `trib <command> --help`: the text to print, exit 0.
+    Help(&'static str),
     Serve,
     UserCreate {
         username: String,
@@ -44,8 +48,6 @@ pub struct Config {
     pub bind: String,
     pub base_url: String,
     pub max_upload_mb: u64,
-    pub smtp_url: Option<String>,
-    pub smtp_from: Option<String>,
     pub trust_proxy: bool,
 }
 
@@ -72,8 +74,6 @@ impl Config {
             }
             None => 25,
         };
-        let smtp_url = non_empty("TRIB_SMTP_URL");
-        let smtp_from = non_empty("TRIB_SMTP_FROM");
         let trust_proxy = non_empty("TRIB_TRUST_PROXY").as_deref() == Some("1");
 
         Ok(Self {
@@ -81,8 +81,6 @@ impl Config {
             bind,
             base_url,
             max_upload_mb,
-            smtp_url,
-            smtp_from,
             trust_proxy,
         })
     }
@@ -99,6 +97,12 @@ where
         .map(|a| a.as_ref().to_string())
         .collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if matches!(args.as_slice(), ["--version"] | ["-V"]) {
+        return Ok(Command::Version);
+    }
+    if let Some(at) = args.iter().position(|a| matches!(*a, "--help" | "-h")) {
+        return Ok(Command::Help(usage_for(&args[..at])));
+    }
     match args.as_slice() {
         ["serve"] => Ok(Command::Serve),
         ["user", "create", rest @ ..] => {
@@ -209,15 +213,93 @@ fn parse_tracker(tracker: Tracker, rest: &[&str]) -> Result<Command, ()> {
     })
 }
 
+const USAGE: &str = "\
+usage: trib <command> [options]
+
+commands:
+  serve                       run the server
+  user create                 make a user
+  user reset-password         give a user a new temporary password
+  user deactivate             turn a user off
+  import obsidian             import a folder of Markdown notes
+  import jira                 import a Jira CSV export
+  import taiga                import a Taiga project export
+
+Run `trib <command> --help` for one command, `trib --version` for the version.";
+
+const SERVE_USAGE: &str = "\
+usage: trib serve
+
+Runs migrations, then serves the wiki. Settings come from environment variables:
+  TRIB_DATA_DIR        data folder (default ./data)
+  TRIB_BIND            listen address (default 127.0.0.1:8080)
+  TRIB_BASE_URL        public address; https:// makes the login cookie Secure
+  TRIB_MAX_UPLOAD_MB   largest attachment (default 25)
+  TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy";
+
+const USER_CREATE_USAGE: &str = "\
+usage: trib user create [--site-admin] [--display-name <name>] <username>
+
+Makes a user. It asks for the password (or reads one line from a pipe).
+  --site-admin            make the user a site admin
+  --display-name <name>   the name shown to others (default: the username)";
+
+const USER_RESET_USAGE: &str = "\
+usage: trib user reset-password <username>
+
+Sets a new random temporary password, prints it once, and ends the user's sessions.
+The user must choose a new password at the next login.";
+
+const USER_DEACTIVATE_USAGE: &str = "\
+usage: trib user deactivate <username>
+
+Turns the user off and ends their sessions. The last active site admin cannot be deactivated.";
+
+const IMPORT_OBSIDIAN_USAGE: &str = "\
+usage: trib import obsidian <vault-dir> --space <key> [--as <username>]
+
+Imports the Markdown notes of a vault into an existing space.
+  --space <key>      the space to import into
+  --as <username>    the user the pages are saved as";
+
+const IMPORT_TRACKER_USAGE: &str = "\
+usage: trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]
+       trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]
+
+Imports tickets into a space where tickets are on.
+  --space <key>      the space to import into
+  --as <username>    the user the tickets are saved as
+  --users <map.csv>  maps the tracker's user names to usernames
+  --dry-run          report what would happen and change nothing";
+
+/// The help text for the command named by `words` (the arguments before `--help`).
+fn usage_for(words: &[&str]) -> &'static str {
+    match words {
+        ["serve", ..] => SERVE_USAGE,
+        ["user", "create", ..] => USER_CREATE_USAGE,
+        ["user", "reset-password", ..] => USER_RESET_USAGE,
+        ["user", "deactivate", ..] => USER_DEACTIVATE_USAGE,
+        ["import", "obsidian", ..] => IMPORT_OBSIDIAN_USAGE,
+        ["import", "jira" | "taiga", ..] => IMPORT_TRACKER_USAGE,
+        _ => USAGE,
+    }
+}
+
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
-        eprintln!(
-            "usage: trib serve | trib user create [--site-admin] [--display-name <name>] <username> | trib user reset-password <username> | trib user deactivate <username> | trib import obsidian <vault-dir> --space <key> [--as <username>] | trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run] | trib import taiga <project-export.json> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]"
-        );
+        eprintln!("{USAGE}");
         return 2;
     };
 
     match cmd {
+        Command::Version => {
+            println!("trib {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        Command::Help(text) => {
+            println!("{text}");
+            0
+        }
         Command::UserCreate {
             username,
             display_name,
@@ -490,6 +572,18 @@ fn deactivate_user(db: &Db, username: &str) -> crate::domain::Result<()> {
     })
 }
 
+fn is_loopback_bind(bind: &str) -> bool {
+    bind.parse::<std::net::SocketAddr>()
+        .map_or_else(|_| bind.starts_with("localhost:"), |a| a.ip().is_loopback())
+}
+
+/// Plain http on a reachable address: login works (the cookie is not Secure) but nothing is encrypted.
+fn plain_http_warning(cfg: &Config) -> Option<&'static str> {
+    (cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
+        "warning: TRIB_BASE_URL is http:// and the server listens on a non-loopback address. Browsers on other machines can log in, but passwords and pages travel unencrypted. Put Tributary behind HTTPS and set TRIB_BASE_URL to the https:// address.",
+    )
+}
+
 fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
     let db_path = cfg.data_dir.join("tributary.db");
     let db = Db::open(&db_path)?;
@@ -502,16 +596,17 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
 
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
-        let smtp_configured = cfg.smtp_url.is_some() && cfg.smtp_from.is_some();
         eprintln!(
-            "trib listening on http://{} (base_url={}, data={}, max_upload_mb={}, trust_proxy={}, smtp={})",
+            "trib listening on http://{} (base_url={}, data={}, max_upload_mb={}, trust_proxy={})",
             cfg.bind,
             cfg.base_url,
             cfg.data_dir.display(),
             cfg.max_upload_mb,
-            cfg.trust_proxy,
-            smtp_configured
+            cfg.trust_proxy
         );
+        if let Some(w) = plain_http_warning(&cfg) {
+            eprintln!("{w}");
+        }
         let app = api::router_with_files(
             db,
             api::ApiConfig {
@@ -528,9 +623,9 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
         )
         .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await?;
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
         Ok(())
     })
 }
@@ -548,7 +643,50 @@ mod tests {
         assert_eq!(parse_command(["trib", "user"]), Err(()));
         assert_eq!(parse_command(["trib", "user", "create"]), Err(()));
         assert_eq!(parse_command(["trib", "serve", "extra"]), Err(()));
-        assert_eq!(parse_command(["trib", "--help"]), Err(()));
+        // Bare `trib` is a usage error (exit 2); asking for help is not.
+    }
+
+    #[test]
+    fn version_and_help_parse() {
+        assert_eq!(parse_command(["trib", "--version"]), Ok(Command::Version));
+        assert_eq!(parse_command(["trib", "-V"]), Ok(Command::Version));
+        assert_eq!(parse_command(["trib", "--help"]), Ok(Command::Help(USAGE)));
+        assert_eq!(parse_command(["trib", "-h"]), Ok(Command::Help(USAGE)));
+        assert_eq!(
+            parse_command(["trib", "serve", "--help"]),
+            Ok(Command::Help(SERVE_USAGE))
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "create", "--help"]),
+            Ok(Command::Help(USER_CREATE_USAGE))
+        );
+        assert_eq!(
+            parse_command(["trib", "import", "taiga", "--help"]),
+            Ok(Command::Help(IMPORT_TRACKER_USAGE))
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "--help"]),
+            Ok(Command::Help(USAGE))
+        );
+        assert_eq!(parse_command(["trib", "bogus"]), Err(()));
+    }
+
+    #[test]
+    fn plain_http_warning_only_for_http_on_a_reachable_bind() {
+        let cfg = |bind: &str, base: &str| {
+            Config::from_lookup(|k| match k {
+                "TRIB_BIND" => Some(bind.into()),
+                "TRIB_BASE_URL" => Some(base.into()),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "http://wiki.lan:8080")).is_some());
+        assert!(plain_http_warning(&cfg("192.168.1.5:8080", "http://wiki.lan")).is_some());
+        assert!(plain_http_warning(&cfg("127.0.0.1:8080", "http://127.0.0.1:8080")).is_none());
+        assert!(plain_http_warning(&cfg("[::1]:8080", "http://localhost:8080")).is_none());
+        assert!(plain_http_warning(&cfg("localhost:8080", "http://localhost:8080")).is_none());
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "https://wiki.example.com")).is_none());
     }
 
     #[test]
@@ -681,8 +819,6 @@ mod tests {
         assert_eq!(cfg.bind, "127.0.0.1:8080");
         assert_eq!(cfg.base_url, "http://127.0.0.1:8080");
         assert_eq!(cfg.max_upload_mb, 25);
-        assert_eq!(cfg.smtp_url, None);
-        assert_eq!(cfg.smtp_from, None);
         assert!(!cfg.trust_proxy);
     }
 
@@ -693,8 +829,6 @@ mod tests {
             ("TRIB_BIND", "0.0.0.0:9000"),
             ("TRIB_BASE_URL", "https://wiki.example.com"),
             ("TRIB_MAX_UPLOAD_MB", "50"),
-            ("TRIB_SMTP_URL", "smtps://mail.example.com:465"),
-            ("TRIB_SMTP_FROM", "wiki@example.com"),
             ("TRIB_TRUST_PROXY", "1"),
         ]);
         let cfg = Config::from_lookup(|k| env.get(k).map(|v| (*v).to_string())).unwrap();
@@ -702,11 +836,6 @@ mod tests {
         assert_eq!(cfg.bind, "0.0.0.0:9000");
         assert_eq!(cfg.base_url, "https://wiki.example.com");
         assert_eq!(cfg.max_upload_mb, 50);
-        assert_eq!(
-            cfg.smtp_url.as_deref(),
-            Some("smtps://mail.example.com:465")
-        );
-        assert_eq!(cfg.smtp_from.as_deref(), Some("wiki@example.com"));
         assert!(cfg.trust_proxy);
 
         let bad = Config::from_lookup(|k| match k {

@@ -151,7 +151,7 @@ Stop the server and copy the whole data folder (`TRIB_DATA_DIR`). Keep the `trib
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
 | `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop |
 
-Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` and `Origin` through unchanged.
+Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` and `Origin` through unchanged. Set `TRIB_BASE_URL` to the `https://` address: that turns on the `Secure` flag of the login cookie. Over plain `http://` on another machine login still works, but passwords and pages travel unencrypted, and the server logs a warning at startup.
 
 ## How it is built
 

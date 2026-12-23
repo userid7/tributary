@@ -51,6 +51,10 @@ Codex, Antigravity, T3 Code and other clients are on the Connect an agent page; 
 - Ask the agent to call `list_spaces`. It should list the spaces you can open.
 - Profile, API keys shows Last used and the client name the agent announced.
 
+## When a tool fails
+
+A failed tool call (not found, no access, bad input, a page that changed since you read it) comes back as a normal result with `isError: true` and the reason as text, so the agent can read it and try again. A stale `base_version` names the current version in the text and in `structuredContent` (`{"current": 3}`). Only an unknown tool or a bad key is a protocol error. The server announces itself as `tributary` with the crate version.
+
 ## Revoke
 
 Profile, API keys, Revoke. The agent stops working at once, and the pages it edited keep their "via" label. One key per agent keeps the client name and the audit log accurate.

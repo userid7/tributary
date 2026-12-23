@@ -175,7 +175,7 @@ mod tests {
     use crate::domain::comments::{create_comment, delete_comment};
     use crate::domain::pages::{create_page, delete_page};
     use crate::domain::spaces::delete_space;
-    use crate::mcp::tests::{Fixture, fixture, mcp};
+    use crate::mcp::tests::{Fixture, failure, fixture, mcp};
 
     async fn call(f: &Fixture, tool: &str, args: Value) -> (StatusCode, Value) {
         let body = json!({
@@ -246,7 +246,7 @@ mod tests {
             json!({ "page_id": eng_page.0, "markdown": "Too deep", "parent_id": reply_id }),
         )
         .await;
-        assert_eq!(nested["error"]["code"], -32602);
+        failure(&nested);
 
         // Soft-delete Alice's parent -> stays as {deleted: true} with Bob's live reply.
         f.db.write(move |tx| {
@@ -284,14 +284,14 @@ mod tests {
         let (_, missing) = call(&f, "list_comments", json!({ "page_id": 99999 })).await;
         for id in [ops_page.0, deleted_page.0, archived_page.0, 99999] {
             let (_, r1) = call(&f, "list_comments", json!({ "page_id": id })).await;
-            assert_eq!(r1["error"], missing["error"], "list_comments id={id}");
+            assert_eq!(r1["result"], missing["result"], "list_comments id={id}");
             let (_, r2) = call(
                 &f,
                 "add_comment",
                 json!({ "page_id": id, "markdown": "hi" }),
             )
             .await;
-            assert_eq!(r2["error"], missing["error"], "add_comment id={id}");
+            assert_eq!(r2["result"], missing["result"], "add_comment id={id}");
         }
 
         // Empty comment is rejected.
@@ -301,7 +301,7 @@ mod tests {
             json!({ "page_id": eng_page.0, "markdown": "   " }),
         )
         .await;
-        assert_eq!(empty["error"]["code"], -32602);
+        failure(&empty);
 
         // Mentioning an accessible user notifies with Mention; inaccessible returns in mentions_without_access.
         f.db.write(|tx| {

@@ -484,6 +484,8 @@ pub enum StatusRef {
     Name(String),
 }
 
+pub const NO_SUCH_STATUS: &str = "There is no such status in this space.";
+
 fn resolve_status<'a>(statuses: &'a [TicketStatus], r: &StatusRef) -> Result<&'a TicketStatus> {
     match r {
         StatusRef::Id(id) => statuses.iter().find(|s| s.id == *id),
@@ -491,7 +493,7 @@ fn resolve_status<'a>(statuses: &'a [TicketStatus], r: &StatusRef) -> Result<&'a
             .iter()
             .find(|s| s.name.eq_ignore_ascii_case(n.trim())),
     }
-    .ok_or(Error::Invalid("There is no such status in this space."))
+    .ok_or(Error::Invalid(NO_SUCH_STATUS))
 }
 
 /// `YYYY-MM-DD` and a real calendar day.

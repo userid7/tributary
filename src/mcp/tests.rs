@@ -82,6 +82,16 @@ pub(super) async fn mcp(
     )
 }
 
+/// The text of a tool failure: asserts the reply is an `isError` tool result, not a JSON-RPC error.
+pub(super) fn failure(res: &Value) -> &str {
+    assert!(
+        res["error"].is_null(),
+        "protocol error, not a tool result: {res}"
+    );
+    assert_eq!(res["result"]["isError"], true, "{res}");
+    res["result"]["content"][0]["text"].as_str().unwrap()
+}
+
 fn initialize(client: &str, version: &str) -> Value {
     json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -105,6 +115,15 @@ async fn initialize_lists_and_calls_list_spaces_as_the_key_owner() {
     let (status, init, _) = mcp(&f.app, key, &[], initialize("claude-code", "2.1")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(init["result"]["instructions"], crate::mcp::SKILL);
+    assert_eq!(
+        init["result"]["serverInfo"]["name"],
+        json!("tributary"),
+        "{init}"
+    );
+    assert_eq!(
+        init["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
 
     let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
     let (_, tools, _) = mcp(&f.app, key, &[], list).await;

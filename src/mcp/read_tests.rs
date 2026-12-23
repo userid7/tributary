@@ -11,6 +11,7 @@ use crate::domain::auth::{Client, create_user};
 use crate::domain::pages::{create_page, delete_page, update_page};
 use crate::domain::spaces::{Role, create_space, delete_space, set_member_role};
 use crate::domain::tokens::create_token;
+use crate::mcp::tests::failure;
 use crate::store::sqlite::Db;
 
 const PW: &str = "correct horse battery";
@@ -415,14 +416,8 @@ async fn hidden_spaces_deleted_pages_and_missing_ids_look_identical() {
         json!({ "page_id": PageId(99999).0 }),
     )
     .await;
-    let not_found_err = baseline["error"].clone();
-    assert_eq!(not_found_err["code"], -32602);
-    assert!(
-        not_found_err["message"]
-            .as_str()
-            .unwrap()
-            .contains("Not found")
-    );
+    let not_found_err = baseline["result"].clone();
+    assert!(failure(&baseline).contains("Not found"));
 
     // Every page_id tool returns the exact same not-found error for hr, deleted page, deleted space, missing id.
     for id in [w.hr_secret_id, w.deleted_id, w.old_page_id, 99999] {
@@ -434,7 +429,7 @@ async fn hidden_spaces_deleted_pages_and_missing_ids_look_identical() {
         ] {
             let (status, res) = call_tool(&w.app, &w.bob_key, tool, args).await;
             assert_eq!(status, StatusCode::OK, "{tool} id={id}");
-            assert_eq!(res["error"], not_found_err, "{tool} id={id}");
+            assert_eq!(res["result"], not_found_err, "{tool} id={id}");
         }
     }
 
@@ -454,7 +449,7 @@ async fn hidden_spaces_deleted_pages_and_missing_ids_look_identical() {
         ),
     ] {
         let (_, res) = call_tool(&w.app, &w.bob_key, tool, args).await;
-        assert_eq!(res["error"], not_found_err, "{tool}");
+        assert_eq!(res["result"], not_found_err, "{tool}");
     }
 
     // search and recent_changes return nothing from hidden or deleted spaces.
@@ -514,13 +509,6 @@ async fn invalid_inputs_return_clear_error_messages() {
     ] {
         let (status, res) = call_tool(&w.app, &w.bob_key, tool, args).await;
         assert_eq!(status, StatusCode::OK, "{tool}");
-        assert_eq!(res["error"]["code"], -32602, "{tool}: {res}");
-        assert!(
-            !res["error"]["message"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty(),
-            "{tool}: empty error message"
-        );
+        assert!(!failure(&res).is_empty(), "{tool}: empty error message");
     }
 }

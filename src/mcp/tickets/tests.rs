@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::domain::auth::Client;
 use crate::domain::spaces::{Role, set_member_role};
 use crate::domain::tickets;
-use crate::mcp::tests::{Fixture, fixture, mcp};
+use crate::mcp::tests::{Fixture, failure, fixture, mcp};
 
 /// Bob (the key's owner) is a viewer in `eng` until `editor` raises him; tickets are on in `eng`.
 async fn world(role: Role) -> Fixture {
@@ -86,31 +86,32 @@ async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
         json!({ "ticket": "ENG-1", "clear": ["title"] }),
     )
     .await;
-    assert!(
-        bad["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Cannot clear")
-    );
+    assert!(failure(&bad).contains("Cannot clear"));
     let bad = call(
         &f,
         "update_ticket",
         json!({ "ticket": "ENG-1", "status": "Nope" }),
     )
     .await;
-    assert!(bad["error"]["message"].is_string());
+    // A wrong status name lists the valid ones.
+    assert!(
+        failure(&bad).contains("Use one of: To do, In progress, In review, Done"),
+        "{bad}"
+    );
+    let bad = call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "T", "status": "Nope" }),
+    )
+    .await;
+    assert!(failure(&bad).contains("Use one of:"), "{bad}");
     let bad = call(
         &f,
         "update_ticket",
         json!({ "ticket": "ENG-77", "priority": "low" }),
     )
     .await;
-    assert!(
-        bad["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Not found")
-    );
+    assert!(failure(&bad).starts_with("Not found"));
 
     // read_page by key and by id return the same ticket block.
     let by_key = call(&f, "read_page", json!({ "ticket": "ENG-1" })).await;
@@ -119,7 +120,7 @@ async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
     let by_id = call(&f, "read_page", json!({ "page_id": id })).await;
     assert_eq!(fields(&by_id)["key"], "ENG-1");
     let both = call(&f, "read_page", json!({ "ticket": "ENG-1", "page_id": id })).await;
-    assert!(both["error"].is_object());
+    failure(&both);
 
     // A plain page has no ticket block.
     let page = call(
@@ -215,26 +216,14 @@ async fn a_viewer_key_reads_but_cannot_write_tickets() {
         json!({ "space_key": "eng", "title": "No" }),
     )
     .await;
-    assert!(
-        made["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Forbidden"),
-        "{made}"
-    );
+    assert!(failure(&made).starts_with("Forbidden"), "{made}");
     let upd = call(
         &f,
         "update_ticket",
         json!({ "ticket": "ENG-1", "priority": "high" }),
     )
     .await;
-    assert!(
-        upd["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Forbidden"),
-        "{upd}"
-    );
+    assert!(failure(&upd).starts_with("Forbidden"), "{upd}");
     let read = call(&f, "read_page", json!({ "ticket": "ENG-1" })).await;
     assert_eq!(fields(&read)["key"], "ENG-1");
     let list = call(&f, "list_tickets", json!({ "space_key": "eng" })).await;
@@ -247,12 +236,7 @@ async fn a_viewer_key_reads_but_cannot_write_tickets() {
     );
     // No role in `ops`: the same answer as a space that does not exist.
     let ops = call(&f, "list_tickets", json!({ "space_key": "ops" })).await;
-    assert!(
-        ops["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Not found")
-    );
+    assert!(failure(&ops).starts_with("Not found"));
 }
 
 #[tokio::test]
@@ -359,11 +343,48 @@ async fn an_agent_lists_sprints_and_names_sprints_and_fields() {
         json!({ "ticket": "ENG-1", "fields": { "Estimate": "many" } }),
     ] {
         let bad = call(&f, "update_ticket", args.clone()).await;
-        assert!(bad["error"]["message"].is_string(), "{args} {bad}");
+        assert!(!failure(&bad).is_empty(), "{args} {bad}");
     }
 
     // A viewer key still reads sprints.
     let v = world(Role::Viewer).await;
     let list = call(&v, "list_sprints", json!({ "space_key": "eng" })).await;
     assert!(list["result"]["structuredContent"]["sprints"].is_array());
+}
+
+#[tokio::test]
+async fn list_ticket_fields_and_list_people_say_what_a_space_accepts() {
+    let f = world(Role::Viewer).await;
+    let res = call(&f, "list_ticket_fields", json!({ "space_key": "eng" })).await;
+    let setup = &res["result"]["structuredContent"];
+    assert_eq!(
+        setup["statuses"][0],
+        json!({ "name": "To do", "category": "todo" })
+    );
+    assert!(
+        setup["types"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("subtask"))
+    );
+    assert!(
+        setup["priorities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("medium"))
+    );
+    assert!(setup["fields"].is_array());
+    failure(&call(&f, "list_ticket_fields", json!({ "space_key": "ops" })).await);
+
+    let res = call(
+        &f,
+        "list_people",
+        json!({ "space_key": "eng", "query": "ali" }),
+    )
+    .await;
+    assert_eq!(
+        res["result"]["structuredContent"]["people"][0]["username"],
+        "alice"
+    );
+    failure(&call(&f, "list_people", json!({ "space_key": "ops" })).await);
 }

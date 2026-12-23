@@ -224,6 +224,7 @@ mod tests {
     use crate::domain::pages::{create_page, delete_page};
     use crate::domain::spaces::{Role, create_space, set_member_role};
     use crate::domain::tokens::create_token;
+    use crate::mcp::tests::failure;
     use crate::store::sqlite::Db;
 
     const PW: &str = "correct horse battery";
@@ -403,13 +404,8 @@ mod tests {
         // no role, a trashed page and a missing page all look the same
         for (key, id) in [(&no_key, page), (&vw_key, trashed_page), (&vw_key, 999)] {
             let res = list(&app, key, id).await;
-            assert_eq!(res["error"]["code"], -32602, "{res}");
-            assert!(
-                res["error"]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Not found")
-            );
+            failure(&res);
+            assert!(failure(&res).contains("Not found"));
         }
     }
 
@@ -543,9 +539,9 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(res["error"]["code"], -32602, "{res}");
+        failure(&res);
         assert_eq!(
-            res["error"]["message"],
+            failure(&res),
             "Forbidden: your role in this space is viewer. Ask a space admin for the editor role."
         );
 
@@ -562,13 +558,8 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(res["error"]["code"], -32602, "{res}");
-            assert!(
-                res["error"]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Not found")
-            );
+            failure(&res);
+            assert!(failure(&res).contains("Not found"));
         }
 
         // Bad filename refused by prepare_upload before base64 decoding
@@ -584,8 +575,8 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(res["error"]["code"], -32602, "{bad:?}: {res}");
-            assert_eq!(res["error"]["message"], "Give the file a name.", "{bad:?}");
+            failure(&res);
+            assert_eq!(failure(&res), "Give the file a name.", "{bad:?}");
         }
         assert_eq!(blob_count(&s), 0);
     }
@@ -606,9 +597,10 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(res["error"]["code"], -32602, "{bad:?}: {res}");
+            failure(&res);
             assert_eq!(
-                res["error"]["message"], "content_base64 is not valid base64.",
+                failure(&res),
+                "content_base64 is not valid base64.",
                 "{bad:?}"
             );
         }
@@ -625,8 +617,8 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(res["error"]["code"], -32602, "{empty:?}: {res}");
-            assert_eq!(res["error"]["message"], "The file is empty.");
+            failure(&res);
+            assert_eq!(failure(&res), "The file is empty.");
         }
         assert_eq!(blob_count(&s), 0);
     }
@@ -671,8 +663,8 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(res["error"]["code"], -32602, "{res}");
-            let msg = res["error"]["message"].as_str().unwrap();
+            failure(&res);
+            let msg = failure(&res);
             assert!(msg.contains("1 MiB"), "{msg}");
             assert!(
                 msg.contains(&format!(
@@ -697,12 +689,7 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(res["error"]["code"], -32602, "{res}");
-        assert!(
-            res["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("10 bytes")
-        );
+        failure(&res);
+        assert!(failure(&res).contains("10 bytes"));
     }
 }
