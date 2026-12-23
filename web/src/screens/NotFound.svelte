@@ -3,7 +3,7 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { home as h } from '../app/strings/spaces.js'
+  import { home as h } from '../app/strings/home.js'
   import { bar } from '../app/strings/bar.js'
   import { notFound as t } from '../app/strings/notFound.js'
 

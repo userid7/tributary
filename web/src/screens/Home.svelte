@@ -9,7 +9,7 @@
   import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { notices } from '../app/notifications.svelte.js'
-  import { home as t } from '../app/strings/spaces.js'
+  import { home as t } from '../app/strings/home.js'
   import { recent as rt } from '../app/strings/recent.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/bar.js'

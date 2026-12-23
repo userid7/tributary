@@ -3,7 +3,6 @@
   import SpaceTree from '../parts/SpaceTree.svelte'
   import SpaceHome from '../parts/SpaceHome.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { session, logOut } from '../app/session.svelte.js'
@@ -56,7 +55,7 @@
     {:else if status === 'missing'}
       <EmptyState title={t.notFoundTitle} cause={t.notFound} action={{ label: t.home, href: '/' }} />
     {:else if status === 'error'}
-      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />
+      {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}<ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />{/await}
     {:else}
       <SpaceHome {space} {pages} />
     {/if}
