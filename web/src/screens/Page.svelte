@@ -1,4 +1,5 @@
 <script>
+  import { setDetail } from '../app/titleDetail.svelte.js'
   import { tick } from 'svelte'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
@@ -246,6 +247,11 @@
       gone = true
       stop?.()
     }
+  })
+
+  // The tab title names the page.
+  $effect(() => {
+    if (page) setDetail(page.title)
   })
 </script>
 

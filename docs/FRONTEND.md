@@ -452,6 +452,10 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Tokens & Strings:** `tokens.css` adds `--picker-max-h` (240 px); `strings/pages.js` adds `pageView.moveTo`; `strings/move.js` holds all lazy `MoveDialog` and `TreePicker` strings so other screens do not grow.
 - **Showcase:** `dev/showcase/MoveShowcase.svelte` (interactive `MoveDialog` in ready, loading, tree error, and refused-move states, plus inline `TreePicker` states).
 
+### Built (`web/`, review fixes: shell)
+
+- **Tab titles (M5):** `app/title.svelte.js` (loaded by `App.svelte` with `import()` right after mount, so the main chunk stays small) turns the route into `document.title` (DESIGN 4.7); `titleParts(path, { space, detail })` is the pure part and is unit-tested. The space name comes from `spaceInfo` (the sidebar's cached `GET /api/spaces/{key}`; `loadSpaceInfo` now shares one request between the sidebar and the title). Page, EditPage, History, Diff and Ticket call `setDetail(...)` from `app/titleDetail.svelte.js` (tiny, tied to the path it was set on). Strings: `app/strings/title.js`.
+
 ### Built (`web/`, ticket 31: recent changes on Home)
 
 - **Home (`screens/Home.svelte`):** two-column grid when spaces exist (`Your spaces` and `Recent changes`, `var(--rail-gap)` apart, stacking with spaces first below 900 px; empty site keeps only the empty-site state). First load is 32.9 KB of 35 KB gzipped.

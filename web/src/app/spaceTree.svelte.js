@@ -132,15 +132,25 @@ export function spaceInfo(key) {
   return infoCache[key]
 }
 
-export async function loadSpaceInfo(key) {
+const infoInflight = new Map() // the sidebar and the tab title ask for the same space at once: one GET
+
+export function loadSpaceInfo(key) {
   if (!key || infoCache[key]) return
-  const res = await api.get(`/api/spaces/${encodeURIComponent(key)}`)
-  if (res.ok && res.data?.space) infoCache[key] = res.data.space
+  if (infoInflight.has(key)) return infoInflight.get(key)
+  const p = api
+    .get(`/api/spaces/${encodeURIComponent(key)}`)
+    .then((res) => {
+      if (res.ok && res.data?.space) infoCache[key] = res.data.space
+    })
+    .finally(() => infoInflight.delete(key))
+  infoInflight.set(key, p)
+  return p
 }
 
 export function clearTreeCache() {
   epoch += 1
   for (const k of Object.keys(infoCache)) delete infoCache[k]
+  infoInflight.clear()
   for (const k of Object.keys(cache)) {
     delete cache[k]
   }

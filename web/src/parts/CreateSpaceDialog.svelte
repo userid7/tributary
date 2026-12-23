@@ -3,7 +3,7 @@
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
-  import { create as t } from '../app/strings/spaces.js'
+  import { create as t } from '../app/strings/spaceCreate.js'
 
   // `oncreate(key, name)` answers the API result: { ok: true } or { ok: false, status, message }.
   let { open = $bindable(false), oncreate } = $props()

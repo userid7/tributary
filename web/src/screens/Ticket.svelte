@@ -1,4 +1,5 @@
 <script>
+  import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
@@ -120,6 +121,11 @@
   })
 
   $effect(() => watchCreateKey(() => openCreate(undefined)))
+
+  // The tab title names the ticket.
+  $effect(() => {
+    if (ticket && page) setDetail(`${ticket.key} ${page.title}`)
+  })
 </script>
 
 <Header

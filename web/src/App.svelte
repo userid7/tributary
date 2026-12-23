@@ -48,6 +48,9 @@
     })
   })
 
+  // The tab title follows the route. Its code loads right after mount, so the main chunk stays small.
+  import('./app/title.svelte.js').then((m) => m.watchTitle(), () => {})
+
   // Loaded right after mount: toasts only appear after something happens.
   let ToastHost = $state(null)
   import('./ui/ToastHost.svelte').then((m) => (ToastHost = m.default), () => {})
