@@ -95,7 +95,27 @@ trib serve
 
 Open http://127.0.0.1:8080, log in, and create a space. There is no web setup page on purpose, so a fresh server on the internet cannot be claimed by a stranger.
 
+Tickets are off in a new space. A space admin turns them on in **Space settings, Tickets**; the space home offers the button.
+
 Prebuilt binaries and a Docker image are coming with the first release (M5).
+
+### Run it for your team
+
+On a trusted office network, let other machines reach it and tell it the address they use:
+
+```sh
+TRIB_BIND=0.0.0.0:8080 TRIB_BASE_URL=http://your-server:8080 trib serve
+```
+
+Plain HTTP works but is not encrypted, so passwords cross the network in the clear. For anything beyond a trusted network, put Tributary behind an HTTPS proxy and set `TRIB_BASE_URL` to the `https://` address; the login cookie is then sent over HTTPS only. With Caddy, which gets the certificate for you:
+
+```
+wiki.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Add people with `trib user create <username>` or from **Administration, Users**, which gives you a temporary password to hand over.
 
 ### Connect an agent
 
