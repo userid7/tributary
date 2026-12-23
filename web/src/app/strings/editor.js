@@ -40,6 +40,7 @@ export const toolbar = {
   taskList: 'Task list',
   table: 'Insert table',
   codeBlock: 'Code block',
+  calloutTitle: 'Callout title',
   attachFile: 'Attach file',
 }
 

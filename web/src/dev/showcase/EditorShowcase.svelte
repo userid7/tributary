@@ -28,7 +28,7 @@
   // The real editor, loaded the way the edit screen loads it: its own chunk, on demand.
   let Editor = $state(null)
   onMount(() => import('../../editor/Editor.svelte').then((m) => (Editor = m.default)))
-  const sample = '## Release notes\n\nWrite **bold**, *italic* or `code`. Try `# `, `- `, `1. `, `[ ] ` and ``` at the start of a line.\n\n| Target | Size |\n| --- | --- |\n| linux | 12 MB |\n\n- [x] Shipped\n- [ ] Announced\n'
+  const sample = '## Release notes\n\nWrite **bold**, *italic* or `code`. Try `# `, `- `, `1. `, `[ ] ` and ``` at the start of a line.\n\n| Target | Size |\n| --- | --- |\n| linux | 12 MB |\n\n- [x] Shipped\n- [ ] Announced\n\n> [!warning] Edit this title\n> The title is a text field; Enter in it jumps to the body.\n\n> [!tip] Title only\n'
 </script>
 
 <section class="panel">

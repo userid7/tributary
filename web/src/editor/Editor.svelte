@@ -389,6 +389,33 @@
     color: var(--ink-muted);
   }
 
+  /* A callout's title is a text field in the title row (obsidian.js). */
+  .frame :global(.callout-title-input) {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  .frame :global(.callout-title-input::placeholder) {
+    color: var(--ink-muted);
+  }
+
+  .frame :global(.callout-title-input:focus-visible) {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    .frame :global(.callout-title-input) {
+      min-height: var(--touch-target);
+    }
+  }
+
   .frame :global(.ProseMirror-selectednode) {
     outline: 2px solid var(--action);
   }

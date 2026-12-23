@@ -435,7 +435,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Gotcha:** `@tiptap/markdown` registers custom tokenizers on a marked instance shared by every editor in the page, so a test cannot build a second editor without the Obsidian nodes in the same file.
 - **Editor chunk:** 156.8 KB gzipped (was about 155 KB). Still loaded only with `import()`.
 - **Showcase:** `dev/showcase/ObsidianShowcase.svelte` (every callout type, custom title, folded and open, highlight, hidden comment, math, footnotes; then the same syntax in the live editor).
-- **Not done here:** callout icons (the page shows the tint and the title word, DESIGN 5.7 mentions a 16 px icon that content.css does not draw yet), editing a callout title or fold in the editor, multi-line footnote definitions.
+- **Not done here:** callout icons (the page shows the tint and the title word, DESIGN 5.7 mentions a 16 px icon that content.css does not draw yet), editing a callout fold in the editor (the title is editable since the review fixes), multi-line footnote definitions.
 
 ### Built (`web/`, ticket 21: save conflicts)
 
@@ -567,3 +567,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Not done:** an avatar menu and an icon theme toggle in the header (the icon set pulled into every first load costs 1.4 KB gzipped and broke the budget); a space switcher; the Tickets rows (Board, Backlog, List, Epics) and the ticket parts of DESIGN §5.25.
 - **Budget (gzipped first load, before then after):** Page 39.2 then 39.2 of 40, Space 34.4 then 34.4 of 35, Home 34.3 then 34.2 of 35, EditPage 36.8 then 36.7 of 40, Search 36.9 then 36.8 of 40.
 - **Showcase:** `dev/showcase/FoundationsShowcase.svelte` (wordmark sizes, type scale, colour tokens) and `dev/showcase/SidebarShowcase.svelte` (`SidebarSpace` and `SidebarLink` in every state); `PageTreeShowcase` shows the whole sidebar.
+
+### Built (`web/`, review fixes: the editor)
+
+- **M3, callouts survive Enter and have an editable title (`editor/obsidian.js`).** Root cause: a title-only callout (`> [!note] A callout`) loads with one empty paragraph as its body, and Enter or Backspace on that only line made ProseMirror lift the paragraph out, which removes the callout with its type and title. The callout now has a keymap: Enter on the body's only empty line moves the caret to the empty paragraph below the callout (adding one if the document has none), and Backspace there is ignored while the callout has a title. The title is a real text field in the title row (a node view with an `<input>`, label "Callout title", the type word as placeholder), so it is edited in place and written back as `> [!type]+- Title`. Guarded by `editor/callout.test.js` (keys go through the view's key handlers; Tiptap's `keyboardShortcut` command drops selection changes).
