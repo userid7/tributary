@@ -54,7 +54,8 @@
       return
     }
     const seen = new Set(openRes.tickets.map((x) => x.id))
-    tickets = [...openRes.tickets, ...activeRes.tickets.filter((x) => !seen.has(x.id))]
+    // Epics group work; they are not work items, so they stay out of the backlog (they live under Epics).
+    tickets = [...openRes.tickets, ...activeRes.tickets.filter((x) => !seen.has(x.id))].filter((x) => x.type !== 'epic')
     truncated = openRes.truncated
     listStatus = 'ready'
   }
