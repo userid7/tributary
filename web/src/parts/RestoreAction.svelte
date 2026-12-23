@@ -26,7 +26,7 @@
   }
 </script>
 
-<Button onclick={show}>{t.action}</Button>
+<Button onclick={show}>{t.action(version)}</Button>
 
 <Dialog bind:open title={t.title(version)}>
   <p class="message">{t.message(version)}</p>

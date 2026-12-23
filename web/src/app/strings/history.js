@@ -29,7 +29,6 @@ export const diffScreen = {
   heading: (title) => `${title}: Compare versions`,
   breadcrumb: 'Compare',
   backToHistory: 'Back to history',
-  backToPage: 'Back to page',
   loading: 'Loading diff…',
   errorTitle: "Couldn't load this diff.",
   error: 'Reload the page, or check that the server is running.',
@@ -44,7 +43,7 @@ export const diffScreen = {
 }
 
 export const restore = {
-  action: 'Restore this version',
+  action: (v) => `Restore version ${v}`,
   title: (v) => `Restore v${v}?`,
   message: (v) => `Restore saves the text of v${v} as a new version. Nothing in the history is removed.`,
   confirm: (v) => `Restore v${v}`,

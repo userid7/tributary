@@ -40,13 +40,13 @@ describe('Restore on the Diff screen', () => {
     render(App)
     await screen.findByRole('heading', { name: 'Deploys: Compare versions' })
     await screen.findByText('Changes in the text', {}, { timeout: 2000 }).catch(() => {})
-    expect(screen.queryByRole('button', { name: 'Restore this version' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Restore version 2' })).toBeNull()
   })
 
   it('asks first, then restores the From version and shows a toast', async () => {
     setup('editor', json(200, { page: { ...page('editor'), version: 5 } }))
     render(App)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Restore this version' }, { timeout: 2000 }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Restore version 2' }, { timeout: 2000 }))
     expect(screen.getByText(/saves the text of v2 as a new version/)).toBeTruthy()
     expect(globalThis.fetch.mock.calls.some((c) => c[0].includes('/restore'))).toBe(false)
     await fireEvent.click(screen.getByRole('button', { name: 'Restore v2' }))
@@ -57,7 +57,7 @@ describe('Restore on the Diff screen', () => {
   it('keeps the dialog open and says so when the restore fails', async () => {
     setup('editor', json(500, { code: 'internal', message: 'boom' }))
     render(App)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Restore this version' }, { timeout: 2000 }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Restore version 2' }, { timeout: 2000 }))
     await fireEvent.click(screen.getByRole('button', { name: 'Restore v2' }))
     expect(await screen.findByText('Not restored.')).toBeTruthy()
     expect(toasts.length).toBe(0)
