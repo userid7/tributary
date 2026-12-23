@@ -195,6 +195,57 @@ pub fn extract_highlights(marked: &str) -> HighlightedText {
     HighlightedText { text, ranges }
 }
 
+/// A snippet as plain text: `**`, `__`, backticks and link syntax (`[text](url)`, `![alt](url)`,
+/// `[[Title]]`) are removed and the link text stays. Markers are single characters that are never
+/// dropped, so highlight ranges computed afterwards still line up.
+/// shortcut: `__` is dropped even in `__init__`, and a link cut by the snippet window leaves its
+/// tail; upgrade by parsing the Markdown if either shows up in real snippets.
+fn strip_markdown(marked: &str) -> String {
+    let c: Vec<char> = marked.chars().collect();
+    let mut drop = vec![false; c.len()];
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        if ch == ']' && c.get(i + 1) == Some(&'(') {
+            let end = match c[i + 2..].iter().position(|&x| x == ')' || x == '\n') {
+                Some(p) if c[i + 2 + p] == ')' => i + 3 + p,
+                Some(p) => i + 2 + p,
+                None => c.len(),
+            };
+            drop[i..end].fill(true);
+            if let Some(open) = c[..i].iter().rposition(|&x| x == '[' || x == '\n')
+                && c[open] == '['
+            {
+                drop[open] = true;
+                if open > 0 && c[open - 1] == '!' {
+                    drop[open - 1] = true;
+                }
+            }
+            i = end;
+            continue;
+        }
+        let doubled = matches!(ch, '*' | '_' | '[' | ']') && c.get(i + 1) == Some(&ch);
+        if doubled {
+            drop[i] = true;
+            drop[i + 1] = true;
+            i += 2;
+            continue;
+        }
+        drop[i] = ch == '`';
+        i += 1;
+    }
+    c.iter()
+        .zip(&drop)
+        .filter(|(_, d)| !**d)
+        .map(|(ch, _)| ch)
+        .collect()
+}
+
+/// `extract_highlights` for a page or comment snippet, as plain text.
+fn snippet_highlights(marked: &str) -> HighlightedText {
+    extract_highlights(&strip_markdown(marked))
+}
+
 /// Searches live pages in spaces visible to `actor`. Title matches rank first.
 /// Deactivated users and empty/punctuation-only queries return no results.
 /// When no page has every word, falls back to a spelling correction, then to pages with most of the words.
@@ -265,7 +316,7 @@ fn ticket_hit(
         space_key: view.space.key,
         space_name: view.space.name,
         snippet: HighlightedText {
-            text: page.body.chars().take(160).collect(),
+            text: strip_markdown(&page.body).chars().take(160).collect(),
             ranges: Vec::new(),
         },
         version: page.version,
@@ -325,8 +376,8 @@ pub fn search_with_comments(
     offset: Option<u32>,
     exact: bool,
 ) -> Result<SearchWithComments> {
-    let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
     if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() {
+        let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
         return Ok(SearchWithComments {
             pages,
             comments: Vec::new(),
@@ -334,11 +385,11 @@ pub fn search_with_comments(
     }
     let Some(fts_expr) = fts_search_query(query) else {
         return Ok(SearchWithComments {
-            pages,
+            pages: SearchPage::empty(),
             comments: Vec::new(),
         });
     };
-    let space_key = space_key
+    let space_filter = space_key
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
@@ -349,9 +400,19 @@ pub fn search_with_comments(
         user_id: actor.id,
         site_admin: actor.is_site_admin,
         fts_expr,
-        space_key,
+        space_key: space_filter,
         limit: comment_limit,
     })?;
+    // A comment that has the words as typed counts as a hit: no "did you mean" then.
+    let pages = search_with(
+        tx,
+        actor,
+        query,
+        space_key,
+        limit,
+        offset,
+        exact || !hits.is_empty(),
+    )?;
     let comments = hits
         .into_iter()
         .map(|h| CommentSearchResult {
@@ -360,7 +421,7 @@ pub fn search_with_comments(
             space_key: h.space_key,
             page_title: h.page_title,
             slug: h.slug,
-            snippet: extract_highlights(&h.snippet),
+            snippet: snippet_highlights(&h.snippet),
         })
         .collect();
     Ok(SearchWithComments { pages, comments })
@@ -396,7 +457,7 @@ fn run(
         .into_iter()
         .map(|h| {
             let title_hl = extract_highlights(&h.title_marked);
-            let snippet = extract_highlights(&h.snippet);
+            let snippet = snippet_highlights(&h.snippet);
             SearchResult {
                 id: h.page_id,
                 slug: h.slug,
@@ -1180,6 +1241,68 @@ mod tests {
                 .unwrap();
             assert!(page.corrected_query.is_none() && !page.partial);
         });
+    }
+
+    #[test]
+    fn a_comment_hit_for_the_typed_words_stops_the_correction() {
+        block_on(async {
+            let (db, _alice, bob) = forgiving_world().await;
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .await
+                .unwrap();
+            assert_eq!(page.pages.corrected_query.as_deref(), Some("deployment"));
+            let id = page.pages.results[0].id;
+            let b = bob.clone();
+            db.write(move |tx| {
+                crate::domain::comments::create_comment(
+                    tx,
+                    &b,
+                    "eng",
+                    id,
+                    None,
+                    "deploymnet is the word I typed",
+                    &Client::web(None),
+                    20,
+                )
+                .map(|_| ())
+            })
+            .await
+            .unwrap();
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .await
+                .unwrap();
+            assert_eq!(page.comments.len(), 1);
+            assert!(page.pages.corrected_query.is_none() && page.pages.original_query.is_none());
+        });
+    }
+
+    #[test]
+    fn snippets_are_plain_text_and_highlights_still_line_up() {
+        assert_eq!(
+            strip_markdown(
+                "**What to build:** `code` __bold__ [a doc](https://x.io/a_b) ![pic](p.png) [[Runbook]]"
+            ),
+            "What to build: code bold a doc pic Runbook"
+        );
+        // A link cut by the snippet window loses its tail; a bare bracket stays.
+        assert_eq!(strip_markdown("see [docs](https://x.io/lo…"), "see docs");
+        assert_eq!(strip_markdown("a [b] c"), "a [b] c");
+        let marked = format!(
+            "**{MARK_START}check{MARK_END}** [{MARK_START}this{MARK_END} one](u) 🚀 `{MARK_START}x{MARK_END}`"
+        );
+        let hl = snippet_highlights(&marked);
+        assert_eq!(hl.text, "check this one 🚀 x");
+        let utf16: Vec<u16> = hl.text.encode_utf16().collect();
+        let got: Vec<String> = hl
+            .ranges
+            .iter()
+            .map(|r| String::from_utf16(&utf16[r.start..r.end]).unwrap())
+            .collect();
+        assert_eq!(got, ["check", "this", "x"]);
     }
 
     #[test]
