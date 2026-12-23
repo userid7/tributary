@@ -26,6 +26,7 @@
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import SpaceRecentShowcase from './showcase/SpaceRecentShowcase.svelte'
+  import TicketsHeadShowcase from './showcase/TicketsHeadShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
   import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
@@ -232,6 +233,7 @@
   <MoveShowcase />
   <RecentShowcase />
   <SpaceRecentShowcase />
+  <TicketsHeadShowcase />
   <ObsidianShowcase />
   <MermaidEditorShowcase />
   <SearchShowcase />

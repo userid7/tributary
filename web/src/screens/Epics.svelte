@@ -1,9 +1,8 @@
 <script>
   import Header from '../parts/Header.svelte'
-  import TicketsNav from '../parts/TicketsNav.svelte'
+  import TicketsHead from '../parts/TicketsHead.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
@@ -97,13 +96,11 @@
     {:else if status === 'missing'}
       <EmptyState title={sp.notFoundTitle} cause={sp.notFound} action={{ label: sp.home, href: '/' }} />
     {:else if status === 'error'}
-      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />
+      {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}<ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />{/await}
     {:else}
-      <TicketsNav spaceKey={params.key} current="epics" />
-      <div class="title-row">
-        <h1 class="title">{t.heading}</h1>
+      <TicketsHead spaceKey={params.key} current="epics" heading={t.heading}>
         {#if enabled && canEdit}<Button variant="primary" onclick={openCreate}>{t.createEpic}</Button>{/if}
-      </div>
+      </TicketsHead>
       {#if !enabled}
         <EmptyState
           title={lt.offTitle}
@@ -136,22 +133,6 @@
     flex-direction: column;
     gap: var(--s-4);
     padding: var(--main-pad-top) var(--main-pad-x);
-  }
-
-  .title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-3);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 700;
   }
 
   @media (max-width: 1023px) {
