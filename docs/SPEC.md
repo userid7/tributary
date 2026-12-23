@@ -610,8 +610,6 @@ Every response (API JSON, embedded assets, the SPA fallback, errors) has:
 - `Referrer-Policy: same-origin`
 - `X-Content-Type-Options: nosniff`
 
-### First user
-
 ### Web assets (review finding M10)
 
 The built web app is embedded in the binary and served by `src/assets.rs`.
@@ -620,6 +618,8 @@ The built web app is embedded in the binary and served by `src/assets.rs`.
 - **Missing files.** A missing path under `/assets/` is `404` (so a stale chunk name after an upgrade fails cleanly instead of loading HTML as a script). Any other unknown path is the SPA's `index.html`, so the browser router can handle it.
 
 `trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
+
+### First user
 
 ### Config
 
