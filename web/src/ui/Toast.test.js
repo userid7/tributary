@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import ToastHost from './ToastHost.svelte'
 import { pushToast, clearToasts } from './toast.svelte.js'
@@ -29,5 +29,15 @@ describe('Toast and ToastHost', () => {
     await tick()
 
     expect(screen.queryByText('Saved as v15. 2 watchers were notified.')).toBeNull()
+  })
+
+  it('a toast with a duration leaves by itself; one without stays', async () => {
+    render(ToastHost)
+    pushToast({ message: 'Moved to the trash.', duration: 30 })
+    pushToast({ message: 'Stays put.' })
+    await tick()
+    expect(screen.getByText('Moved to the trash.')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText('Moved to the trash.')).toBeNull())
+    expect(screen.getByText('Stays put.')).toBeTruthy()
   })
 })

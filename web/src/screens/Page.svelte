@@ -126,12 +126,23 @@
       page.parent_id && page.breadcrumbs?.length
         ? `${base}/p/${page.breadcrumbs[page.breadcrumbs.length - 1].id}-${page.breadcrumbs[page.breadcrumbs.length - 1].slug}`
         : base
-    const res = await api.delete(`/api/spaces/${encodeURIComponent(params.key)}/pages/${page.id}`)
-    if (res.ok) {
-      await refreshTree(params.key)
-      go(parent)
+    const key = params.key
+    const { id, role } = page
+    const back = pagePath
+    const res = await api.delete(`/api/spaces/${encodeURIComponent(key)}/pages/${id}`)
+    if (!res.ok) return res
+    await refreshTree(key)
+    go(parent)
+    // Only a space admin can restore, so only they get Undo.
+    const undo = async () => {
+      const r = await api.post(`/api/spaces/${encodeURIComponent(key)}/trash/${id}/restore`)
+      if (r.ok) {
+        await refreshTree(key)
+        go(back)
+      }
+      return r
     }
-    return res
+    return { ...res, undo: role === 'admin' ? undo : undefined }
   }
 
   async function handleMove(parentId, position) {

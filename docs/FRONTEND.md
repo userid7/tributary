@@ -567,3 +567,9 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Not done:** an avatar menu and an icon theme toggle in the header (the icon set pulled into every first load costs 1.4 KB gzipped and broke the budget); a space switcher; the Tickets rows (Board, Backlog, List, Epics) and the ticket parts of DESIGN §5.25.
 - **Budget (gzipped first load, before then after):** Page 39.2 then 39.2 of 40, Space 34.4 then 34.4 of 35, Home 34.3 then 34.2 of 35, EditPage 36.8 then 36.7 of 40, Search 36.9 then 36.8 of 40.
 - **Showcase:** `dev/showcase/FoundationsShowcase.svelte` (wordmark sizes, type scale, colour tokens) and `dev/showcase/SidebarShowcase.svelte` (`SidebarSpace` and `SidebarLink` in every state); `PageTreeShowcase` shows the whole sidebar.
+
+### Built (`web/`, review fixes: tickets)
+
+- **Move to trash and Undo:** `DeletePageDialog` shows an **Undo** toast when `ondelete()` returns an `undo` function. `Page.svelte` returns `undo` for space admins only (restore is an admin route); Undo restores, goes back to the page and says "Restored ...". `ui/toast.svelte.js` `pushToast` takes an optional `duration` in ms (the Undo toast uses 10 000); without it a toast stays until dismissed.
+- **Backlog:** `BacklogView` drops epics from its rows.
+- **Tests:** `parts/Trash.test.js` (Undo), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).

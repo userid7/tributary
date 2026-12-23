@@ -380,7 +380,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - **Code blocks:** a bar above the code with the language in Mono and a ghost **Copy** button that changes to "Copied" for 1.5 s.
 - **Diagrams:** a bar under the diagram with "Mermaid diagram" and **Open full size**.
 - **Comments:** 30 px initials avatar, name, key mark on agent comments, time, ghost Reply. Replies hang off a stream line. The composer has the user's avatar, a textarea and a secondary **Post comment** button. Every state is in §5.24.
-- **Toast:** confirmations ("Saved as v15. 2 watchers were notified.", "Link copied.") appear at the bottom centre in `--ink` on `--surface` colours, `--r-3`, with a Dismiss button. They stay until dismissed or the next action. No timers on important messages.
+- **Toast:** confirmations ("Saved as v15. 2 watchers were notified.", "Link copied.") appear at the bottom centre in `--ink` on `--surface` colours, `--r-3`, with a Dismiss button. They stay until dismissed or the next action. No timers on important messages. One exception, set by the caller: the toast after **Move to trash** carries an **Undo** button and leaves by itself after 10 s (it restores through the trash route, so only a space admin sees it; an editor gets the plain toast).
 
 ### 5.6 Editor
 

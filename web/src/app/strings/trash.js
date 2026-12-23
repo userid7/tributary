@@ -16,6 +16,9 @@ export const deleteDialog = {
   failTitle: 'Page not moved to trash.',
   fail: 'Check your connection and try again.',
   moved: (title) => `Moved "${title}" to the trash.`,
+  undo: 'Undo',
+  undone: (title) => `Restored "${title}".`,
+  undoFail: 'Not restored. Open the trash in Space settings to restore it.',
 }
 
 export const trash = {
