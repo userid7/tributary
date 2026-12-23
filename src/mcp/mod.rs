@@ -23,7 +23,11 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use rmcp::handler::server::router::tool::ToolRouter;
-use rmcp::model::{InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig};
+use rmcp::handler::server::tool::ToolCallContext;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
+    Implementation, InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
+};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -75,7 +79,35 @@ impl Wiki {
 impl ServerHandler for Wiki {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("tributary", env!("CARGO_PKG_VERSION")))
             .with_instructions(SKILL)
+    }
+
+    /// A tool that fails (not found, no access, bad input, stale `base_version`) answers with
+    /// `isError: true` and the message as text, so the agent reads it. Only an unknown tool or a
+    /// bad key stays a JSON-RPC error.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let known = self.tool_router.has_route(&request.name);
+        let ctx = ToolCallContext::new(self, request, context);
+        match self.tool_router.call(ctx).await {
+            Err(e)
+                if known
+                    && matches!(
+                        e.code,
+                        ErrorCode::INVALID_PARAMS | ErrorCode::INTERNAL_ERROR
+                    ) =>
+            {
+                let mut failed =
+                    CallToolResult::error(vec![ContentBlock::text(e.message.to_string())]);
+                failed.structured_content = e.data;
+                Ok(failed.into())
+            }
+            done => done,
+        }
     }
 
     /// The name and version a client announces here are the only ones a stateless server
@@ -172,7 +204,8 @@ fn client_label(name: &str, version: &str) -> String {
     }
 }
 
-/// Domain errors as MCP errors. The text is for the agent: it says what to do next.
+/// Domain errors for a tool. `call_tool` turns them into `isError` results. The text is for the
+/// agent: it says what to do next.
 fn tool_error(e: Error) -> ErrorData {
     match e {
         Error::Unauthenticated | Error::PasswordChangeRequired => {

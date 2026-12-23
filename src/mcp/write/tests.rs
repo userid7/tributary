@@ -5,7 +5,7 @@ use crate::domain::PageId;
 use crate::domain::auth::Client;
 use crate::domain::pages;
 use crate::domain::spaces::{Role, set_member_role};
-use crate::mcp::tests::{Fixture, fixture, mcp};
+use crate::mcp::tests::{Fixture, failure, fixture, mcp};
 
 /// Bob is an editor in `eng` (and has a page there); the key is named "Claude Code".
 async fn editor() -> (Fixture, PageId) {
@@ -119,13 +119,8 @@ async fn a_stale_base_version_is_a_conflict_with_current() {
         json!({ "page_id": id.0, "base_version": 1, "markdown": "two" }),
     )
     .await;
-    assert_eq!(res["error"]["data"], json!({ "current": 2 }));
-    assert!(
-        res["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("version 2")
-    );
+    assert_eq!(res["result"]["structuredContent"], json!({ "current": 2 }));
+    assert!(failure(&res).contains("version 2"));
     let v =
         f.db.read(move |tx| Ok(tx.page(id)?.unwrap()))
             .await
@@ -152,33 +147,18 @@ async fn a_viewer_is_forbidden_and_no_role_or_a_missing_page_is_not_found() {
         json!({ "page_id": 1, "base_version": 1, "markdown": "y" }),
     )
     .await;
-    assert!(
-        viewer["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Forbidden: your role in this space is viewer")
-    );
+    assert!(failure(&viewer).starts_with("Forbidden: your role in this space is viewer"));
     let (_, none) = call(&f, "move_page", json!({ "page_id": 2 })).await;
     let (_, missing) = call(&f, "move_page", json!({ "page_id": 99 })).await;
-    assert!(
-        none["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Not found")
-    );
-    assert_eq!(none["error"], missing["error"]);
+    assert!(failure(&none).starts_with("Not found"));
+    assert_eq!(none["result"], missing["result"]);
     let (_, create) = call(
         &f,
         "create_page",
         json!({ "space": "eng", "title": "T", "markdown": "m" }),
     )
     .await;
-    assert!(
-        create["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Forbidden")
-    );
+    assert!(failure(&create).starts_with("Forbidden"));
 }
 
 #[tokio::test]
@@ -226,12 +206,7 @@ async fn move_under_a_page_and_to_the_top_but_not_under_its_own_child() {
         json!({ "page_id": root.0, "new_parent_id": child.0 }),
     )
     .await;
-    assert!(
-        bad["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("own child")
-    );
+    assert!(failure(&bad).contains("own child"));
 }
 
 #[tokio::test]
@@ -379,7 +354,7 @@ async fn edit_section_replace_append_conflict_and_read_page_sections() {
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
-        bad_read["error"]["message"],
+        failure(&bad_read),
         "No section 'nope'. Sections: intro, setup, setup-1"
     );
 
@@ -430,13 +405,11 @@ async fn edit_section_replace_append_conflict_and_read_page_sections() {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(conflict["error"]["data"], json!({ "current": 3 }));
-    assert!(
-        conflict["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("version 3")
+    assert_eq!(
+        conflict["result"]["structuredContent"],
+        json!({ "current": 3 })
     );
+    assert!(failure(&conflict).contains("version 3"));
 
     // edit_section append with a section and without a section (stale base_version ignored).
     let (s, app_sec) = call(
@@ -486,7 +459,22 @@ async fn edit_section_replace_append_conflict_and_read_page_sections() {
     )
     .await;
     assert_eq!(
-        bad_edit["error"]["message"],
+        failure(&bad_edit),
         "No section 'ghost'. Sections: intro, setup, setup-1, tail"
+    );
+}
+
+#[tokio::test]
+async fn a_taken_title_names_the_page_that_has_it() {
+    let (f, id) = editor().await;
+    let (_, res) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "Root", "markdown": "m" }),
+    )
+    .await;
+    assert!(
+        failure(&res).contains(&format!("It is page {}", id.0)),
+        "{res}"
     );
 }

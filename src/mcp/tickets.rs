@@ -257,6 +257,32 @@ pub struct SprintRow {
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
+pub struct StatusItem {
+    /// Pass this as `status`.
+    name: String,
+    /// `todo`, `in_progress` or `done`.
+    category: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct FieldDef {
+    /// Pass this as a key of `fields`.
+    name: String,
+    /// `text`, `number`, `date`, `select` or `user`.
+    kind: String,
+    /// The allowed values of a `select` field; empty for the other kinds.
+    options: Vec<String>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct TicketSetup {
+    statuses: Vec<StatusItem>,
+    types: Vec<String>,
+    priorities: Vec<String>,
+    fields: Vec<FieldDef>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SprintList {
     sprints: Vec<SprintRow>,
 }
@@ -278,6 +304,24 @@ fn priority_of(raw: &str) -> Result<Priority, Error> {
     Priority::parse(raw.trim().to_lowercase().as_str()).ok_or(Error::Invalid(
         "The priority is lowest, low, medium, high or highest.",
     ))
+}
+
+/// "No such status" with the names that exist, so the agent can retry in one step.
+fn name_the_statuses(
+    tx: &mut dyn crate::store::Tx,
+    user: &crate::store::User,
+    space: &str,
+    e: Error,
+) -> Error {
+    match e {
+        Error::Invalid(m) if m == tickets::NO_SUCH_STATUS => {
+            let names = tickets::list_statuses(tx, user, space)
+                .map(|l| l.into_iter().map(|s| s.name).collect::<Vec<_>>().join(", "))
+                .unwrap_or_default();
+            Error::BadRequest(format!("{m} Use one of: {names}.").into())
+        }
+        e => e,
+    }
 }
 
 impl Wiki {
@@ -333,7 +377,49 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Create a ticket (a task, bug, story, epic or sub-task) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status and sprint are names such as `In progress`; assignee is a username or `me`; `fields` sets custom fields by name. Returns the key (such as ENG-42), the page id and the URL."
+        description = "List what a space accepts on a ticket: its statuses (name and category, in board order), the ticket types, the priorities and the custom fields (name, kind, options of a select field). Call it before create_ticket or update_ticket when you do not know the exact status or field names.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_ticket_fields(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<ListSprints>,
+    ) -> Result<Json<TicketSetup>, ErrorData> {
+        let (user, _client) = self.acting(&context).await?;
+        let (statuses, fields) = self
+            .db
+            .read(move |tx| {
+                Ok((
+                    tickets::list_statuses(tx, &user, &p.space_key)?,
+                    tickets::list_fields(tx, &user, &p.space_key)?,
+                ))
+            })
+            .await
+            .map_err(tool_error)?;
+        let words = |l: &[&str]| l.iter().map(|w| w.to_string()).collect();
+        Ok(Json(TicketSetup {
+            statuses: statuses
+                .into_iter()
+                .map(|s| StatusItem {
+                    name: s.name,
+                    category: s.category.as_str().into(),
+                })
+                .collect(),
+            types: words(&["task", "story", "bug", "epic", "subtask"]),
+            priorities: words(&["lowest", "low", "medium", "high", "highest"]),
+            fields: fields
+                .into_iter()
+                .map(|f| FieldDef {
+                    name: f.name,
+                    kind: f.kind.as_str().into(),
+                    options: f.options,
+                })
+                .collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Create a ticket (a task, bug, story, epic or subtask) in a space where tickets are on. Search or list first so you do not duplicate one. Needs the editor role. Status and sprint are names such as `In progress`; assignee is a username or `me`; `fields` sets custom fields by name. Returns the key (such as ENG-42), the page id and the URL."
     )]
     async fn create_ticket(
         &self,
@@ -361,6 +447,7 @@ impl Wiki {
                     external_key: None,
                 };
                 tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
+                    .map_err(|e| name_the_statuses(tx, &user, &p.space_key, e))
             })
             .await
             .map_err(write_error)?;
@@ -437,6 +524,7 @@ impl Wiki {
                     &client,
                     now(),
                 )
+                .map_err(|e| name_the_statuses(tx, &user, &found.space.key, e))
             })
             .await
             .map_err(write_error)?;

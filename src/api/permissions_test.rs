@@ -1258,7 +1258,9 @@ async fn mcp_write_tools_match_the_api_rows() {
                 .unwrap()
                 .to_bytes();
             let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            let msg = v["error"]["message"].as_str().unwrap_or_default();
+            let msg = v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default();
             let got = match status {
                 200 if v["result"]["isError"] != json!(true) && v["error"].is_null() => 200,
                 200 if msg.starts_with("Forbidden") => 403,
@@ -1296,6 +1298,8 @@ fn mcp_read_calls(action: &str) -> Vec<(&'static str, Value)> {
         ],
         "list my tickets" => vec![("list_tickets", json!({}))],
         "list sprints" => vec![("list_sprints", json!({ "space_key": "eng" }))],
+        "list ticket fields" => vec![("list_ticket_fields", json!({ "space_key": "eng" }))],
+        "list people for @mention picker" => vec![("list_people", json!({ "space_key": "eng" }))],
         _ => Vec::new(),
     }
 }
@@ -1370,12 +1374,12 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
                     404 => {
                         assert_eq!(status, 200, "{} ({}): {actor} {tool}", row.action, row.min);
                         assert_eq!(
-                            body["error"]["code"], -32602,
+                            body["result"]["isError"], true,
                             "{} ({}): {actor} {tool}: {body}",
                             row.action, row.min
                         );
                         assert!(
-                            body["error"]["message"]
+                            body["result"]["content"][0]["text"]
                                 .as_str()
                                 .unwrap_or_default()
                                 .contains("Not found"),
@@ -1387,7 +1391,7 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
                     200 => {
                         assert_eq!(status, 200, "{} ({}): {actor} {tool}", row.action, row.min);
                         assert!(
-                            body["error"].is_null(),
+                            body["error"].is_null() && body["result"]["isError"] != true,
                             "{} ({}): {actor} {tool}: {body}",
                             row.action,
                             row.min
@@ -1411,5 +1415,5 @@ async fn mcp_read_tools_match_spec_section_8_permission_table() {
             }
         }
     }
-    assert_eq!(ran, 15 * ACTORS.len());
+    assert_eq!(ran, 17 * ACTORS.len());
 }

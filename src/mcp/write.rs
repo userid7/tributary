@@ -14,6 +14,7 @@ use crate::domain::PageId;
 use crate::domain::pages::{self, PageView};
 use crate::domain::sections::{self, SectionOp};
 use crate::domain::spaces::Role;
+use crate::store::{Tx, User};
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct CreatePage {
@@ -101,6 +102,21 @@ pub(super) fn write_error(e: Error) -> ErrorData {
     }
 }
 
+/// A taken title with the id of the page that has it, so the agent can update that page.
+fn name_the_page(tx: &mut dyn Tx, user: &User, space: &str, title: &str, e: Error) -> Error {
+    match e {
+        Error::Invalid(m) if m == pages::TITLE_TAKEN => {
+            match pages::get_page_by_title(tx, user, space, title) {
+                Ok(v) => Error::BadRequest(
+                    format!("{m} It is page {}: update that page instead.", v.page.id.0).into(),
+                ),
+                Err(_) => Error::Invalid(m),
+            }
+        }
+        e => e,
+    }
+}
+
 impl Wiki {
     fn saved(&self, v: &PageView) -> Json<Saved> {
         let path = pages::page_path(&v.space_key, v.page.id, &v.page.slug);
@@ -138,6 +154,7 @@ impl Wiki {
                     &client,
                     now(),
                 )
+                .map_err(|e| name_the_page(tx, &user, &p.space, &p.title, e))
             })
             .await
             .map_err(write_error)?;
@@ -170,6 +187,9 @@ impl Wiki {
                     &client,
                     now(),
                 )
+                .map_err(|e| {
+                    name_the_page(tx, &user, &key, p.title.as_deref().unwrap_or_default(), e)
+                })
             })
             .await
             .map_err(write_error)?;

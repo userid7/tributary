@@ -233,7 +233,7 @@ mod tests {
 
     use crate::domain::auth::Client;
     use crate::domain::pages::create_page;
-    use crate::mcp::tests::{Fixture, fixture, mcp};
+    use crate::mcp::tests::{Fixture, failure, fixture, mcp};
 
     async fn call(f: &Fixture, tool: &str, args: Value) -> (StatusCode, Value) {
         let body = json!({
@@ -284,10 +284,10 @@ mod tests {
 
         // No role, and a page that does not exist, give the same answer.
         let (_, missing) = call(&f, "watch_page", json!({ "page_id": 99999 })).await;
-        assert!(missing["error"].is_object());
+        failure(&missing);
         for tool in ["watch_page", "unwatch_page"] {
             let (_, hidden) = call(&f, tool, json!({ "page_id": ops.0 })).await;
-            assert_eq!(hidden["error"], missing["error"], "{tool}");
+            assert_eq!(hidden["result"], missing["result"], "{tool}");
         }
     }
 
@@ -361,7 +361,7 @@ mod tests {
 
         // A bad limit is an invalid-params error; unread_only works.
         let (_, bad) = call(&f, "list_notifications", json!({ "limit": 0 })).await;
-        assert_eq!(bad["error"]["code"], -32602);
+        failure(&bad);
         let (_, v) = call(&f, "list_notifications", json!({ "unread_only": true })).await;
         assert_eq!(
             v["result"]["structuredContent"]["notifications"]
@@ -373,7 +373,7 @@ mod tests {
 
         // Neither ids nor all is an error; an id that is not yours changes nothing.
         let (_, bad) = call(&f, "mark_notifications_read", json!({})).await;
-        assert_eq!(bad["error"]["code"], -32602);
+        failure(&bad);
         let id = n["id"].as_i64().unwrap();
         let (_, v) = call(&f, "mark_notifications_read", json!({ "ids": [id + 1000] })).await;
         assert_eq!(v["result"]["structuredContent"]["count"], 0);
