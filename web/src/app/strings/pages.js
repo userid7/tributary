@@ -30,13 +30,17 @@ export const content = {
   loadingDiagram: 'Rendering diagram…',
   diagramError: 'Diagram error',
   close: 'Close',
+  createPageLink: (title) => `Create the page "${title}"`,
+  missingPage: 'No page has this title.',
 }
 
 export const create = {
   heading: 'New page',
   underParent: (title) => `Under ${title}`,
   title: 'Title',
-  markdown: 'Content (Markdown)',
+  loadingEditor: 'Loading the editor…',
+  editorFailTitle: "Couldn't load the editor.",
+  editorFail: 'Check your connection and try again. Nothing has been created.',
   submit: 'Create page',
   busy: 'Creating page…',
   cancel: 'Cancel',

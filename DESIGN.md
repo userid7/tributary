@@ -378,6 +378,7 @@ Top to bottom:
 On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On this page** (h2 and h3 links from the content, current one marked with a 2 px `--action` line), Linked from (live visible pages that link here, with a mono space-key tag when from another space; hidden when empty), Attachments (name plus size in Mono, each name a link to the file; hidden below 1180 px, where the Attachments section under the text already lists the same files), Watchers (initials stack plus "You and 2 others"). Below 1180 px the rail stacks below the page content with a 1 px `--line` divider above it. The comments follow the text directly. Attachments, comments and watching are specified in §5.24.
 
 - **Code blocks:** a bar above the code with the language in Mono and a ghost **Copy** button that changes to "Copied" for 1.5 s.
+- **Wiki links:** a link to an existing page is `--action` text like any link. A link to a page that does not exist ("missing link") is `--ink-muted` text with a 1 px dashed underline. For editors and space admins it is a real link to New page with the title filled in (tooltip: Create the page "Title"; `--action-hover` on hover, the usual focus ring); for viewers, and for a link into another space, it is plain text with the tooltip "No page has this title." and no link, so the page never says whether a hidden page exists (review fix Minor 12).
 - **Diagrams:** a bar under the diagram with "Mermaid diagram" and **Open full size**.
 - **Comments:** 30 px initials avatar, name, key mark on agent comments, time, ghost Reply. Replies hang off a stream line. The composer has the user's avatar, a textarea and a secondary **Post comment** button. Every state is in §5.24.
 - **Toast:** confirmations ("Saved as v15. 2 watchers were notified.", "Link copied.") appear at the bottom centre in `--ink` on `--surface` colours, `--r-3`, with a Dismiss button. They stay until dismissed or the next action. No timers on important messages.
@@ -385,18 +386,23 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 ### 5.6 Editor
 
 - Tiptap styled with the tokens. It sits in a `--surface` column at the same width as the page view, so editing looks like the page you will get.
-- **Formatting toolbar,** sticky under the title row: text style, bold, italic, inline code, link | bulleted, numbered, task list | table, callout, Mermaid diagram, page link (`[[ ]]`). 30 px buttons, pressed state `--sel-bg` with `--action` text. Every button has an `aria-label` and a keyboard shortcut.
+- **Formatting toolbar,** sticky under the title row: text style, bold, italic, inline code, link | bulleted, numbered, task list | table, callout, Mermaid diagram, page link (`[[ ]]`, by typing `[[`; there is no button). 30 px buttons, pressed state `--sel-bg` with `--action` text. Every button has an `aria-label` and a keyboard shortcut.
 - **Built in ticket 20:** the toolbar has heading 1 to 3 (text buttons "H1" to "H3") | bold, italic, strikethrough, inline code, link | bulleted, numbered and task list | table | code block, with `--sel-bg` / `--action` pressed state that follows the cursor. The link button asks for the address with the browser prompt for now. Callout, Mermaid and page link buttons come with their nodes. The toolbar is sticky under the header and is one tab stop with arrow keys. The editor surface is a `--surface` box with a 1 px `--line` border and the focus ring on `:focus-within`; its content carries the page view's `.content` class so both look the same. Markdown shortcuts work as you type (`# `, `- `, `1. `, `[ ] `, `> `, three backticks and a space, `**bold**`, `*italic*`, `~~strike~~`, backticks). Save and Cancel sit under the summary field in the form for now; the sticky save bar is later.
 - A sticky footer bar holds:
   - an optional "Summary of changes" field
   - a **Save page** (primary) button
   - Cancel
   - the save state: "Unsaved changes", "Saving…", "Saved as v15", or "Changed by Rina while you edited. Compare"
+- **Callouts in the editor (review fix M3):** the title row is a text field (placeholder: the type word, accessible name "Callout title"); Enter or the down arrow in it moves the caret into the body. Enter on the body's only, empty line steps out below the callout instead of lifting the line out, which used to delete the callout, its type and its title. Backspace there does nothing while the title has text.
+- **Untouched text is saved as it was (review fix M4):** blocks the user did not edit keep their exact source text on save; edited tables are written in the compact style of these docs (`| a | b |` rows, `|---|---|` rule, no padding). The editor never restyles a page just because it was opened and saved.
 - **Mermaid blocks:**
   - preview by default, with "Edit diagram" switching to the code
   - a syntax error shows the code with the error message under it in `--del-ink`
 - **Built in ticket 22:** fenced `mermaid` code blocks in the editor use a ProseMirror node view (`mermaidNodeView.js`) showing the editable code block with a live preview (`MermaidPreview.svelte`) below it, debounced 300 ms while typing. A syntax error shows `ErrorState` (`--del-ink` on `--del-bg`) while keeping the last good diagram (or none if never valid). `mermaid` (`securityLevel: 'strict'`, `theme: 'base'` with token variables) is imported only when a diagram is rendered, and diagrams re-render on light/dark theme changes on both the page view and the editor. (The "Edit diagram" toggle to hide the code by default is deferred.)
 - **Typing `@`** opens a picker of people with access to the space. Typing `[[` opens a picker of page titles.
+- **Toolbar, review fix M9:** after Code block, a group with **Insert callout** (wraps the current block in a NOTE callout, caret in the body) and **Insert diagram** (a starter `mermaid` block after the current block, caret at its end; the live preview shows at once). Icons are 16 px outlines like the others (a box with an "i"; two boxes joined by a line).
+- **Page picker (`[[`):** the same floating list as the @ picker (`Suggestions`, 340 px, under the caret) with plain text rows, no avatars: titles that start with the typed text first, then titles with a word that starts with it, then the rest, at most eight. Arrow keys move, Enter or Tab inserts `[[Title]]` as a wiki link, Escape closes it for that `[[`, a click picks. States: finding ("Finding pages…" after 300 ms), none ("No page called "x". Keep typing, or finish the link yourself."), error ("Couldn't load the pages. Finish the link yourself: [[Page title]]."). Titles a link cannot hold (`[`, `]`, `|`, `#`) are not listed.
+- **New page** is this editor under a Title field, with Create page and Cancel; the button is off until the editor has loaded (a Loading row with the usual text shows first).
 
 ### 5.7 Alerts in content
 
@@ -416,13 +422,13 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 ### 5.8 Diff view (focal point: what changed)
 
-- **Rendered view (default):**
+- **Words view (default):** a word-level diff of the Markdown text. It is not a rendered page: markup such as `**` and `|` stays visible as text (review finding M4; drawing both versions as HTML and diffing that was judged too big for what it adds, so the view is named for what it shows, "Words", not "Rendered"). The two views are the radio pair **Words** and **Lines**.
   - inserted text: `--add-bg` / `--add-ink`, underlined with `<ins>`
   - removed text: `--del-bg` / `--del-ink`, struck through with `<del>`
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
-- **Raw view:** a monospace line diff with `+` and `-` gutters.
+- **Lines view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
-- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
+- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
 
 ### 5.9 Mention chip and notifications
 

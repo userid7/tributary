@@ -206,7 +206,7 @@
           ontake={takeTheirs}
         />
       {:else if EditorPart}
-        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} {attach} {mentions} />
+        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} spaceKey={params.key} {attach} {mentions} />
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
       {:else}

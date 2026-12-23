@@ -40,6 +40,14 @@ export const toolbar = {
   taskList: 'Task list',
   table: 'Insert table',
   codeBlock: 'Code block',
+  calloutTitle: 'Callout title',
+  callout: 'Insert callout',
+  diagram: 'Insert diagram',
+  pageLinkList: 'Pages to link',
+  pageLinkFinding: 'Finding pages…',
+  pageLinkNone: (q) => (q ? `No page called "${q}". Keep typing, or finish the link yourself.` : 'This space has no pages yet.'),
+  pageLinkError: "Couldn't load the pages. Finish the link yourself: [[Page title]].",
+  diagramStarter: 'flowchart LR\n  A[Start] --> B[Done]',
   attachFile: 'Attach file',
 }
 

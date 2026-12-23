@@ -2,6 +2,7 @@
 // block ids and front matter. Anything not worth a real editing UI is a raw atom that keeps its
 // source text and writes it back byte for byte. See SPEC section 7 and FRONTEND section 9.
 import { Node, Mark } from '@tiptap/core'
+import { toolbar } from '../app/strings/editor.js'
 
 // An inline atom that stores the exact source text in `raw`.
 function rawInline(name, find, label) {
@@ -153,6 +154,82 @@ export const Callout = Node.create({
       type: 'callout',
       attrs: { type: token.calloutType, fold: token.fold, title: token.title },
       content: content.length ? content : [{ type: 'paragraph' }],
+    }
+  },
+  // The title is a text field above the body: a title-only callout (empty body) is common, and
+  // before this the title could not be edited at all.
+  addNodeView() {
+    return ({ node: first, editor, getPos }) => {
+      const dom = document.createElement('div')
+      const bar = document.createElement('div')
+      bar.className = 'callout-title'
+      bar.contentEditable = 'false'
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.className = 'callout-title-input'
+      input.setAttribute('aria-label', toolbar.calloutTitle)
+      input.autocomplete = 'off'
+      bar.append(input)
+      const content = document.createElement('div')
+      content.className = 'callout-content'
+      dom.append(bar, content)
+
+      const paint = (n) => {
+        const { type, fold, title } = n.attrs
+        dom.className = `callout callout-${calloutLook(type)}`
+        dom.dataset.callout = type
+        dom.dataset.fold = fold
+        input.placeholder = type.charAt(0).toUpperCase() + type.slice(1)
+        if (input.value !== title) input.value = title
+      }
+      paint(first)
+
+      input.addEventListener('input', () => {
+        const pos = getPos()
+        if (typeof pos === 'number') editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'title', input.value.replace(/\s+/g, ' ')))
+      })
+      input.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
+        event.preventDefault()
+        const pos = getPos()
+        if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos + 2).run()
+      })
+
+      return {
+        dom,
+        contentDOM: content,
+        update(updated) {
+          if (updated.type !== first.type) return false
+          paint(updated)
+          return true
+        },
+        stopEvent: (event) => bar.contains(event.target),
+        ignoreMutation: (mutation) => !content.contains(mutation.target),
+      }
+    }
+  },
+  // Enter or Backspace on the body's only, empty line must not lift it out: that would remove the
+  // callout with its type and title (review finding M3). Enter steps below the callout instead.
+  addKeyboardShortcuts() {
+    const alone = (state) => {
+      const { $from, empty } = state.selection
+      if (!empty || $from.depth < 2 || $from.parent.content.size) return null
+      const callout = $from.node(-1)
+      return callout.type.name === 'callout' && callout.childCount === 1 ? { callout, after: $from.after(-1) } : null
+    }
+    return {
+      Enter: ({ editor }) => {
+        const hit = alone(editor.state)
+        if (!hit) return false
+        const next = editor.state.doc.nodeAt(hit.after)
+        const chain = editor.chain()
+        if (!(next?.type.name === 'paragraph' && next.content.size === 0)) chain.insertContentAt(hit.after, { type: 'paragraph' })
+        return chain.setTextSelection(hit.after + 1).run()
+      },
+      Backspace: ({ editor }) => {
+        const hit = alone(editor.state)
+        return Boolean(hit && hit.callout.attrs.title.trim())
+      },
     }
   },
   renderMarkdown: (node, h) => {

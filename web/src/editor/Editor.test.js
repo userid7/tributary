@@ -31,6 +31,15 @@ describe('Editor', () => {
     expect(component.getMarkdown().trim()).toBe('# Title\n\n- [ ] todo')
   })
 
+  it('saves untouched blocks as they were written and rewrites only the edited one', async () => {
+    const md = '* star item\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n\nA plain line to edit.\n'
+    const { component, editor } = await open(md)
+    expect(component.getMarkdown()).toBe(md)
+    editor.commands.focus('end')
+    type(editor.view, ' More.')
+    expect(component.getMarkdown()).toBe(md.replace('edit.', 'edit. More.'))
+  })
+
   it('is a labelled textbox that shares the page view classes', async () => {
     const { surface } = await open('hi')
     expect(surface.getAttribute('role')).toBe('textbox')
@@ -68,6 +77,37 @@ describe('Editor', () => {
     const { component } = await open('')
     await click(toolbar.table)
     expect(component.getMarkdown()).toMatch(/\|\s*\|\s*\|\s*\|\n\|\s*---\s*\|\s*---\s*\|\s*---\s*\|\n(\|\s*\|\s*\|\s*\|\n){2}/)
+  })
+
+  it('the callout button wraps the current block in a callout and keeps its text', async () => {
+    const { component, editor } = await open('keep this')
+    editor.commands.setTextSelection(3)
+    await click(toolbar.callout)
+    expect(editor.getJSON().content[0].type).toBe('callout')
+    expect(component.getMarkdown().trim()).toBe('> [!note]\n> keep this')
+  })
+
+  it('the callout button on an empty page adds a callout whose title can be typed', async () => {
+    const { editor } = await open('')
+    await click(toolbar.callout)
+    const input = document.querySelector('.callout-title input')
+    expect(input).toBeTruthy()
+    input.value = 'Heads up'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(editor.getMarkdown()).toContain('> [!note] Heads up')
+  })
+
+  it('the diagram button adds a Mermaid block with a starter diagram', async () => {
+    const { component, surface } = await open('')
+    await click(toolbar.diagram)
+    expect(surface.querySelector('.mermaid-node')).toBeTruthy()
+    expect(component.getMarkdown().trim()).toMatch(/^```mermaid\nflowchart LR\n/)
+  })
+
+  it('has labelled Callout and Diagram buttons', async () => {
+    await open('hi')
+    expect(screen.getByRole('button', { name: toolbar.callout })).toBeTruthy()
+    expect(screen.getByRole('button', { name: toolbar.diagram })).toBeTruthy()
   })
 
   it('the link button asks for an address and links the selection', async () => {
@@ -120,7 +160,7 @@ describe('Editor', () => {
     expect(down.defaultPrevented).toBe(false)
   })
 
-  it.each(['bold', 'italic', 'strike', 'code', 'code-block', 'link', 'list-bullet', 'list-ordered', 'list-task', 'table'])(
+  it.each(['bold', 'italic', 'strike', 'code', 'code-block', 'link', 'list-bullet', 'list-ordered', 'list-task', 'table', 'callout', 'diagram'])(
     'the toolbar icon "%s" is registered with Icon',
     (name) => {
       const { container } = render(Icon, { name })

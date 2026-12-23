@@ -21,14 +21,16 @@
     { id: 'task', label: t.taskList, icon: 'list-task' },
     { id: 'table', label: t.table, icon: 'table', gap: true },
     { id: 'codeblock', label: t.codeBlock, icon: 'code-block' },
+    { id: 'callout', label: t.callout, icon: 'callout', gap: true },
+    { id: 'diagram', label: t.diagram, icon: 'diagram' },
   ].map((i) => ({ ...i, onclick: none }))
-  const pressed = base.map((i) => ({ ...i, pressed: ['h2', 'bold', 'bullet'].includes(i.id) }))
-  const disabled = base.map((i) => ({ ...i, disabled: ['link', 'table'].includes(i.id) }))
+  const pressed = base.map((i) => ({ ...i, pressed: ['h2', 'bold', 'bullet', 'callout'].includes(i.id) }))
+  const disabled = base.map((i) => ({ ...i, disabled: ['link', 'table', 'diagram'].includes(i.id) }))
 
   // The real editor, loaded the way the edit screen loads it: its own chunk, on demand.
   let Editor = $state(null)
   onMount(() => import('../../editor/Editor.svelte').then((m) => (Editor = m.default)))
-  const sample = '## Release notes\n\nWrite **bold**, *italic* or `code`. Try `# `, `- `, `1. `, `[ ] ` and ``` at the start of a line.\n\n| Target | Size |\n| --- | --- |\n| linux | 12 MB |\n\n- [x] Shipped\n- [ ] Announced\n'
+  const sample = '## Release notes\n\nWrite **bold**, *italic* or `code`. Try `# `, `- `, `1. `, `[ ] ` and ``` at the start of a line.\n\n| Target | Size |\n| --- | --- |\n| linux | 12 MB |\n\n- [x] Shipped\n- [ ] Announced\n\n> [!warning] Edit this title\n> The title is a text field; Enter in it jumps to the body.\n\n> [!tip] Title only\n'
 </script>
 
 <section class="panel">
