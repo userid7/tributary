@@ -122,10 +122,11 @@ export const connect = {
   scopeCan: 'It can',
   scopeCant: "It can't",
   can: [
-    'Search and read pages you can open',
+    'Search and read pages and tickets you can open',
     'Create, edit and move pages you can edit',
+    'Create, update, move and comment on tickets you can edit',
     'Attach files to pages',
-    'Comment, watch and read your notifications',
+    'Comment on pages, watch them and read your notifications',
   ],
   cant: ['Delete anything', 'Manage users, groups or spaces'],
   scopeEnd: 'Same permissions as you, never more.',

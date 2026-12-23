@@ -14,7 +14,7 @@ export const inbox = {
   error: 'Reload the page, or check that the server is running.',
   retry: 'Load notifications again',
   emptyTitle: "You're all caught up",
-  empty: 'Mentions of you, replies and changes to pages you watch show up here.',
+  empty: 'Nothing new since you last looked. Watch a page to hear when it changes.',
   showOlder: 'Show older notifications',
   loadingOlder: 'Loading…',
   olderError: "Couldn't load older notifications. Check your connection and try again.",
