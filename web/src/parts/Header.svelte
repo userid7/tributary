@@ -20,6 +20,7 @@
   } = $props()
 </script>
 
+{#if session.skip}{@render session.skip()}{/if}
 <header class="bar">
   <a class="wordmark" href={profileHref ? '/' : undefined} aria-label={profileHref ? bar.home : undefined}>Tributary</a>
   {#if profileHref && session.search}

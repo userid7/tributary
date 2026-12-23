@@ -1,4 +1,4 @@
-// The narrow header's Menu. Loaded with HeaderMenu (a lazy chunk). The theme, admin and log out
+// The narrow header's Menu and the skip link. Loaded with HeaderMenu (a lazy chunk). The theme, admin and log out
 // strings repeat the bar's on purpose: importing app/strings/bar.js here would split it into a chunk of its own.
 export const headerMenu = {
   menu: 'Menu',
@@ -10,4 +10,5 @@ export const headerMenu = {
   logout: 'Log out',
   toLight: 'Switch to light theme',
   toDark: 'Switch to dark theme',
+  skip: 'Skip to content',
 }

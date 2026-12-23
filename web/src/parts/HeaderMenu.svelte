@@ -12,8 +12,24 @@
     narrow.on = query.matches
     query.addEventListener?.('change', (e) => (narrow.on = e.matches))
   }
+
+  // Skip to content (DESIGN 5.2, review minor 9): the first Tab stop of every screen with the header, drawn only
+  // while it has focus. Every screen has one <main>; this moves focus there. Header renders it from `session.skip`.
+  function skipToContent(event) {
+    event.preventDefault()
+    const main = document.querySelector('main')
+    if (!main) return
+    main.setAttribute('tabindex', '-1')
+    main.focus()
+    main.scrollIntoView?.()
+  }
+
+  export { skip }
 </script>
 
+{#snippet skip()}
+  <a class="skip" href="#main" onclick={skipToContent}>{t.skip}</a>
+{/snippet}
 
 <script>
   import { tick } from 'svelte'
@@ -132,6 +148,29 @@
 {/if}
 
 <style>
+  .skip {
+    position: fixed;
+    top: var(--s-2);
+    left: var(--s-2);
+    z-index: 100;
+    padding: var(--s-2) var(--s-3);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-2);
+    color: var(--action);
+    font-size: var(--t-ui);
+    line-height: var(--t-ui-lh);
+    transform: translateY(calc(-100% - var(--s-3)));
+  }
+
+  .skip:focus {
+    transform: none;
+  }
+
+  :global(main:focus) {
+    outline: none;
+  }
+
   .menu {
     position: relative;
     flex-shrink: 0;
