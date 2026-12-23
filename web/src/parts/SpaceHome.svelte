@@ -5,17 +5,29 @@
   // The generated overview (DESIGN 5.22). Recent changes load after the first paint, in their own chunk.
   let { space, pages = [] } = $props()
   let canEdit = $derived(space.role === 'admin' || space.role === 'editor')
+  let isAdmin = $derived(space.role === 'admin')
   let enc = $derived(encodeURIComponent(space.key))
   const recent = import('./SpaceRecent.svelte')
 </script>
 
 <div class="home">
   <header class="head">
-    <h1 class="title">{space.name}</h1>
+    <div class="top">
+      <h1 class="title">{space.name}</h1>
+      {#if isAdmin}
+        <Button variant="secondary" href={`/s/${enc}/settings`}>{t.openSettings}</Button>
+      {/if}
+    </div>
     <p class="meta"><span class="key">{space.key}</span> <span>{roles[space.role]}</span></p>
     <p class="description" data-empty={space.description ? undefined : 'true'}>
       {space.description || t.noDescription}
     </p>
+    {#if isAdmin && space.tickets_enabled === false}
+      <div class="tickets-off">
+        <p class="tickets-off-text">{t.ticketsOff}</p>
+        <Button variant="secondary" href={`/s/${enc}/settings/tickets`}>{t.ticketsOn}</Button>
+      </div>
+    {/if}
   </header>
 
   <section class="block" aria-labelledby="pages-heading">
@@ -58,8 +70,31 @@
     max-width: var(--content-max);
   }
 
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-3);
+    margin-bottom: var(--s-1);
+  }
+
+  .tickets-off {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin-top: var(--s-3);
+  }
+
+  .tickets-off-text {
+    margin: 0;
+    font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
   .title {
-    margin: 0 0 var(--s-1);
+    margin: 0;
     font-size: var(--t-h2);
     line-height: var(--t-h2-lh);
     letter-spacing: var(--t-h2-ls);

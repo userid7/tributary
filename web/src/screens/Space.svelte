@@ -4,7 +4,6 @@
   import SpaceHome from '../parts/SpaceHome.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
-  import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { session, logOut } from '../app/session.svelte.js'
@@ -59,9 +58,6 @@
     {:else if status === 'error'}
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.key) }} />
     {:else}
-      {#if space.role === 'admin'}
-        <Button href={`/s/${encodeURIComponent(space.key)}/settings`}>{t.openSettings}</Button>
-      {/if}
       <SpaceHome {space} {pages} />
     {/if}
   </main>

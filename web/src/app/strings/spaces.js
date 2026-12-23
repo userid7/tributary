@@ -52,4 +52,6 @@ export const space = {
   createPage: 'Create the first page',
   subpages: (n) => (n === 1 ? '1 subpage' : `${n} subpages`),
   recentHeading: (name) => `Recent changes in ${name}`,
+  ticketsOff: 'Tickets are off in this space.',
+  ticketsOn: 'Turn on tickets',
 }

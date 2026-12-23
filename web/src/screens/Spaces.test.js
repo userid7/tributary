@@ -203,6 +203,35 @@ describe('Space home', () => {
     expect(screen.queryByText('in Engineering')).toBeNull()
   })
 
+  it('a space admin with tickets off gets Turn on tickets; editors and spaces with tickets on do not', async () => {
+    const answer = (role, tickets_enabled) => (url) => url === '/api/spaces/eng' && json(200, { space: { ...view(role), tickets_enabled } })
+    as(member, answer('admin', false))
+    const first = render(App)
+    const cta = await screen.findByRole('link', { name: 'Turn on tickets' })
+    expect(cta.getAttribute('href')).toBe('/s/eng/settings/tickets')
+    first.unmount()
+
+    as(member, answer('editor', false))
+    const second = render(App)
+    await screen.findByRole('heading', { name: 'Engineering' })
+    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+    second.unmount()
+
+    as(member, answer('admin', true))
+    render(App)
+    await screen.findByRole('heading', { name: 'Engineering' })
+    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+  })
+
+  it('Space settings sits in the header row after the space title', async () => {
+    as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('admin') }))
+    render(App)
+    const title = await screen.findByRole('heading', { name: 'Engineering' })
+    const settings = within(screen.getByRole('main')).getByRole('link', { name: 'Space settings' })
+    expect(title.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(settings.parentElement).toBe(title.parentElement)
+  })
+
   it('viewers get a plain line and no button', async () => {
     as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('viewer') }))
     render(App)
