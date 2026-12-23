@@ -1,6 +1,7 @@
 <script>
   import { route, matchRoute, go } from './app/router.svelte.js'
   import { session, loadSession } from './app/session.svelte.js'
+  import { chunk as ct } from './app/strings/chunk.js'
 
   const routes = [
     { path: '/', load: () => import('./screens/Home.svelte') },
@@ -40,13 +41,27 @@
 
   // Lazy routes (the main chunk stays under 25 KB gzipped): load the screen on first visit.
   let lazy = $state({ path: null, component: null })
+  let failed = $state(null) // the path whose screen could not be loaded
+  let warned = false
   $effect(() => {
     const entry = routes.find((r) => r.load && matchRoute([r], route.path))
     if (!entry) return
     const path = route.path
-    entry.load().then((m) => {
-      if (route.path === path) lazy = { path, component: m.default }
-    })
+    entry.load().then(
+      (m) => {
+        if (route.path === path) lazy = { path, component: m.default }
+      },
+      () => {
+        if (route.path !== path) return
+        failed = path
+        // The toast code is already loaded (ToastHost), so this import needs no network; the new build's files are gone.
+        if (!warned)
+          import('./ui/toast.svelte.js').then(({ pushToast }) => {
+            warned = true
+            pushToast({ message: ct.stale, action: { label: ct.reload, onclick: () => location.reload() } })
+          })
+      },
+    )
   })
 
   // The tab title follows the route. Its code loads right after mount, so the main chunk stays small.
@@ -99,8 +114,16 @@
   {#if match && lazy.path === route.path}
     {@const Component = lazy.component}
     <Component params={match.params} />
+  {:else if failed === route.path}
+    <main class="failed"><p>{ct.failed}</p></main>
   {/if}
 {/if}
 
 {#if ToastHost}<ToastHost />{/if}
 {#if QuickSwitcher}<QuickSwitcher bind:open={switcherOpen} />{/if}
+
+<style>
+  .failed {
+    padding: var(--s-6) var(--s-5);
+  }
+</style>
