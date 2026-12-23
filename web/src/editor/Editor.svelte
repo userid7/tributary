@@ -1,5 +1,5 @@
 <script>
-  import { onMount, onDestroy } from 'svelte'
+  import { onMount, onDestroy, untrack } from 'svelte'
   import { Editor } from '@tiptap/core'
   import EditorToolbar from './EditorToolbar.svelte'
   import EditorAttachments from './EditorAttachments.svelte'
@@ -50,6 +50,10 @@
   let linkPicker = $state(null)
   let open = $derived(Boolean(mentions && token && shown && token.from !== dismissed))
   let tick = $state(0) // bumped on every transaction so the pressed states follow the cursor
+
+  // A focused editor that a Svelte block removes (a save, the conflict screen) fires blur while the block runs;
+  // Tiptap answers with a transaction, and writing state there throws state_unsafe_mutation. untrack allows it.
+  const quiet = (fn) => (...args) => untrack(() => fn(...args))
 
   async function searchPeople(query) {
     const mine = ++seq
@@ -181,8 +185,8 @@
       extensions: extensions({
         mermaidLabels,
         maxMb: bytesToMaxMb(session.maxUploadBytes),
-        mention: mentions ? { onchange: mentionChanged, onkeydown: mentionKey } : undefined,
-        pageLink: spaceKey ? { onchange: linkChanged, onkeydown: linkKey } : undefined,
+        mention: mentions ? { onchange: quiet(mentionChanged), onkeydown: mentionKey } : undefined,
+        pageLink: spaceKey ? { onchange: quiet(linkChanged), onkeydown: linkKey } : undefined,
       }),
       content: markdown,
       contentType: 'markdown',
@@ -205,7 +209,7 @@
       },
     })
     kept = keepSource(editor, markdown)
-    editor.on('transaction', () => tick++)
+    editor.on('transaction', quiet(() => tick++))
     editor.on('focus', () => (hadSelection = true))
     editor.on('selectionUpdate', () => (hadSelection = true))
   })

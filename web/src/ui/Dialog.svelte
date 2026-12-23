@@ -79,7 +79,11 @@
       tick().then(() => {
         if (!open || !dialogEl) return
         const focusables = getFocusables()
-        const target = (initialFocus && dialogEl.querySelector(initialFocus)) || focusables[0]
+        // The first field or action in the body or footer, never Close in the header (Escape and Close still work).
+        const target =
+          (initialFocus && dialogEl.querySelector(initialFocus)) ||
+          focusables.find((el) => !el.closest('.dialog > .header')) ||
+          focusables[0]
         if (target) {
           target.focus()
         } else {

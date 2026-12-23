@@ -42,16 +42,16 @@
         <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}>?</span>
       {/if}
     </span>
+    {#if canMove}
+      <div class="move" role="group" aria-label={t.moveGroup(ticket.key)}>
+        <Menu label={t.move} variant="ghost" size="mini" align="end" bind:open>
+          {#each others as s (s.id)}<MenuItem onclick={() => onmove?.('status', s.id)}>{t.moveTo(s.name)}</MenuItem>{/each}
+          <MenuItem disabled={first} onclick={() => onmove?.('up')}>{t.up}</MenuItem>
+          <MenuItem disabled={last} onclick={() => onmove?.('down')}>{t.down}</MenuItem>
+        </Menu>
+      </div>
+    {/if}
   </div>
-  {#if canMove}
-    <div class="move" role="group" aria-label={t.moveGroup(ticket.key)}>
-      <Menu label={t.move} variant="ghost" size="mini" align="end" bind:open>
-        {#each others as s (s.id)}<MenuItem onclick={() => onmove?.('status', s.id)}>{t.moveTo(s.name)}</MenuItem>{/each}
-        <MenuItem disabled={first} onclick={() => onmove?.('up')}>{t.up}</MenuItem>
-        <MenuItem disabled={last} onclick={() => onmove?.('down')}>{t.down}</MenuItem>
-      </Menu>
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -124,8 +124,10 @@
     line-height: var(--t-small-lh);
   }
 
+  /* The Move button is the last item of this row, so it can never sit on the title; the row wraps in a narrow column. */
   .meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--s-2);
   }
@@ -161,9 +163,7 @@
   }
 
   .move {
-    position: absolute;
-    top: var(--s-1);
-    right: var(--s-1);
+    position: relative;
     z-index: 1;
     opacity: 0;
   }

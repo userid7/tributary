@@ -37,6 +37,13 @@ describe('TicketCard', () => {
     expect(screen.queryByRole('button', { name: 'Move' })).toBeNull()
   })
 
+  it('puts Move in the meta row under the title, so it cannot overlap the title (review M6)', () => {
+    const { container } = render(TicketCard, { ticket: ticket(10), statuses, canMove: true })
+    const move = screen.getByRole('group', { name: /Move/ })
+    expect(move.parentElement.classList.contains('meta')).toBe(true)
+    expect(container.querySelector('.title').contains(move)).toBe(false)
+  })
+
   it('the Move menu offers the other statuses, up and down, and reports the choice', async () => {
     const onmove = vi.fn()
     render(TicketCard, { ticket: ticket(10, { status: statuses[1] }), statuses, canMove: true, first: true, onmove })
