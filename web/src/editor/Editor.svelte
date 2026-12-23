@@ -9,6 +9,7 @@
   import MentionWarning from '../parts/MentionWarning.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import { extensions } from './extensions.js'
+  import { keepSource } from './sourceKeep.js'
   import { inlineForAttachment, contentForAttachment } from './uploadNodeView.js'
   import { enqueueFiles, onUploaded } from '../app/uploads.svelte.js'
   import { session } from '../app/session.svelte.js'
@@ -130,8 +131,11 @@
     else editor.view.dom.removeAttribute('aria-activedescendant')
   })
 
+  // The text the page loaded with, so blocks that were not edited are saved as they were (sourceKeep.js).
+  let kept
+
   export function getMarkdown() {
-    return editor.getMarkdown()
+    return kept.getMarkdown()
   }
 
   /** The file name of an upload still in the text, or ''. */
@@ -175,6 +179,7 @@
         },
       },
     })
+    kept = keepSource(editor, markdown)
     editor.on('transaction', () => tick++)
     editor.on('focus', () => (hadSelection = true))
     editor.on('selectionUpdate', () => (hadSelection = true))

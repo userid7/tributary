@@ -392,6 +392,8 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - a **Save page** (primary) button
   - Cancel
   - the save state: "Unsaved changes", "Saving…", "Saved as v15", or "Changed by Rina while you edited. Compare"
+- **Callouts in the editor (review fix M3):** the title row is a text field (placeholder: the type word, accessible name "Callout title"); Enter or the down arrow in it moves the caret into the body. Enter on the body's only, empty line steps out below the callout instead of lifting the line out, which used to delete the callout, its type and its title. Backspace there does nothing while the title has text.
+- **Untouched text is saved as it was (review fix M4):** blocks the user did not edit keep their exact source text on save; edited tables are written in the compact style of these docs (`| a | b |` rows, `|---|---|` rule, no padding). The editor never restyles a page just because it was opened and saved.
 - **Mermaid blocks:**
   - preview by default, with "Edit diagram" switching to the code
   - a syntax error shows the code with the error message under it in `--del-ink`
@@ -416,13 +418,13 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 ### 5.8 Diff view (focal point: what changed)
 
-- **Rendered view (default):**
+- **Words view (default):** a word-level diff of the Markdown text. It is not a rendered page: markup such as `**` and `|` stays visible as text (review finding M4; drawing both versions as HTML and diffing that was judged too big for what it adds, so the view is named for what it shows, "Words", not "Rendered"). The two views are the radio pair **Words** and **Lines**.
   - inserted text: `--add-bg` / `--add-ink`, underlined with `<ins>`
   - removed text: `--del-bg` / `--del-ink`, struck through with `<del>`
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
-- **Raw view:** a monospace line diff with `+` and `-` gutters.
+- **Lines view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
-- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
+- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
 
 ### 5.9 Mention chip and notifications
 

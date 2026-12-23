@@ -199,7 +199,7 @@ describe('Save conflict', () => {
     await conflicted()
     await fireEvent.click(screen.getByRole('tab', { name: 'Your changes' }))
     expect(document.querySelector('ins').textContent).toBe('unsaved text')
-    await fireEvent.click(screen.getByRole('radio', { name: 'Raw Markdown' }))
+    await fireEvent.click(screen.getByRole('radio', { name: 'Lines' }))
     expect(screen.getByText('my unsaved text').closest('.line').className).toContain('insert')
     await fireEvent.click(screen.getByRole('tab', { name: 'Their changes' }))
     expect(screen.getByText('Hello world').closest('.line').className).toContain('delete')

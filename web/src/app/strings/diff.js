@@ -6,8 +6,8 @@ export const diff = {
   added: 'Added',
   removed: 'Removed',
   view: 'View',
-  viewInline: 'Rendered',
-  viewRaw: 'Raw Markdown',
+  viewInline: 'Words',
+  viewRaw: 'Lines',
 }
 
 export const conflict = {

@@ -1,5 +1,6 @@
 // The editor round-trip seam: standard Markdown goes through Tiptap (load, serialise), and the
-// result must equal the input apart from table padding; a second pass must change nothing.
+// result must equal the input (tables in the compact `|---|` style the docs use); a second pass
+// must change nothing.
 // The server normaliser's half of the seam is the Rust test `fixtures_survive_the_normaliser`
 // over these same files (src/domain/markdown/tests.rs): Tiptap output equals the fixture and the
 // normaliser leaves the fixture alone, so editor -> server stores exactly what was typed.
@@ -18,12 +19,6 @@ function roundTrip(md) {
 }
 afterEach(() => open.splice(0).forEach((e) => e.destroy()))
 
-// Table cells may be padded to column width: compare with the padding squeezed out.
-const unpad = (md) =>
-  md
-    .split('\n')
-    .map((l) => (l.trimStart().startsWith('|') ? l.replace(/[ \t]+/g, ' ').replace(/-{2,}/g, '---') : l))
-    .join('\n')
 const tidy = (md) => md.replace(/\n{3,}/g, '\n\n').trim() + '\n'
 
 describe('editor Markdown round trip', () => {
@@ -34,7 +29,7 @@ describe('editor Markdown round trip', () => {
   it.each(fixtures)('%s: output equals input, and a second pass changes nothing', (name) => {
     const input = files[`./fixtures/${name}`]
     const once = tidy(roundTrip(input))
-    expect(unpad(once)).toBe(unpad(input))
+    expect(once).toBe(input)
     expect(tidy(roundTrip(once))).toBe(once)
   })
 

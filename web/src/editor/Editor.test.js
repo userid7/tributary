@@ -31,6 +31,15 @@ describe('Editor', () => {
     expect(component.getMarkdown().trim()).toBe('# Title\n\n- [ ] todo')
   })
 
+  it('saves untouched blocks as they were written and rewrites only the edited one', async () => {
+    const md = '* star item\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n\nA plain line to edit.\n'
+    const { component, editor } = await open(md)
+    expect(component.getMarkdown()).toBe(md)
+    editor.commands.focus('end')
+    type(editor.view, ' More.')
+    expect(component.getMarkdown()).toBe(md.replace('edit.', 'edit. More.'))
+  })
+
   it('is a labelled textbox that shares the page view classes', async () => {
     const { surface } = await open('hi')
     expect(surface.getAttribute('role')).toBe('textbox')

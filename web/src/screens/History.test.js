@@ -256,7 +256,7 @@ describe('Diff screen', () => {
       await screen.findByRole('button', { name: 'Made by Claude Code with your API key.' }),
     ).toBeTruthy()
 
-    // Rendered mode by default, markup stays text, screen-reader prefixes present.
+    // Words mode by default, markup stays text, screen-reader prefixes present.
     const del = document.querySelector('del')
     const ins = document.querySelector('ins')
     expect(del.textContent).toBe('old')
@@ -265,11 +265,11 @@ describe('Diff screen', () => {
     expect(ins.getAttribute('aria-label')).toBe('Added: new <script>')
     expect(document.querySelector('ins script')).toBeNull()
 
-    // Switch to Raw Markdown via keyboard ArrowRight on the radio group.
-    const renderedRadio = screen.getByRole('radio', { name: 'Rendered' })
+    // Switch to Lines via keyboard ArrowRight on the radio group.
+    const renderedRadio = screen.getByRole('radio', { name: 'Words' })
     renderedRadio.focus()
     await fireEvent.keyDown(renderedRadio, { key: 'ArrowRight' })
-    const rawRadio = screen.getByRole('radio', { name: 'Raw Markdown' })
+    const rawRadio = screen.getByRole('radio', { name: 'Lines' })
     expect(rawRadio.getAttribute('aria-checked')).toBe('true')
     const lines = [...document.querySelectorAll('.raw .line')]
     expect(lines.map((l) => l.querySelector('.sr-only').textContent)).toEqual(['Removed:', 'Added:'])

@@ -7,12 +7,14 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { obsidianExtensions } from './obsidian.js'
 import { MermaidPreviewExtension } from './mermaidNodeView.js'
 import { ImageNode } from './imageNode.js'
+import { CompactTable } from './compactTable.js'
 import { UploadPlaceholderNode } from './uploadNodeView.js'
 import { MentionSuggestion } from './mentionSuggestion.js'
 
 export const extensions = (options = {}) => [
   StarterKit.configure({ link: { openOnClick: false } }),
-  TableKit,
+  TableKit.configure({ table: false }),
+  CompactTable,
   TaskList,
   TaskItem.configure({ nested: true }),
   Markdown,

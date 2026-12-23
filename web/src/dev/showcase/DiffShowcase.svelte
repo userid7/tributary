@@ -26,12 +26,12 @@
   <p class="note">Diff operations drawn as text (DESIGN 5.8). Markup in the text stays visible as text.</p>
 
   <div class="group">
-    <h3>Inline, rendered</h3>
+    <h3>Words (the default view)</h3>
     <DiffView {diff} />
   </div>
 
   <div class="group">
-    <h3>Raw Markdown, line by line</h3>
+    <h3>Lines</h3>
     <DiffView {diff} mode="raw" />
   </div>
 
