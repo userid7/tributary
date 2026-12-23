@@ -1,9 +1,9 @@
 <script>
+  import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
-  import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
@@ -133,6 +133,11 @@
   $effect(() => {
     load(params.key, id)
   })
+
+  // The tab title names the page.
+  $effect(() => {
+    if (page) setDetail(page.title)
+  })
 </script>
 
 <Header
@@ -161,13 +166,7 @@
   {:else}
     <section class="diff-screen">
       <Breadcrumbs items={crumbs} label={ht.breadcrumbs} />
-      <div class="title-row">
-        <h1 class="title">{t.heading(page.title)}</h1>
-        <div class="title-actions">
-          <Button variant="ghost" href={historyHref}>{t.backToHistory}</Button>
-          <Button variant="ghost" href={pageHref}>{t.backToPage}</Button>
-        </div>
-      </div>
+      <h1 class="title">{t.heading(page.title)}</h1>
 
       {#await panelPromise}
         <Loading variant="rows" label={t.loading} />
@@ -202,20 +201,6 @@
     flex-direction: column;
     gap: var(--s-4);
     max-width: var(--content-max);
-  }
-
-  .title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--s-3);
-  }
-
-  .title-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-2);
   }
 
   .title {

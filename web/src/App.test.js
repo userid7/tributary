@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
-import { tick } from 'svelte'
 import App from './App.svelte'
 // The Showcase mounts parts that import these lazily; preloading them keeps those imports from
 // finishing (and loading CSS) after the test environment is torn down.
@@ -27,8 +26,9 @@ describe('App', () => {
     history.replaceState(null, '', '/nope')
     route.path = '/nope'
     render(App)
-    await tick()
-    expect(screen.getByText('Page not found')).toBeTruthy()
+    expect(await screen.findByText('Page not found')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to Home' }).getAttribute('href')).toBe('/')
+    expect(screen.getByRole('link', { name: 'Tributary, home' })).toBeTruthy() // the normal app header
 
     pushToast({ message: 'Saved as v15.' })
     expect(await screen.findByText('Saved as v15.')).toBeTruthy()

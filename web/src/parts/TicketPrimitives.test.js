@@ -35,6 +35,7 @@ describe('PriorityIcon and TicketTypeIcon', () => {
   it('carry an accessible name, or hide when decorative', () => {
     const a = render(PriorityIcon, { priority: 'highest' })
     expect(screen.getByRole('img', { name: 'Highest priority' })).toBeTruthy()
+    expect(screen.getByTitle('Highest priority')).toBeTruthy() // the tooltip, for sighted people
     a.unmount()
     const b = render(TicketTypeIcon, { type: 'subtask' })
     expect(screen.getByRole('img', { name: 'Sub-task' })).toBeTruthy()

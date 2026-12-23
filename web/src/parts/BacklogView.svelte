@@ -3,7 +3,7 @@
   import SprintBox from './SprintBox.svelte'
   import SprintDialog from './SprintDialog.svelte'
   import CompleteSprintDialog from './CompleteSprintDialog.svelte'
-  import TicketsNav from './TicketsNav.svelte'
+  import TicketsHead from './TicketsHead.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
@@ -145,16 +145,14 @@
   })
 </script>
 
-<div class="head">
-  <h1 class="title">{t.heading}</h1>
+<TicketsHead {spaceKey} current="backlog" heading={t.heading}>
   {#if canEdit}
     <div class="actions">
       <Button onclick={() => openSprint('create')}>{t.createSprint}</Button>
       <Button variant="primary" onclick={openCreate}>{t.createTicket}</Button>
     </div>
   {/if}
-</div>
-<TicketsNav {spaceKey} current="backlog" />
+</TicketsHead>
 {#if moveError}
   <p class="alert" role="alert">
     {moveError}
@@ -199,22 +197,6 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-3);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-  }
-
   .actions {
     display: flex;
     flex-wrap: wrap;

@@ -124,7 +124,7 @@ describe('Ticket list', () => {
     c.unmount()
     open({ list: () => json(422, { code: 'invalid', message: 'There is no such person.' }), search: '?assignee=zed' })
     await screen.findByText(/There is no such person\./)
-    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy()
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Clear filters' })).toBeTruthy()
   })
 
   it('shows loading, then an error with Try again that asks again', async () => {

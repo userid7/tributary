@@ -812,6 +812,7 @@ fn decode_recent_cursor(cursor: &str) -> Result<(i64, PageId)> {
 
 /// Newest versions of live pages across spaces the actor can see (site admins all;
 /// deactivated users nothing), ordered newest first.
+#[cfg(test)] // the API and MCP call `recent_changes_filtered`; the tests keep this short form
 pub fn recent_changes(
     tx: &mut dyn Tx,
     actor: &User,

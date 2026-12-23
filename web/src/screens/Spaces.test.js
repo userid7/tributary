@@ -173,7 +173,10 @@ describe('Space home', () => {
   })
 
   it('editors see the empty state with a Create the first page link', async () => {
-    as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('editor', 'How we build.') }))
+    as(member, (url) => {
+      if (url === '/api/spaces/eng') return json(200, { space: view('editor', 'How we build.') })
+      if (url === '/api/recent?space=eng&limit=10') return json(200, { changes: [], next_cursor: null })
+    })
     render(App)
     expect(await screen.findByRole('heading', { name: 'Engineering' })).toBeTruthy()
     expect(screen.getByText('How we build.')).toBeTruthy()
@@ -181,7 +184,52 @@ describe('Space home', () => {
     expect(screen.getByRole('link', { name: 'Create the first page' }).getAttribute('href')).toBe('/s/eng/new')
     expect(screen.queryByText('Coming soon')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Recent changes in Engineering' })).toBeTruthy()
-    expect(screen.getByText(/No changes yet/)).toBeTruthy()
+    expect(await screen.findByText('No changes yet')).toBeTruthy()
+    expect(screen.queryByText(/Open a space to create/)).toBeNull()
+  })
+
+  it('lists the space\'s recent changes without repeating the space name, and Try again after an error', async () => {
+    const change = { page_id: 5, slug: 'deploy', title: 'Deploy guide', space_key: 'eng', space_name: 'Engineering', version: 2, actor: 'Alice', via: null, at: Math.floor(Date.now() / 1000), summary: 'Add rollback' }
+    let n = 0
+    as(member, (url) => {
+      if (url === '/api/spaces/eng') return json(200, { space: view('editor') })
+      if (url === '/api/recent?space=eng&limit=10') return n++ === 0 ? json(500, { code: 'storage', message: 'x' }) : json(200, { changes: [change], next_cursor: null })
+    })
+    render(App)
+    expect(await screen.findByText("Couldn't load recent changes.")).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    const link = await screen.findByRole('link', { name: 'Deploy guide' })
+    expect(link.getAttribute('href')).toBe('/s/eng/p/5-deploy')
+    expect(screen.queryByText('in Engineering')).toBeNull()
+  })
+
+  it('a space admin with tickets off gets Turn on tickets; editors and spaces with tickets on do not', async () => {
+    const answer = (role, tickets_enabled) => (url) => url === '/api/spaces/eng' && json(200, { space: { ...view(role), tickets_enabled } })
+    as(member, answer('admin', false))
+    const first = render(App)
+    const cta = await screen.findByRole('link', { name: 'Turn on tickets' })
+    expect(cta.getAttribute('href')).toBe('/s/eng/settings/tickets')
+    first.unmount()
+
+    as(member, answer('editor', false))
+    const second = render(App)
+    await screen.findByRole('heading', { name: 'Engineering' })
+    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+    second.unmount()
+
+    as(member, answer('admin', true))
+    render(App)
+    await screen.findByRole('heading', { name: 'Engineering' })
+    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+  })
+
+  it('Space settings sits in the header row after the space title', async () => {
+    as(member, (url) => url === '/api/spaces/eng' && json(200, { space: view('admin') }))
+    render(App)
+    const title = await screen.findByRole('heading', { name: 'Engineering' })
+    const settings = within(screen.getByRole('main')).getByRole('link', { name: 'Space settings' })
+    expect(title.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(settings.parentElement).toBe(title.parentElement)
   })
 
   it('viewers get a plain line and no button', async () => {

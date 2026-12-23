@@ -4,16 +4,21 @@ import { api } from './api.js'
 export const spaceApi = (key) => `/api/spaces/${encodeURIComponent(key)}`
 const MAX_PAGES = 5 // 5 pages of 200: a board past 1,000 cards says so and asks for a filter
 
-/** A ticket's whole answer set: pages of 200 until none are left. Answers { ok, tickets, truncated, message? }. */
+/** A ticket's whole answer set: pages of 200 until none are left. Answers { ok, tickets, truncated, message?, cause? }.
+ * `category: 'all'` means no category (the server has no such value). `cause` is the server's own words for any 4xx. */
 export async function fetchTickets(key, query) {
   const tickets = []
   let cursor = null
   for (let page = 0; page < MAX_PAGES; page++) {
     const p = new URLSearchParams(query)
+    if (p.get('category') === 'all') p.delete('category')
     p.set('limit', '200')
     if (cursor) p.set('cursor', cursor)
     const res = await api.get(`${spaceApi(key)}/tickets?${p}`)
-    if (!res.ok) return { ok: false, message: res.status === 422 || res.status === 400 ? res.message : '' }
+    if (!res.ok) {
+      const client = res.status >= 400 && res.status < 500
+      return { ok: false, message: res.status === 422 || res.status === 400 ? res.message : '', cause: client ? res.message : '' }
+    }
     tickets.push(...res.data.tickets)
     cursor = res.data.next_cursor
     if (!cursor) return { ok: true, tickets, truncated: false }

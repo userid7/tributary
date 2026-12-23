@@ -456,6 +456,7 @@ pub async fn purge(
 
 #[derive(Deserialize)]
 pub struct RecentParams {
+    space: Option<String>,
     limit: Option<u32>,
     cursor: Option<String>,
 }
@@ -482,7 +483,16 @@ pub async fn recent(
 ) -> Response {
     match st
         .db
-        .read(move |tx| pages::recent_changes(tx, &user, q.limit, q.cursor.as_deref()))
+        .read(move |tx| {
+            pages::recent_changes_filtered(
+                tx,
+                &user,
+                q.space.as_deref(),
+                None,
+                q.limit,
+                q.cursor.as_deref(),
+            )
+        })
         .await
     {
         Ok(page) => Json(json!({
@@ -893,6 +903,35 @@ mod tests {
         assert!(ids.contains(&hr1_id));
         assert!(ids.contains(&eng1_id));
         assert!(ids.contains(&eng2_id));
+
+        // `?space=` narrows to one space; a space the caller cannot see gives an empty list.
+        let only_hr = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/recent?space=hr")
+                        .header(header::COOKIE, &alice_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(only_hr["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(only_hr["changes"][0]["page_id"], hr1_id);
+        let hidden = json_body(
+            app.clone()
+                .oneshot(
+                    Request::get("/api/recent?space=hr")
+                        .header(header::COOKIE, &bob_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(hidden["changes"].as_array().unwrap().is_empty());
 
         // Invalid cursor returns 422.
         let bad = app

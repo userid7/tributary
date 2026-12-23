@@ -1,20 +1,33 @@
 <script>
   import Button from '../ui/Button.svelte'
-  import EmptyState from '../ui/EmptyState.svelte'
   import { roles, space as t } from '../app/strings/spaces.js'
 
-  // The generated overview (DESIGN 5.22). The page list arrives with ticket 19, recent changes with 31.
-  let { space, pages = [], changes = [] } = $props()
+  // The generated overview (DESIGN 5.22). Recent changes load after the first paint, in their own chunk.
+  let { space, pages = [] } = $props()
   let canEdit = $derived(space.role === 'admin' || space.role === 'editor')
+  let isAdmin = $derived(space.role === 'admin')
+  let enc = $derived(encodeURIComponent(space.key))
+  const recent = import('./SpaceRecent.svelte')
 </script>
 
 <div class="home">
   <header class="head">
-    <h1 class="title">{space.name}</h1>
+    <div class="top">
+      <h1 class="title">{space.name}</h1>
+      {#if isAdmin}
+        <Button variant="secondary" href={`/s/${enc}/settings`}>{t.openSettings}</Button>
+      {/if}
+    </div>
     <p class="meta"><span class="key">{space.key}</span> <span>{roles[space.role]}</span></p>
     <p class="description" data-empty={space.description ? undefined : 'true'}>
       {space.description || t.noDescription}
     </p>
+    {#if isAdmin && space.tickets_enabled === false}
+      <div class="tickets-off">
+        <p class="tickets-off-text">{t.ticketsOff}</p>
+        <Button variant="secondary" href={`/s/${enc}/settings/tickets`}>{t.ticketsOn}</Button>
+      </div>
+    {/if}
   </header>
 
   <section class="block" aria-labelledby="pages-heading">
@@ -24,14 +37,14 @@
         <h3 class="empty-title">{t.emptyTitle}</h3>
         <p class="empty-cause">{canEdit ? t.emptyEditor : t.emptyViewer}</p>
         {#if canEdit}
-          <Button variant="primary" href={`/s/${encodeURIComponent(space.key)}/new`}>{t.createPage}</Button>
+          <Button variant="primary" href={`/s/${enc}/new`}>{t.createPage}</Button>
         {/if}
       </div>
     {:else}
       <ul class="page-list">
         {#each pages as p (p.id)}
           <li class="page-item">
-            <a class="page-link" href={`/s/${encodeURIComponent(space.key)}/p/${p.id}-${p.slug}`}>{p.title}</a>
+            <a class="page-link" href={`/s/${enc}/p/${p.id}-${p.slug}`}>{p.title}</a>
             {#if p.childCount > 0}
               <span class="page-count">{t.subpages(p.childCount)}</span>
             {/if}
@@ -43,9 +56,9 @@
 
   <section class="block" aria-labelledby="recent-heading">
     <h2 id="recent-heading" class="heading">{t.recentHeading(space.name)}</h2>
-    {#if changes.length === 0}
-      <EmptyState cause={t.recentEmpty} />
-    {/if}
+    {#await recent then { default: SpaceRecent }}
+      <SpaceRecent spaceKey={space.key} />
+    {/await}
   </section>
 </div>
 
@@ -57,8 +70,31 @@
     max-width: var(--content-max);
   }
 
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-3);
+    margin-bottom: var(--s-1);
+  }
+
+  .tickets-off {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin-top: var(--s-3);
+  }
+
+  .tickets-off-text {
+    margin: 0;
+    font-size: var(--t-ui);
+    color: var(--ink-muted);
+  }
+
   .title {
-    margin: 0 0 var(--s-1);
+    margin: 0;
     font-size: var(--t-h2);
     line-height: var(--t-h2-lh);
     letter-spacing: var(--t-h2-ls);

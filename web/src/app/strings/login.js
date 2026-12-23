@@ -1,5 +1,5 @@
 export const login = {
-  tagline: "Your team's wiki. Log in with the account a site admin made for you.",
+  tagline: "Your team's docs and tickets. Log in with the account a site admin made for you.",
   heading: 'Log in',
   username: 'Username',
   password: 'Password',

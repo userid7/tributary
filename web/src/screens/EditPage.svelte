@@ -1,4 +1,5 @@
 <script>
+  import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
@@ -159,6 +160,11 @@
       alert = { title: t.failTitle, message: t.fail }
     }
   }
+
+  // The tab title names the page.
+  $effect(() => {
+    if (page) setDetail(page.title)
+  })
 </script>
 
 <Header
