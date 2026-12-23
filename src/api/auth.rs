@@ -25,9 +25,11 @@ pub fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-fn set_cookie(value: &str, max_age: i64) -> HeaderValue {
+/// `Secure` only over https: browsers drop a Secure cookie from a plain-http, non-localhost origin.
+pub(crate) fn set_cookie(value: &str, max_age: i64, secure: bool) -> HeaderValue {
+    let secure = if secure { " Secure;" } else { "" };
     HeaderValue::from_str(&format!(
-        "{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+        "{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly;{secure} SameSite=Lax"
     ))
     .expect("cookie is ASCII")
 }
@@ -187,7 +189,10 @@ pub async fn login(
     match outcome {
         Err(e) => error_response(e),
         Ok(LoginOutcome::Success { user, token }) => (
-            [(header::SET_COOKIE, set_cookie(&token, SESSION_SECS))],
+            [(
+                header::SET_COOKIE,
+                set_cookie(&token, SESSION_SECS, st.secure_cookie),
+            )],
             Json(json!({
                 "user": user_json(&user),
                 "max_upload_bytes": st.max_upload_bytes,
@@ -236,7 +241,7 @@ pub async fn logout(
         return error_response(e);
     }
     (
-        [(header::SET_COOKIE, set_cookie("", 0))],
+        [(header::SET_COOKIE, set_cookie("", 0, st.secure_cookie))],
         Json(json!({ "ok": true })),
     )
         .into_response()
@@ -329,5 +334,54 @@ pub async fn change_password(
             })),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use tower::ServiceExt;
+
+    use crate::api::{ApiConfig, router};
+    use crate::domain::auth::create_user;
+    use crate::store::sqlite::Db;
+
+    async fn login_cookie_header(base_url: &str) -> String {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            create_user(tx, "alice", "Alice", "correct horse battery", true, 100).map(|_| ())
+        })
+        .await
+        .unwrap();
+        let cfg = ApiConfig {
+            base_url: base_url.into(),
+            trust_proxy: false,
+        };
+        let req = Request::post("/api/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"username":"alice","password":"correct horse battery"}"#,
+            ))
+            .unwrap();
+        let res = router(db, cfg).unwrap().oneshot(req).await.unwrap();
+        res.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn cookie_is_secure_only_on_an_https_base_url() {
+        let https = login_cookie_header("https://wiki.example.com").await;
+        assert!(https.contains("; Secure;"), "{https}");
+        let http = login_cookie_header("http://wiki.lan:8080").await;
+        assert!(!http.contains("Secure"), "{http}");
+        for c in [https, http] {
+            assert!(
+                c.contains("HttpOnly;") && c.ends_with("SameSite=Lax"),
+                "{c}"
+            );
+        }
     }
 }

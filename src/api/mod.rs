@@ -53,6 +53,8 @@ pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, A
 pub struct AppState {
     pub db: Db,
     pub trust_proxy: bool,
+    /// The session cookie carries `Secure` only when `TRIB_BASE_URL` is https.
+    pub secure_cookie: bool,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
     /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
@@ -174,6 +176,7 @@ pub fn router_with_files(
     let state = AppState {
         db,
         trust_proxy: cfg.trust_proxy,
+        secure_cookie: cfg.base_url.starts_with("https://"),
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
         blobs,

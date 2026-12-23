@@ -565,7 +565,7 @@ Adding a client is one entry in the UI's strings for this page; nothing on the s
 
 - **Passwords:** argon2id, one hash at a time (semaphore). After 10 failures, lock for 15 minutes.
 - **Password rule:** at least 12 characters, no other composition rules. The same rule applies to the forced change, Profile and the CLI.
-- **Session cookie:** `HttpOnly; Secure; SameSite=Lax`, 30-day expiry, stored hashed.
+- **Session cookie:** `HttpOnly; SameSite=Lax` always, plus `Secure` only when `TRIB_BASE_URL` starts with `https://` (a browser drops a Secure cookie from a plain-http origin that is not localhost, so login would silently fail on a LAN address). 30-day expiry, stored hashed. With an `http://` base URL and a non-loopback `TRIB_BIND`, startup logs one warning that traffic is unencrypted and Tributary belongs behind HTTPS.
 - **CSRF:** tower-http `CsrfLayer` (Fetch-Metadata / Origin check) on `/api/*`, plus a `SameSite=Lax` session cookie. `TRIB_BASE_URL` is the one trusted origin, so a proxy that rewrites `Host` still works. Not on `/mcp`, which uses Bearer tokens. A cross-origin write gets `403` before any handler runs, unknown `/api` paths included. The layer lets through writes that carry neither `Sec-Fetch-Site` nor `Origin` (curl, scripts); they still need a valid session cookie.
 - **API keys over Bearer (ticket 08):** `/api/*` also accepts `Authorization: Bearer trib_...` instead of the session cookie. Decision: yes, because it is a few lines in the one `AuthUser` extractor, the key already acts as its owner, and it lets scripts and tests use the same routes as the browser. CSRF is not needed for Bearer requests: a browser never adds that header by itself, so a cross-site page cannot make one, and the `CsrfLayer` already lets requests without `Sec-Fetch-Site` and `Origin` through. A request that carries a cookie and no Bearer header is checked exactly as before. A bad, unknown or revoked key, or a deactivated owner, is `401`, like a bad cookie. The owner's permissions are read on every request. Keys cannot make or revoke keys: `/api/me/tokens` routes answer `403 session_required` to a Bearer request, so a leaked key cannot mint more.
 - **Login API:** `POST /api/login` (`{username, password}`), `POST /api/logout`, `GET /api/me`. The cookie is `trib_session`, a random 256-bit token; only its sha256 is stored. `POST /api/login` and `GET /api/me` also answer `max_upload_bytes` (the server's `TRIB_MAX_UPLOAD_MB` in bytes), so the browser can refuse a file that is too large before sending it. Answers: `401 bad_credentials` (same for an unknown user and a wrong password), `423 locked` with `until` (unix seconds), `403 deactivated`. A deactivated account is only named after the correct password, so strangers can't probe which usernames exist. While locked, even the right password is refused and the lock is not extended.
@@ -622,7 +622,7 @@ Environment variables, each with a default:
 |---|---|---|
 | `TRIB_DATA_DIR` | `./data` | Database and files |
 | `TRIB_BIND` | `127.0.0.1:8080` | Listen address |
-| `TRIB_BASE_URL` | required | Public URL. Used for MCP hosts, email links and CSRF. |
+| `TRIB_BASE_URL` | `http://` + `TRIB_BIND` | Public URL. Used for MCP hosts, email links and CSRF. An `https://` value also turns on `Secure` for the session cookie. |
 | `TRIB_MAX_UPLOAD_MB` | `25` | Per-file upload limit |
 | `TRIB_SMTP_URL` | unset (email off; email is a later phase) | e.g. `smtps://user:pass@smtp.example.com:465` |
 | `TRIB_SMTP_FROM` | unset | Sender address |

@@ -490,6 +490,18 @@ fn deactivate_user(db: &Db, username: &str) -> crate::domain::Result<()> {
     })
 }
 
+fn is_loopback_bind(bind: &str) -> bool {
+    bind.parse::<std::net::SocketAddr>()
+        .map_or_else(|_| bind.starts_with("localhost:"), |a| a.ip().is_loopback())
+}
+
+/// Plain http on a reachable address: login works (the cookie is not Secure) but nothing is encrypted.
+fn plain_http_warning(cfg: &Config) -> Option<&'static str> {
+    (cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
+        "warning: TRIB_BASE_URL is http:// and the server listens on a non-loopback address. Browsers on other machines can log in, but passwords and pages travel unencrypted. Put Tributary behind HTTPS and set TRIB_BASE_URL to the https:// address.",
+    )
+}
+
 fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
     let db_path = cfg.data_dir.join("tributary.db");
     let db = Db::open(&db_path)?;
@@ -512,6 +524,9 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             cfg.trust_proxy,
             smtp_configured
         );
+        if let Some(w) = plain_http_warning(&cfg) {
+            eprintln!("{w}");
+        }
         let app = api::router_with_files(
             db,
             api::ApiConfig {
@@ -549,6 +564,24 @@ mod tests {
         assert_eq!(parse_command(["trib", "user", "create"]), Err(()));
         assert_eq!(parse_command(["trib", "serve", "extra"]), Err(()));
         assert_eq!(parse_command(["trib", "--help"]), Err(()));
+    }
+
+    #[test]
+    fn plain_http_warning_only_for_http_on_a_reachable_bind() {
+        let cfg = |bind: &str, base: &str| {
+            Config::from_lookup(|k| match k {
+                "TRIB_BIND" => Some(bind.into()),
+                "TRIB_BASE_URL" => Some(base.into()),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "http://wiki.lan:8080")).is_some());
+        assert!(plain_http_warning(&cfg("192.168.1.5:8080", "http://wiki.lan")).is_some());
+        assert!(plain_http_warning(&cfg("127.0.0.1:8080", "http://127.0.0.1:8080")).is_none());
+        assert!(plain_http_warning(&cfg("[::1]:8080", "http://localhost:8080")).is_none());
+        assert!(plain_http_warning(&cfg("localhost:8080", "http://localhost:8080")).is_none());
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "https://wiki.example.com")).is_none());
     }
 
     #[test]
