@@ -1,11 +1,12 @@
 <script>
   import Button from '../ui/Button.svelte'
-  import EmptyState from '../ui/EmptyState.svelte'
   import { roles, space as t } from '../app/strings/spaces.js'
 
-  // The generated overview (DESIGN 5.22). The page list arrives with ticket 19, recent changes with 31.
-  let { space, pages = [], changes = [] } = $props()
+  // The generated overview (DESIGN 5.22). Recent changes load after the first paint, in their own chunk.
+  let { space, pages = [] } = $props()
   let canEdit = $derived(space.role === 'admin' || space.role === 'editor')
+  let enc = $derived(encodeURIComponent(space.key))
+  const recent = import('./SpaceRecent.svelte')
 </script>
 
 <div class="home">
@@ -24,14 +25,14 @@
         <h3 class="empty-title">{t.emptyTitle}</h3>
         <p class="empty-cause">{canEdit ? t.emptyEditor : t.emptyViewer}</p>
         {#if canEdit}
-          <Button variant="primary" href={`/s/${encodeURIComponent(space.key)}/new`}>{t.createPage}</Button>
+          <Button variant="primary" href={`/s/${enc}/new`}>{t.createPage}</Button>
         {/if}
       </div>
     {:else}
       <ul class="page-list">
         {#each pages as p (p.id)}
           <li class="page-item">
-            <a class="page-link" href={`/s/${encodeURIComponent(space.key)}/p/${p.id}-${p.slug}`}>{p.title}</a>
+            <a class="page-link" href={`/s/${enc}/p/${p.id}-${p.slug}`}>{p.title}</a>
             {#if p.childCount > 0}
               <span class="page-count">{t.subpages(p.childCount)}</span>
             {/if}
@@ -43,9 +44,9 @@
 
   <section class="block" aria-labelledby="recent-heading">
     <h2 id="recent-heading" class="heading">{t.recentHeading(space.name)}</h2>
-    {#if changes.length === 0}
-      <EmptyState cause={t.recentEmpty} />
-    {/if}
+    {#await recent then { default: SpaceRecent }}
+      <SpaceRecent spaceKey={space.key} />
+    {/await}
   </section>
 </div>
 
