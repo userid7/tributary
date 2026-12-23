@@ -266,7 +266,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, ticket 08)
 
-- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (fonts, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet with `"Page not found"` placeholder and `ToastHost`), and committed production output in `web/dist/`.
+- **Shell & build:** `web/index.html`, `web/vite.config.js`, `web/src/main.js` (fonts, global styles, theme init, mounts `App.svelte`), `web/src/App.svelte` (router outlet, a last `/*` route that loads `screens/NotFound.svelte`, and `ToastHost`), and committed production output in `web/dist/`.
 - **Styles (`web/src/styles/`):** `tokens.css` (light and dark colour tokens, typography, spacing, radii, shadows, motion, and layout grid from DESIGN.md §4), `base.css`, and `colours.test.js`.
 - **App (`web/src/app/`):** `router.svelte.js` (History API router with pattern matching, link interception, and `popstate`), `api.js` (JSON fetch wrapper with typed error results, `409` `current` field, network failure mapping, and `X-Requested-With: tributary` on non-GET), and `theme.svelte.js` (`prefers-color-scheme` default with `data-theme` + `localStorage` override).
 - **Primitives (`web/src/ui/`):**
@@ -455,6 +455,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 ### Built (`web/`, review fixes: shell)
 
 - **Tab titles (M5):** `app/title.svelte.js` (loaded by `App.svelte` with `import()` right after mount, so the main chunk stays small) turns the route into `document.title` (DESIGN 4.7); `titleParts(path, { space, detail })` is the pure part and is unit-tested. The space name comes from `spaceInfo` (the sidebar's cached `GET /api/spaces/{key}`; `loadSpaceInfo` now shares one request between the sidebar and the title). Page, EditPage, History, Diff and Ticket call `setDetail(...)` from `app/titleDetail.svelte.js` (tiny, tied to the path it was set on). Strings: `app/strings/title.js`.
+- **Unknown route (Minor 7):** the last route `/*` lazy-loads `screens/NotFound.svelte`: the normal `Header`, an `EmptyState` "Page not found" with "Back to Home". Strings: `app/strings/notFound.js`. It has no Showcase entry of its own: it only composes `Header` and `EmptyState`, which have them.
 
 ### Built (`web/`, ticket 31: recent changes on Home)
 

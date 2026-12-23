@@ -31,6 +31,7 @@
     { path: '/inbox', load: () => import('./screens/Inbox.svelte') },
     { path: '/profile/notifications', load: () => import('./screens/NotificationSettings.svelte') },
     ...(import.meta.env.DEV ? [{ path: '/_showcase', load: () => import('./dev/Showcase.svelte') }] : []),
+    { path: '/*', load: () => import('./screens/NotFound.svelte') }, // last: anything no other route matched
   ]
 
   const open = (path) => path === '/login' || path === '/_showcase'
@@ -98,18 +99,8 @@
   {#if match && lazy.path === route.path}
     {@const Component = lazy.component}
     <Component params={match.params} />
-  {:else if !match}
-    <main class="not-found">
-      <p>Page not found</p>
-    </main>
   {/if}
 {/if}
 
 {#if ToastHost}<ToastHost />{/if}
 {#if QuickSwitcher}<QuickSwitcher bind:open={switcherOpen} />{/if}
-
-<style>
-  .not-found {
-    padding: var(--s-6) var(--s-5);
-  }
-</style>
