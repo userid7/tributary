@@ -567,3 +567,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Not done:** an avatar menu and an icon theme toggle in the header (the icon set pulled into every first load costs 1.4 KB gzipped and broke the budget); a space switcher; the Tickets rows (Board, Backlog, List, Epics) and the ticket parts of DESIGN §5.25.
 - **Budget (gzipped first load, before then after):** Page 39.2 then 39.2 of 40, Space 34.4 then 34.4 of 35, Home 34.3 then 34.2 of 35, EditPage 36.8 then 36.7 of 40, Search 36.9 then 36.8 of 40.
 - **Showcase:** `dev/showcase/FoundationsShowcase.svelte` (wordmark sizes, type scale, colour tokens) and `dev/showcase/SidebarShowcase.svelte` (`SidebarSpace` and `SidebarLink` in every state); `PageTreeShowcase` shows the whole sidebar.
+
+### Built (`web/`, review fixes: phone header, dialogs, skip link)
+
+- **Editor state writes (review minor 1):** a focused editor that a Svelte block removes (a save that navigates away, the conflict screen taking its place) fires blur while the block runs; Tiptap answers with a transaction, and the editor's own state writes (`mentionChanged`, the `tick` counter) threw `state_unsafe_mutation`. Both now run through `quiet()` (`untrack`) in `editor/Editor.svelte`. Guarded by `editor/EditorUnsafeWrite.test.js`, which dispatches a transaction inside a block and fails without the fix. The change sits in an editor file; the r-editor worker owns that file.
