@@ -9,6 +9,7 @@ export const session = $state({
   user: null,
   search: null,
   bell: null,
+  menu: null,
   maxUploadBytes: DEFAULT_MAX_UPLOAD_BYTES,
 })
 

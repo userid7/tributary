@@ -331,6 +331,8 @@ Every component below has written states. "Default, hover, focus, active, disabl
 4. Bell with unread count (a `--accent` badge, shown only when the count is above 0). The bell is a link to the Inbox, not a popover (§5.24).
 5. Avatar menu
 
+**Narrow header (review M6, 2026-12-23).** Under **800 px** the right side (Administration, theme toggle, bell, name, Log out) no longer fits beside the search field: the row measured 664 px at a 390 px phone, and it squeezes the search to nothing between 640 and 800 px. So the bar is the wordmark, the search (the full field from 640 px, an icon link below it) and one **Menu** button. The button is a 44 px disclosure: the hamburger icon with the word "Menu" beside it (never an unlabelled icon), `aria-expanded` and `aria-controls`, `--hover` while open. Its accessible name carries the unread count ("Menu, 3 unread") and the `--accent` badge with the count stays on the button. It opens a panel under the bar (`--surface`, 1 px `--line`, `--r-3`, floating shadow, up to 320 px and never wider than the screen) with rows of 44 px: **Inbox** (the unread count on the right), **Profile** (the name on the right), **Administration** (site admins), the theme toggle and **Log out**. Focus moves to the first row when it opens; Escape closes it and returns focus to the button; a click outside, choosing a row, or Tab leaving the panel closes it. The sign-in screens (Choose a new password) get a Menu with only the theme toggle and Log out. The wordmark is 17 px under 640 px. The Menu is its own chunk (`parts/HeaderMenu.svelte`), loaded after sign-in with the search and the bell; the stylesheet hides the plain row under 800 px once it has loaded.
+
 The space switcher lives at the top of the sidebar: a 32 px `--action` tile with the space's first letter, the space name, and its page count (§4.7).
 
 The avatar is the user's **initials** on `--sunken`, never a generated face (R-23).
@@ -778,12 +780,13 @@ Tributary is a single-page app, so every data view needs its own loading state. 
 
 | Width | Layout |
 |---|---|
-| < 640 px | One column. The tree opens as a full-height drawer from a "Pages" button. The header collapses search into an icon. Tap targets are 44 px. |
-| 640 to 1023 px | The tree is a drawer. The content column is fluid with 24 px side padding. |
+| < 640 px | One column. The tree opens as a full-height drawer from a "Pages" button. The header collapses search into an icon and the right side into a Menu button. Tap targets are 44 px. |
+| 640 to 1023 px | The tree is a drawer. The content column is fluid with 24 px side padding. The header keeps the full search field and shows the Menu button up to 799 px (�5.2). |
 | 1024 to 1279 px | The tree sidebar is always visible. The content column is up to 46 rem. |
 | ≥ 1280 px | Sidebar, content and a 240 px right rail (backlinks, attachments, watchers). |
 
 - Tables and code blocks scroll horizontally **inside their own box**. The page itself never scrolls sideways.
+- **No page is wider than the screen at 360 px** (the narrowest width supported). The 664 px page width the review measured on every screen came from the header row; a board card's Move button sits in the card's meta row, after the assignee, so it cannot cover the title at any width.
 - Mermaid diagrams scale down to the column width and can be opened full size.
 - **Dialog focus:** a dialog opens with focus on its first field, or on its first action when it has no field (Cancel in a confirm dialog, never the destructive button), and never on Close. Escape closes it and focus returns to what opened it.
 

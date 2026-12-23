@@ -59,7 +59,8 @@
   $effect(() => {
     if (session.status === 'must_change' && !ChoosePassword)
       import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default), () => {})
-    if (session.status === 'in' && !session.search)
+    // The header's search, bell, Menu and skip link (the forced password change bar gets the last two).
+    if ((session.status === 'in' || session.status === 'must_change') && !session.menu)
       import('./parts/headerLazy.js').then((m) => Object.assign(session, m), () => {})
   })
 
