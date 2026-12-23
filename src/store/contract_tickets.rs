@@ -366,6 +366,13 @@ async fn rows_labels_events_lists_and_purge(open: &impl Fn() -> Db) {
         assert!(tx.ticket(ids[2])?.is_none());
         assert!(tx.ticket_by_key("ENG", 3)?.is_none());
         assert_eq!(keys(tx, &q(&|_| {}))?, ["ENG-1", "ENG-2"]);
+        let trash = tx.list_trash(space)?;
+        assert_eq!(trash.len(), 1);
+        assert_eq!(
+            trash[0].key.as_deref(),
+            Some("ENG-3"),
+            "the trash shows the key"
+        );
         tx.purge_subtree(space, ids[2])?;
         assert_eq!(tx.ticket(ids[1])?.expect("sub").epic_id, None);
         assert_eq!(tx.take_ticket_number(space)?, 4, "numbers are never reused");

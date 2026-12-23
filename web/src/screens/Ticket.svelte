@@ -31,6 +31,9 @@
   let AttachmentsPanel = $state(null)
   let merge = $state(null)
   let CreateDialog = $state(null)
+  let DeleteDialog = $state(null)
+  let trashTicket = $state(null)
+  let deleteOpen = $state(false)
   let createOpen = $state(false)
   let createParent = $state(undefined)
   let partial = $state(false) // versions or comments could not be read
@@ -109,6 +112,17 @@
     if (!CreateDialog) import('../parts/CreateTicketDialog.svelte').then((m) => (CreateDialog = m.default))
   }
 
+  // Move to trash asks first (the dialog), then the ticket goes and the list opens.
+  function openDelete() {
+    deleteOpen = true
+    if (!DeleteDialog) {
+      Promise.all([import('../parts/DeletePageDialog.svelte'), import('../app/ticketTrash.js')]).then(([d, m]) => {
+        trashTicket = m.trashTicket
+        DeleteDialog = d.default
+      })
+    }
+  }
+
   function addAttachment(att) {
     if (!att || (page.attachments ?? []).some((a) => a.id === att.id)) return
     page = { ...page, attachments: [att, ...(page.attachments ?? [])] }
@@ -146,7 +160,7 @@
     {:else}
       <div class="layout">
         <article class="ticket">
-          {#if TicketHead}<TicketHead {ticket} {page} spaceKey={params.key} {canEdit} />{/if}
+          {#if TicketHead}<TicketHead {ticket} {page} spaceKey={params.key} {canEdit} onwatch={(next) => Object.assign(page, next)} ontrash={openDelete} />{/if}
         </article>
         <aside class="side">
           {#if Fields}
@@ -193,6 +207,10 @@
     {/if}
   </main>
 </div>
+
+{#if DeleteDialog && canEdit && page}
+  <DeleteDialog bind:open={deleteOpen} {page} ticket={{ key: ticket.key, subtasks: ticket.subtasks.length }} ondelete={() => trashTicket(params.key, page, ticket)} />
+{/if}
 
 {#if CreateDialog && canEdit}
   <CreateDialog bind:open={createOpen} spaceKey={params.key} {statuses} me={session.user?.username} parent={createParent} oncreate={(body) => createTicket(params.key, body)} />

@@ -7,11 +7,12 @@
 
   // `ondelete()` returns `{ ok: true }` or `{ ok: false, status, code, message }`. When it also returns
   // `undo` (an async function that restores the page, given to space admins only), the toast has an Undo
-  // button for 10 s.
+  // button for 10 s. A `ticket` ({ key, subtasks }) words the question for a ticket.
   let {
     open = $bindable(false),
     page,
     pages = [],
+    ticket = undefined,
     ondelete,
   } = $props()
 
@@ -85,7 +86,7 @@
       return
     }
     alert = {
-      title: t.failTitle,
+      title: ticket ? t.ticketFailTitle : t.failTitle,
       message: res.code === 'invalid' && res.message ? res.message : t.fail,
     }
   }
@@ -93,7 +94,7 @@
 
 <Dialog bind:open title={t.title} closeLabel={t.close}>
   {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
-  <p class="message">{t.message(page?.title ?? '', childCount)}</p>
+  <p class="message">{ticket ? t.ticketMessage(ticket.key, page?.title ?? '', ticket.subtasks) : t.message(page?.title ?? '', childCount)}</p>
   {#snippet footer()}
     <Button variant="secondary" disabled={busy} onclick={() => (open = false)}>{t.cancel}</Button>
     <Button variant="destructive" loading={busy} onclick={confirm}>

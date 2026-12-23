@@ -385,6 +385,7 @@ fn trash_entry_json(t: &TrashEntry) -> Value {
         "deleted_by": t.deleted_by_name,
         "deleted_at": t.deleted_at,
         "child_count": t.child_count,
+        "key": t.key,
     })
 }
 

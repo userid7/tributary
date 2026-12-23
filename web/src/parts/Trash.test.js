@@ -79,6 +79,12 @@ describe('Undo after moving to the trash', () => {
 })
 
 describe('TrashList', () => {
+  it('shows a ticket row with its key', () => {
+    render(TrashList, { props: { pages: [{ id: 20, title: 'Login fails', key: 'ENG-42', deleted_by: 'Bob', deleted_at: 1734200000, child_count: 0 }, { id: 21, title: 'A page', key: null, deleted_by: 'Bob', deleted_at: 1734200000, child_count: 0 }] } })
+    expect(screen.getByText('ENG-42')).toBeTruthy()
+    expect(screen.getAllByText(/^ENG-/)).toHaveLength(1)
+  })
+
   it('renders deleted roots with data-label attributes, child count, and actions', async () => {
     const onrestore = vi.fn()
     const onpurge = vi.fn()

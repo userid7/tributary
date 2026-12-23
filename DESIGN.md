@@ -643,6 +643,7 @@ The ticket screens of SPEC §17.8 drawn in the v1.0 look; the board's "Reed (cho
 - As a link (in text, `[[ENG-42]]`, and in the epic field): `--action`, underlined on hover, focus ring. A resolved ticket's link gets the check glyph after the key, so "done" never depends on colour.
 - Missing or no access: plain `--ink-muted` text with the title "Not found, or you don't have access." (same rule as a missing wiki link).
 - Ticket view: a ghost mini **Copy key** beside the key, "Copied" for 1.5 s.
+- **Ticket view title row** (right side, in this order): **Watch** (ghost, `aria-pressed`, the same button and toasts as the page view), **History** (ghost), **Move to trash** (destructive, editors and admins) and **Edit** (primary). Move to trash opens the same confirm dialog as for a page, worded for the ticket ("Move ENG-42 \"Login fails\" to the trash? Its 1 sub-task goes with it. A space admin can restore it from the trash."), then the browser goes to the ticket list and the toast has Undo (space admins). A trashed ticket shows in Space settings, Trash with its key before the title.
 
 **Status lozenge (`StatusLozenge`)**
 - 22 px tall, `--r-1`, `--t-small` 600, an 11 px status glyph before the name. The look follows the status category, so custom status names still read correctly:

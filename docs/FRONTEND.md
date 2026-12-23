@@ -570,6 +570,9 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, review fixes: tickets)
 
-- **Move to trash and Undo:** `DeletePageDialog` shows an **Undo** toast when `ondelete()` returns an `undo` function. `Page.svelte` returns `undo` for space admins only (restore is an admin route); Undo restores, goes back to the page and says "Restored ...". `ui/toast.svelte.js` `pushToast` takes an optional `duration` in ms (the Undo toast uses 10 000); without it a toast stays until dismissed.
+- **Ticket view:** `parts/TicketHeader.svelte` gains **Watch** (`WatchButton`, the page watch route with the ticket's page id, `app/watch.js` loaded on the first press) and, for editors and admins, a destructive **Move to trash**. `screens/Ticket.svelte` lazy-loads `parts/DeletePageDialog.svelte` and `app/ticketTrash.js` on that click, so the screen's first load only grows by a few lines.
+- **Move to trash and Undo:** `DeletePageDialog` takes an optional `ticket` (`{ key, subtasks }`) for the ticket wording and shows an **Undo** toast when `ondelete()` returns an `undo` function. `Page.svelte` and `app/ticketTrash.js` return `undo` for space admins only (restore is an admin route); Undo restores, goes back to the page or ticket and says "Restored ...". `ui/toast.svelte.js` `pushToast` takes an optional `duration` in ms (the Undo toast uses 10 000); without it a toast stays until dismissed.
+- **Trash list:** `TrashList` shows the ticket key (`TicketKey`) before the title when the row has a `key`.
 - **Backlog:** `BacklogView` drops epics from its rows.
-- **Tests:** `parts/Trash.test.js` (Undo), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
+- **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
+- **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).

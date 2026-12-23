@@ -13,7 +13,12 @@ export const deleteDialog = {
     }
     return `Move "${title}" and ${childCount} child pages to the trash? A space admin can restore them from the trash.`
   },
+  ticketMessage: (key, title, subtasks) => {
+    const tail = subtasks === 0 ? '' : subtasks === 1 ? ' Its 1 sub-task goes with it.' : ` Its ${subtasks} sub-tasks go with it.`
+    return `Move ${key} "${title}" to the trash?${tail} A space admin can restore it from the trash.`
+  },
   failTitle: 'Page not moved to trash.',
+  ticketFailTitle: 'Ticket not moved to trash.',
   fail: 'Check your connection and try again.',
   moved: (title) => `Moved "${title}" to the trash.`,
   undo: 'Undo',

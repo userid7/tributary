@@ -2,6 +2,7 @@
   import Button from '../ui/Button.svelte'
   import DataTable from '../ui/DataTable.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
+  import TicketKey from './TicketKey.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
   import { trash as t } from '../app/strings/trash.js'
 
@@ -30,7 +31,7 @@
   <DataTable {columns} rows={pages} rowKey="id" label={t.tableLabel}>
     {#snippet cell(row, col)}
       {#if col.key === 'title'}
-        <span class="title">{row.title}</span>
+        <span class="title">{#if row.key}<TicketKey ticketKey={row.key} strong />{' '}{/if}{row.title}</span>
         {#if row.child_count > 0}
           <span class="muted">{t.childCount(row.child_count)}</span>
         {/if}

@@ -433,7 +433,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 
 **Watching:**
 - You auto-watch a page when you create it, edit it (a save, a restore of an old version, a link-a-mention save) or comment on it. Imports and agents with your key count as you.
-- A **Watch / Unwatch** button sits on every page. MCP has `watch_page` / `unwatch_page`.
+- A **Watch / Unwatch** button sits on every page and every ticket (a ticket is a page underneath, so the same routes and the ticket's page id work). MCP has `watch_page` / `unwatch_page`; they take a ticket's `page_id` too.
 - Any role can watch (viewer and above). Watching and unwatching are personal and are not audited.
 
 **What notifies whom:**
@@ -919,6 +919,8 @@ The `notifications.kind` check gains `assigned` and `status` (a table rebuild in
 | Create, edit, start and close sprints | | yes | yes |
 | Delete a ticket (to the trash, as a page) | | yes | yes |
 | Turn tickets on, set the prefix, manage statuses and custom fields | | | yes |
+
+A ticket screen has **Watch / Unwatch** and **Move to trash**, like a page. They call the page routes with the ticket's page id (`PUT` / `DELETE /api/spaces/{key}/pages/{id}/watch`, `DELETE /api/spaces/{key}/pages/{id}`), so the page permissions apply: any reader watches, an editor trashes, only a space admin lists the trash and restores (Space settings, Trash and restore, where a trashed ticket shows its key: the trash JSON has `key`, `null` for a page). Trashing asks first and then returns to the ticket list. Sub-tasks are children of their parent and go to the trash with it. MCP has no delete, by design.
 
 The checks live in `domain::tickets` and go through `get_space` and `require_role` like pages. Ticket settings, status and custom field changes are audited (`tickets.enabled`, `tickets.prefix_set`, `ticket_status.created/updated/deleted`, `ticket_field.created/updated/deleted`, `sprint.started/closed`). Field changes on single tickets go to `ticket_events`, not the audit log.
 

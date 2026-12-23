@@ -817,8 +817,11 @@ impl PageStore for SqliteTx<'_> {
                 "SELECT p.id, p.title, p.deleted_by, u.display_name, p.deleted_at,
                         (SELECT COUNT(*) FROM pages c
                          WHERE c.space_id = p.space_id AND c.trash_root_id = p.id
-                           AND c.id != p.id AND c.deleted_at IS NOT NULL) AS child_count
+                           AND c.id != p.id AND c.deleted_at IS NOT NULL) AS child_count,
+                        CASE WHEN t.page_id IS NOT NULL THEN s.ticket_prefix || '-' || t.number END
                  FROM pages p
+                 JOIN spaces s ON s.id = p.space_id
+                 LEFT JOIN tickets t ON t.page_id = p.id
                  LEFT JOIN users u ON u.id = p.deleted_by
                  WHERE p.space_id = ?1
                    AND p.deleted_at IS NOT NULL
@@ -835,6 +838,7 @@ impl PageStore for SqliteTx<'_> {
                     deleted_by_name: r.get(3)?,
                     deleted_at: r.get(4)?,
                     child_count: r.get::<_, u32>(5)?,
+                    key: r.get(6)?,
                 })
             })
             .map_err(storage_err)?;
