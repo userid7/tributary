@@ -433,12 +433,8 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
   - Underline and strike-through mean the view still works for colour-blind readers and in high-contrast mode.
 - **Lines view:** a monospace line diff with `+` and `-` gutters.
 - **Header:** the actor line of both versions, side by side, with a version picker for each.
-<<<<<<< HEAD
-- **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
-=======
 - **Way back:** the breadcrumb is the one way back (space, pages, this page, History). The screen has no Back to history or Back to page buttons. The restore button names the version it restores: "Restore version 3" (the From version).
 - **Screen readers:** each raw `+` or `-` line carries a hidden "added line:" or "removed line:" prefix, and rendered `<ins>` and `<del>` carry "added:" and "removed:". (Built: raw lines carry `.sr-only` `"Added:"` / `"Removed:"`, and inline `<ins>` / `<del>` carry `aria-label` `"Added: ..."` / `"Removed: ..."` so `.textContent` stays clean.)
->>>>>>> review/shell
 
 ### 5.9 Mention chip and notifications
 
@@ -796,7 +792,7 @@ Tributary is a single-page app, so every data view needs its own loading state. 
 | Width | Layout |
 |---|---|
 | < 640 px | One column. The tree opens as a full-height drawer from a "Pages" button. The header collapses search into an icon and the right side into a Menu button. Tap targets are 44 px. |
-| 640 to 1023 px | The tree is a drawer. The content column is fluid with 24 px side padding. The header keeps the full search field and shows the Menu button up to 799 px (�5.2). |
+| 640 to 1023 px | The tree is a drawer. The content column is fluid with 24 px side padding. The header keeps the full search field and shows the Menu button up to 799 px (§5.2). |
 | 1024 to 1279 px | The tree sidebar is always visible. The content column is up to 46 rem. |
 | ≥ 1280 px | Sidebar, content and a 240 px right rail (backlinks, attachments, watchers). |
 
