@@ -136,6 +136,7 @@
   .btn[data-variant="ghost"][aria-pressed="true"],
   .btn[data-variant="ghost"][aria-pressed="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
     background: var(--sel-bg);
+    border-color: var(--action); /* the tint alone is 1.18:1 on the page; the border is 8.3:1 (light) and 8.5:1 (dark) */
     color: var(--action);
   }
 

@@ -20,7 +20,7 @@
     if (busy) return
     busy = true
     const { setWatch } = await import('../app/watch.js')
-    const next = await setWatch(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/watch`, !page.watching, page.watchers)
+    const next = await setWatch(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/watch`, !page.watching, page.watchers, 'ticket')
     if (next) onwatch(next)
     busy = false
   }
@@ -51,7 +51,7 @@
 <div class="title-row">
   <h1 class="title">{page.title}</h1>
   <div class="title-actions">
-    <WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} ontoggle={toggle} />
+    <WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} onLabel={t.watching} ontoggle={toggle} />
     <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
     {#if canEdit}
       <Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>
