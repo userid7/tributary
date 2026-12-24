@@ -1,9 +1,14 @@
 <script>
   import FilterSheet from '../../parts/FilterSheet.svelte'
+  import PageActions from '../../parts/PageActions.svelte'
   import Select from '../../ui/Select.svelte'
+  import Switch from '../../ui/Switch.svelte'
+  import { narrow } from '../../app/viewport.svelte.js'
 
   // The phone and tablet folds (DESIGN 7): the Filters button and sheet, the page's More menu, task boxes,
   // the agent marker's visible name. Sample content; the real screens switch under 800 px.
+  let folded = $state(narrow.on)
+  const noop = () => {}
   const categories = [{ value: 'open', label: 'Open tickets' }, { value: 'done', label: 'Done' }]
 </script>
 
@@ -22,12 +27,26 @@
       <Select label="Show" options={categories} value="done" />
     </FilterSheet>
   </div>
+
+  <div class="group">
+    <h3>Page actions (the switch folds them like a screen under 800 px)</h3>
+    <Switch label="Narrow layout" bind:checked={folded} onchange={(on) => (narrow.on = on)} />
+    <div class="row"><PageActions page={{ id: 1, watching: false }} spaceKey="eng" canEdit watchLabel="Watch" attachLabel="Attach file" onwatch={noop} onattach={noop} onfiles={noop} pagePath="/s/eng/p/1-deploys" onmove={noop} ondelete={noop} /></div>
+    <h3>Viewer, watching</h3>
+    <div class="row"><PageActions page={{ id: 1, watching: true }} spaceKey="eng" canEdit={false} watchLabel="Watch" attachLabel="Attach file" onwatch={noop} onattach={noop} onfiles={noop} pagePath="/s/eng/p/1-deploys" onmove={noop} ondelete={noop} /></div>
+  </div>
 </section>
 
 <style>
   .panel {
     padding: var(--s-5) 0;
     border-top: 1px solid var(--line);
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
   }
 
   .group {

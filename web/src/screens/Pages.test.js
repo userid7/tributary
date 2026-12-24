@@ -122,7 +122,7 @@ describe('Page view', () => {
     await screen.findByRole('heading', { name: 'Deploys' })
     await waitFor(() => expect(treeCalls).toBe(1))
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
     const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
     expect(within(dialog).getByText(/and 2 child pages to the trash/)).toBeTruthy()
 
@@ -176,7 +176,7 @@ describe('Page view', () => {
 
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
-    const moveBtn = screen.getByRole('button', { name: 'Move to' })
+    const moveBtn = await screen.findByRole('button', { name: 'Move to' })
     moveBtn.focus()
     await fireEvent.click(moveBtn)
 

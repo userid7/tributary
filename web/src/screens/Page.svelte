@@ -6,7 +6,6 @@
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import ActorLine from '../parts/ActorLine.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { go, route, scrollToHash } from '../app/router.svelte.js'
@@ -307,14 +306,10 @@
                 onwatch={(next) => Object.assign(page, next)}
                 onattach={loadAttachments}
                 onfiles={queueFiles}
+                {pagePath}
+                onmove={openMove}
+                ondelete={openDelete}
               />
-            {/if}
-            <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
-            {#if canEdit}
-              <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
-              <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
-              <Button variant="destructive" onclick={openDelete}>{t.moveToTrash}</Button>
-              <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
             {/if}
           </div>
         </div>

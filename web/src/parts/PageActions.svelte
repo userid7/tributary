@@ -1,13 +1,22 @@
 <script>
   import Button from '../ui/Button.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Menu from '../ui/Menu.svelte'
+  import MenuItem from '../ui/MenuItem.svelte'
   import WatchButton from './WatchButton.svelte'
+  import { go } from '../app/router.svelte.js'
+  import { narrow } from '../app/viewport.svelte.js'
+  import { pageView as pv } from '../app/strings/pages.js'
+  import { actions as t } from '../app/strings/pageActions.js'
 
-  // The page view's Watch and Attach file buttons. Page imports this alongside its data fetch, so it is
-  // there when the title row renders and the Page first load stays in budget (FRONTEND rule 11).
-  let { page, spaceKey, canEdit, watchLabel, attachLabel, onwatch, onattach, onfiles } = $props()
+  // The page view's title-row actions. Page imports this alongside its data fetch, so it is there when the
+  // title row renders and the Page first load stays in budget (FRONTEND rule 11). Wide: every button in a row.
+  // Under 800 px (DESIGN 7): Edit page and one More menu with the rest. History, New page, Move to and Move
+  // to trash show only when `pagePath` is given; `onmove` and `ondelete` open Page's dialogs.
+  let { page, spaceKey, canEdit, watchLabel, attachLabel, onwatch, onattach, onfiles, pagePath = undefined, onmove = undefined, ondelete = undefined } = $props()
   let busy = $state(false)
   let input = $state(null)
+  let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
 
   async function toggle() {
     if (busy) return
@@ -19,6 +28,11 @@
     busy = false
   }
 
+  function attach() {
+    onattach()
+    input?.click()
+  }
+
   function pick(event) {
     const files = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
@@ -26,20 +40,37 @@
   }
 </script>
 
-<WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} ontoggle={toggle} />
-{#if canEdit}
-  <Button
-    variant="ghost"
-    onclick={() => {
-      onattach()
-      input?.click()
-    }}
-  >
-    <Icon name="paperclip" />
-    {attachLabel}
-  </Button>
-  <input bind:this={input} type="file" multiple class="sr-file" onchange={pick} aria-hidden="true" tabindex="-1" />
+{#if narrow.on && pagePath}
+  {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
+  <Menu label={t.more} align="end">
+    <MenuItem onclick={toggle}>{page.watching ? t.stopWatching : watchLabel}</MenuItem>
+    {#if canEdit}<MenuItem onclick={attach}>{attachLabel}</MenuItem>{/if}
+    <MenuItem onclick={() => go(`${pagePath}/history`)}>{pv.history}</MenuItem>
+    {#if canEdit}
+      <MenuItem onclick={onmove}>{pv.moveTo}</MenuItem>
+      <MenuItem onclick={() => go(`${base}/new?parent=${page.id}`)}>{pv.newPage}</MenuItem>
+      <MenuItem danger onclick={ondelete}>{pv.moveToTrash}</MenuItem>
+    {/if}
+  </Menu>
+{:else}
+  <WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} ontoggle={toggle} />
+  {#if canEdit}
+    <Button variant="ghost" onclick={attach}>
+      <Icon name="paperclip" />
+      {attachLabel}
+    </Button>
+  {/if}
+  {#if pagePath}
+    <Button variant="ghost" href={`${pagePath}/history`}>{pv.history}</Button>
+    {#if canEdit}
+      <Button variant="ghost" onclick={onmove}>{pv.moveTo}</Button>
+      <Button href={`${base}/new?parent=${page.id}`}>{pv.newPage}</Button>
+      <Button variant="destructive" onclick={ondelete}>{pv.moveToTrash}</Button>
+      <Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>
+    {/if}
+  {/if}
 {/if}
+{#if canEdit}<input bind:this={input} type="file" multiple class="sr-file" onchange={pick} aria-hidden="true" tabindex="-1" />{/if}
 
 <style>
   .sr-file {
