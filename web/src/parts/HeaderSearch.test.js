@@ -47,7 +47,7 @@ describe('HeaderSearch shortcut and lazy popover', () => {
       onlogout: () => {},
     })
 
-    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages' })
+    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages and tickets' })
 
     // Typing "/" in body focuses searchbox.
     await fireEvent.keyDown(document.body, { key: '/' })
@@ -115,7 +115,7 @@ describe('HeaderSearch shortcut and lazy popover', () => {
       onlogout: () => {},
     })
 
-    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages' })
+    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages and tickets' })
     await fireEvent.input(searchbox, { target: { value: 'deploy' } })
 
     expect(globalThis.fetch).not.toHaveBeenCalled()
@@ -153,12 +153,12 @@ describe('HeaderSearch shortcut and lazy popover', () => {
       onlogout: () => {},
     })
 
-    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages' })
+    const searchbox = await screen.findByRole('searchbox', { name: 'Search pages and tickets' })
     await fireEvent.input(searchbox, { target: { value: 'unicorn' } })
     await vi.advanceTimersByTimeAsync(160)
 
     const popover = await screen.findByRole('region', { name: 'Search results' })
-    expect(popover.textContent).toContain('No pages match')
+    expect(popover.textContent).toContain('No results for')
     expect(popover.textContent).toContain('Try fewer words')
 
     fail = true

@@ -66,7 +66,7 @@ describe('Search screen (/search)', () => {
     const input = screen.getByRole('searchbox', { name: 'Search query' })
     expect(input.value).toBe('deploy')
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(/No pages match "deploy"\. Try fewer words\./)).toBeTruthy()
+    expect(await screen.findByText(/No results for "deploy"\. Try fewer words\./)).toBeTruthy()
   })
 
   it('renders results with escaped XSS in title and body, <mark> highlights, and narrows by space filter', async () => {
@@ -122,7 +122,7 @@ describe('Search screen (/search)', () => {
     expect(link.getAttribute('href')).toBe('/s/eng/p/7-deploy-guide')
     expect(container.querySelector('script')).toBeNull()
     expect(container.querySelector('img')).toBeNull()
-    expect(screen.getByText('2 matching pages.')).toBeTruthy()
+    expect(screen.getByText('2 results.')).toBeTruthy()
     expect(screen.getByText('Edited by Alice')).toBeTruthy()
     expect(
       await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
@@ -137,10 +137,10 @@ describe('Search screen (/search)', () => {
     // Narrow with space filter -> shows space-aware no-match message and "Search all spaces" button.
     const select = screen.getByLabelText('Space')
     await fireEvent.change(select, { target: { value: 'eng' } })
-    expect(await screen.findByText('No pages match "deploy". Try fewer words, or search all spaces.')).toBeTruthy()
+    expect(await screen.findByText('No results for "deploy". Try fewer words, or search all spaces.')).toBeTruthy()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Search all spaces' }))
-    expect(await screen.findByText('2 matching pages.')).toBeTruthy()
+    expect(await screen.findByText('2 results.')).toBeTruthy()
   })
 
   it('updates results as you type on the /search page', async () => {
@@ -201,7 +201,7 @@ describe('Search screen (/search)', () => {
       }
     })
     render(App)
-    expect(await screen.findByText(/No pages match "deploymnet"/)).toBeTruthy()
+    expect(await screen.findByText(/No results for "deploymnet"/)).toBeTruthy()
     expect(screen.queryByText(/Showing results for/)).toBeNull()
     const link = screen.getByRole('link', { name: 'Search for deployment instead?' })
     expect(link.getAttribute('href')).toBe('/search?q=deployment')
@@ -233,7 +233,7 @@ describe('Search screen (/search)', () => {
     })
     render(App)
     expect(
-      await screen.findByText('No page has all these words. Showing pages with most of them.'),
+      await screen.findByText('No result has all these words. Showing the results with most of them.'),
     ).toBeTruthy()
   })
 })
