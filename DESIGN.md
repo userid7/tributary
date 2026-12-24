@@ -480,6 +480,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 - `--surface`, `--r-3`, the floating shadow, 560 px wide, 15 vh from the top.
 - Empty result: "No page titled *deploy*. Press Enter to search page text."
 - Built in ticket 06: `Ctrl+K` / `Cmd+K` works on every signed-in screen (including inside inputs and the Tiptap editor, since Tiptap does not bind `Mod-k`), ignored when another modal dialog is already open, and lazy-loads `QuickSwitcher` on first press. Focus lands in the search input via `Dialog` `initialFocus`, `ArrowUp` / `ArrowDown` wrap across the rows, `Enter` opens `/s/{key}/p/{id}-{slug}` (or `/search?q=...` on no match), `Escape` closes and returns focus, typing debounces at 80 ms while ignoring stale responses, and `Recent pages` appears before typing.
+- Tickets (polish round, review3 r4): a ticket row shows its type icon and key before the title, like search results, and opens the ticket screen. The prompt reads "Jump to a page or ticket", the placeholder "Type a title or ticket key", and a typed key such as TRIB-80 lists that ticket first.
 
 ### 5.13 Mentioned in
 

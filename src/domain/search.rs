@@ -823,6 +823,21 @@ pub fn find_titles(
     query: &str,
     limit: u32,
 ) -> Result<Vec<TitleHit>> {
+    let mut hits = find_title_hits(tx, actor, query, limit)?;
+    let ids: Vec<PageId> = hits.iter().map(|h| h.page_id).collect();
+    let refs = tickets::ticket_refs(tx, &ids)?;
+    for h in &mut hits {
+        h.ticket = refs.get(&h.page_id).cloned();
+    }
+    Ok(hits)
+}
+
+fn find_title_hits(
+    tx: &mut dyn Tx,
+    actor: &User,
+    query: &str,
+    limit: u32,
+) -> Result<Vec<TitleHit>> {
     if actor.deactivated_at.is_some() || limit == 0 {
         return Ok(Vec::new());
     }
@@ -866,6 +881,7 @@ pub fn find_titles(
                 title: r.title,
                 slug: r.slug,
                 parent_path,
+                ticket: None,
             });
         }
         return Ok(hits);
@@ -898,6 +914,7 @@ fn ticket_title_hit(tx: &mut dyn Tx, actor: &User, typed: &str) -> Result<Option
         title: p.title,
         slug: p.slug,
         parent_path: Vec::new(),
+        ticket: None,
     }))
 }
 

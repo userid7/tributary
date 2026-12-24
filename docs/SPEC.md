@@ -772,6 +772,8 @@ Site admin user endpoints answer `404` for non-admins and `401` when unauthentic
 
 **Quick switcher JSON (ticket 06):** `GET /api/switch?q=` (`401` when unauthenticated, `403 password_change_required` during forced password change; available to any active signed-in user, filtered in SQL to live pages in live spaces visible to the caller) returns `200 {pages: [{id, space_key, space_name, title, slug, parent_path}]}` (up to 8 hits, where `parent_path` lists ancestor titles top-first). When `q` is empty or whitespace, it returns up to 8 recent live pages across visible spaces ordered newest `updated_at` first. When `q` is non-empty, it queries `pages_fts` restricted to `title` (`{title} : (...)` with quoted alphanumeric words and trailing `*` on the last word) and orders hits by exact title match (ignoring case), then titles starting with the query (ignoring case), then `bm25` on `title`, then shorter titles, then `updated_at` descending. Punctuation-only queries return `200 {pages: []}`.
 
+**Quick switcher rows and tickets (polish round, review3 r4):** every row of `GET /api/switch` also has `ticket`, the same `{key, number, type}` object `/api/search` and `/api/recent` use, and `null` for a page. The quick switcher shows the type icon and key before the title and opens `/s/<space>/t/<number>` for a ticket. Typing a ticket key (`TRIB-80`) puts that ticket first. The domain function `search::find_titles` fills `ticket`, the store leaves it `None`.
+
 ## 16. Open items
 
 | Item | Decide by |

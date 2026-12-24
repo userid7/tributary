@@ -1201,6 +1201,7 @@ fn find_title_rows(
                     title: r.get(3)?,
                     slug: r.get(4)?,
                     parent_path: Vec::new(),
+                    ticket: None,
                 },
                 r.get::<_, Option<i64>>(5)?.map(PageId),
             ))

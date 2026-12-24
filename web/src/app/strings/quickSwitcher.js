@@ -1,8 +1,8 @@
 export const quickSwitcher = {
   title: 'Quick switcher',
   close: 'Close',
-  inputLabel: 'Jump to a page by title',
-  placeholder: 'Type a page title',
+  inputLabel: 'Jump to a page or ticket',
+  placeholder: 'Type a title or ticket key',
   recentHeading: 'Recent pages',
   resultsLabel: 'Matching pages',
   emptyRecent: 'No recent pages yet. Open a space to create a page.',
