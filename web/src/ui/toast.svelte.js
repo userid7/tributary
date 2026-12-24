@@ -2,10 +2,11 @@ let nextId = 1
 
 export const toasts = $state([])
 
-// `duration` (ms) takes the toast away by itself; without it the toast stays until dismissed.
-export function pushToast({ message, action = undefined, duration = undefined }) {
+// A new toast replaces the one on screen, so they never stack. `duration` (ms) takes the toast away by
+// itself (the timer is the toast's own: it never removes a later one); without it the toast stays until dismissed.
+export function pushToast({ message, action, duration }) {
   const id = nextId++
-  toasts.push({ id, message, action })
+  toasts.splice(0, toasts.length, { id, message, action })
   if (duration) setTimeout(() => dismissToast(id), duration)
   return id
 }
