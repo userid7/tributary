@@ -601,3 +601,6 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Backlog:** `BacklogView` drops epics from its rows.
 - **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
 - **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).
+
+### Built (`web/`, UX round: search and linking)
+- **Ticket rows (review2 n7):** `ChangeRow` (Home and space home recent changes) and `SearchResult` read the optional `ticket` (`{key, number, type}`) of the API row. A ticket shows `TicketTypeIcon` and `TicketKey` before its title and links to `/s/<space>/t/<number>`; a page row is unchanged. Both parts already load behind `import()` (`RecentChanges` from Home and `SpaceRecent`, `SearchResult` from `SearchResults`), so the icon, the key and `strings/tickets.js` add nothing to Home, Space or Search first loads. Guarded by `parts/TicketRows.test.js`. Showcase: `dev/showcase/SearchLinkingShowcase.svelte`.

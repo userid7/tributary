@@ -31,6 +31,8 @@ const RECENT_CURSOR_PREFIX: &str = "r1_";
 pub struct RecentPage {
     pub changes: Vec<RecentChange>,
     pub next_cursor: Option<String>,
+    /// The changes whose page is a ticket, by page id.
+    pub tickets: HashMap<PageId, tickets::TicketRef>,
 }
 
 /// A page as a reader sees it: the stored fields plus everything the page view needs.
@@ -839,6 +841,7 @@ pub fn recent_changes_filtered(
         return Ok(RecentPage {
             changes: Vec::new(),
             next_cursor: None,
+            tickets: HashMap::new(),
         });
     }
     let space_key = space_key
@@ -866,9 +869,12 @@ pub fn recent_changes_filtered(
     } else {
         None
     };
+    let ids: Vec<PageId> = changes.iter().map(|c| c.page_id).collect();
+    let tickets = tickets::ticket_refs(tx, &ids)?;
     Ok(RecentPage {
         changes,
         next_cursor,
+        tickets,
     })
 }
 

@@ -325,8 +325,13 @@ fn name_the_statuses(
 }
 
 impl Wiki {
-    fn ticket_url(&self, space_key: &str, id: crate::domain::PageId, slug: &str) -> String {
-        format!("{}{}", self.base_url, pages::page_path(space_key, id, slug))
+    /// The ticket screen, `/s/<space>/t/<number>`; the page URL only redirects there.
+    fn ticket_url(&self, space_key: &str, number: i64) -> String {
+        format!(
+            "{}{}",
+            self.base_url,
+            tickets::ticket_path(space_key, number)
+        )
     }
 
     fn ticket_saved(&self, v: &TicketView) -> Json<TicketSaved> {
@@ -334,7 +339,7 @@ impl Wiki {
             page_id: v.page.page.id.0,
             version: v.page.page.version,
             title: v.page.page.title.clone(),
-            url: self.ticket_url(&v.page.space_key, v.page.page.id, &v.page.page.slug),
+            url: self.ticket_url(&v.page.space_key, v.row.number),
             ticket: TicketFields::of(v),
         })
     }
@@ -584,7 +589,7 @@ impl Wiki {
                     due: s.due.clone(),
                     points: s.points,
                     epic_key: s.epic_key.clone(),
-                    url: self.ticket_url(&s.space_key, s.page_id, &s.slug),
+                    url: self.ticket_url(&s.space_key, s.number),
                 })
                 .collect(),
             next_cursor: page.next_cursor,

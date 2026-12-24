@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::auth::AuthUser;
 use super::{AppState, error_response};
 use crate::domain::search::{self, CommentSearchResult, HighlightRange, SearchResult};
+use crate::domain::tickets::TicketRef;
 use crate::store::TitleHit;
 
 #[derive(Deserialize)]
@@ -25,6 +26,14 @@ fn ranges_json(ranges: &[HighlightRange]) -> Vec<Value> {
         .iter()
         .map(|r| json!({ "start": r.start, "end": r.end }))
         .collect()
+}
+
+/// `{key, number, type}` of a ticket, null for a page.
+pub(super) fn ticket_json(t: Option<&TicketRef>) -> Value {
+    t.map_or(
+        Value::Null,
+        |t| json!({ "key": t.key, "number": t.number, "type": t.kind.as_str() }),
+    )
 }
 
 fn result_json(r: &SearchResult) -> Value {
@@ -45,6 +54,7 @@ fn result_json(r: &SearchResult) -> Value {
         "updated_by": r.updated_by,
         "updated_via": r.updated_via,
         "updated_at": r.updated_at,
+        "ticket": ticket_json(r.ticket.as_ref()),
     })
 }
 

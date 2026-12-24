@@ -1,7 +1,7 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
 
-use crate::domain::tickets;
+use crate::domain::tickets::{self, TicketRef};
 use crate::domain::{CommentId, PageId, Result};
 use crate::store::{CommentSearchQuery, RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
@@ -42,6 +42,8 @@ pub struct SearchResult {
     pub updated_by: String,
     pub updated_via: Option<String>,
     pub updated_at: i64,
+    /// Set when the page is a ticket.
+    pub ticket: Option<TicketRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,11 +233,17 @@ fn strip_line(l: &[char], drop: &mut [bool]) {
     let Some(first) = l.iter().position(|ch| !ch.is_whitespace()) else {
         return;
     };
-    let last = l.iter().rposition(|ch| !ch.is_whitespace()).unwrap_or(first);
+    let last = l
+        .iter()
+        .rposition(|ch| !ch.is_whitespace())
+        .unwrap_or(first);
     let rest = &l[first..];
     // A code fence, a table separator (`|---|:--:|`) or a rule (`---`): the whole line goes.
     let fence = rest.starts_with(&['`', '`', '`']) || rest.starts_with(&['~', '~', '~']);
-    let rule = rest.contains(&'-') && rest.iter().all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'));
+    let rule = rest.contains(&'-')
+        && rest
+            .iter()
+            .all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'));
     if fence || rule {
         for (d, ch) in drop.iter_mut().zip(l) {
             *d = !is_mark(*ch);
@@ -321,7 +329,8 @@ fn strip_inline(c: &[char], drop: &mut [bool]) {
             let (prev, next) = (beside(c, i, true), beside(c, i, false));
             let space = |x: Option<char>| x.is_none_or(char::is_whitespace);
             let opens = space(prev) && !space(next);
-            let closes = !space(prev) && (space(next) || next.is_some_and(|x| x.is_ascii_punctuation()));
+            let closes =
+                !space(prev) && (space(next) || next.is_some_and(|x| x.is_ascii_punctuation()));
             drop[i] |= opens || closes;
         }
         drop[i] |= ch == '`';
@@ -370,6 +379,11 @@ pub fn search_with(
         page.has_more |= page.results.len() > max;
         page.results.truncate(max);
     }
+    let ids: Vec<PageId> = page.results.iter().map(|r| r.id).collect();
+    let refs = tickets::ticket_refs(tx, &ids)?;
+    for r in &mut page.results {
+        r.ticket = refs.get(&r.id).cloned();
+    }
     Ok(page)
 }
 
@@ -414,6 +428,7 @@ fn ticket_hit(
         updated_by,
         updated_via: page.updated_via,
         updated_at: page.updated_at,
+        ticket: None,
     }))
 }
 
@@ -562,6 +577,7 @@ fn run(
                 updated_by: h.updated_by_name,
                 updated_via: h.updated_via,
                 updated_at: h.updated_at,
+                ticket: None,
             }
         })
         .collect();

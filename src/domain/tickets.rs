@@ -4,7 +4,7 @@
 //! free: the caller passes `now`. Permission checks live here (`get_space` then `require_role`),
 //! so the JSON API and the MCP tools share them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -600,6 +600,34 @@ fn key_of(tx: &mut dyn Tx, page: Option<PageId>) -> Result<Option<String>> {
         .ticket_summaries(&[page])?
         .first()
         .map(TicketSummary::key))
+}
+
+/// A page that is a ticket, for rows outside the ticket screens (search, recent changes; review2 n7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketRef {
+    /// `ENG-42`.
+    pub key: String,
+    pub number: i64,
+    pub kind: TicketType,
+}
+
+/// The tickets among `pages`, by page id; a page that is not a ticket is absent. Callers pass
+/// pages the reader can already see.
+pub fn ticket_refs(tx: &mut dyn Tx, pages: &[PageId]) -> Result<HashMap<PageId, TicketRef>> {
+    Ok(tx
+        .ticket_summaries(pages)?
+        .into_iter()
+        .map(|s| {
+            let key = s.key();
+            let (number, kind) = (s.number, s.kind);
+            (s.page_id, TicketRef { key, number, kind })
+        })
+        .collect())
+}
+
+/// The ticket screen of a ticket: `/s/<space>/t/<number>`.
+pub fn ticket_path(space_key: &str, number: i64) -> String {
+    format!("/s/{space_key}/t/{number}")
 }
 
 // ---- reading --------------------------------------------------------------------------------
