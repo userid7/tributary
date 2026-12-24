@@ -59,4 +59,6 @@ export const attachments = {
   persistHint:
     'Files upload as soon as you add them and stay attached to the page, even if you cancel this edit.',
   unsavedPageHint: 'Save the page first to attach files.',
+  persistTicketHint: 'Files upload as soon as you add them and stay attached to the ticket, even if you cancel this edit.',
+  unsavedTicketHint: 'Create the ticket first to attach files.',
 }

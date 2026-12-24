@@ -192,7 +192,10 @@
     margin: calc(var(--s-1) * -1);
   }
 
+  /* Outside the scrolling body, so it ends the dialog: the body scrolls above it and nothing shows under it. */
   .footer {
+    padding-top: var(--s-3);
+    border-top: 1px solid var(--line);
     display: flex;
     align-items: center;
     flex-wrap: wrap; /* three actions (Log out with drafts) wrap on a phone */

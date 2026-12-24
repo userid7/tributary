@@ -33,7 +33,7 @@
   <div class="meta">
     <TicketTypeIcon type={ticket.type} />
     <TicketKey ticketKey={ticket.key} />
-    <PriorityIcon priority={ticket.priority} />
+    <PriorityIcon priority={ticket.priority} word />
     {#if ticket.points != null}<span class="points" role="img" aria-label={t.points(ticket.points)}>{ticket.points}</span>{/if}
     <span class="who">
       {#if ticket.assignee}

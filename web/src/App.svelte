@@ -17,6 +17,7 @@
     { path: '/tickets', load: () => import('./screens/Tickets.svelte') },
     { path: '/s/:key/p/:page', load: () => import('./screens/Page.svelte') },
     { path: '/s/:key/p/:page/edit', load: () => import('./screens/EditPage.svelte') },
+    { path: '/s/:key/t/:number/edit', load: () => import('./screens/EditPage.svelte') },
     { path: '/s/:key/p/:page/history', load: () => import('./screens/History.svelte') },
     { path: '/s/:key/p/:page/diff', load: () => import('./screens/Diff.svelte') },
     { path: '/admin/users', load: () => import('./screens/AdminUsers.svelte') },

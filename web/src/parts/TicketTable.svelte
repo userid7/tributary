@@ -7,13 +7,16 @@
   import { showValue } from '../app/ticketFieldValues.js'
   import { relativeTime, exactTime } from '../app/time.js'
   import { ticketPath, naturalOrder } from '../app/tickets.js'
+  import { narrow } from '../app/viewport.svelte.js'
   import { list as t } from '../app/strings/ticketList.js'
 
   // The ticket list as a data table (DESIGN 5.17, 5.25): 36 px rows, sortable headers with aria-sort.
   // rows: the summary rows of GET .../tickets. `sort` and `order` mark the sorted column; `onsort(key)`
-  // is called by a header click (columns without a server sort are plain). Under 640 px each row stacks.
+  // is called by a header click (columns without a server sort are plain). Under 800 px (`narrow`) it is a
+  // list instead: one compact row per ticket, the whole row a link; Points, Updated and custom fields stay
+  // on the ticket (DESIGN 5.25, phone list). `compact` forces either layout (the Showcase); it defaults to `narrow`.
   // `fields` are the custom fields shown as extra columns; each row carries its set values in `r.fields`.
-  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [] } = $props()
+  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [], compact = undefined } = $props()
 
   const valueOf = (r, id) => r.fields?.find((f) => f.id === id)?.value
 
@@ -23,6 +26,30 @@
   const ariaSort = (c) => (sort === c ? (dir === 'asc' ? 'ascending' : 'descending') : onsort && SORTABLE.has(c) ? 'none' : undefined)
 </script>
 
+{#if compact ?? narrow.on}
+  <ul class="rows" aria-label={label}>
+    {#each rows as r (r.id)}
+      <li class="row">
+        <div class="head">
+          <TicketTypeIcon type={r.type} />
+          <TicketKey ticketKey={r.key} />
+        </div>
+        <a class="row-title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>
+        <div class="side">
+          <StatusLozenge name={r.status.name} category={r.status.category} />
+          <div class="who">
+            <PriorityIcon priority={r.priority} word />
+            {#if r.assignee}
+              <Avatar name={r.assignee.display_name} />
+            {:else}
+              <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}>?</span>
+            {/if}
+          </div>
+        </div>
+      </li>
+    {/each}
+  </ul>
+{:else}
 <div class="box">
   <table aria-label={label}>
     <thead>
@@ -61,7 +88,7 @@
               <span class="muted">{t.unassigned}</span>
             {/if}
           </td>
-          <td data-label={t.columns.priority} data-col="priority"><PriorityIcon priority={r.priority} /></td>
+          <td data-label={t.columns.priority} data-col="priority"><PriorityIcon priority={r.priority} word /></td>
           <td data-label={t.columns.points} data-col="points">
             {#if r.points != null}<span class="points">{r.points}</span>{:else}<span class="muted" aria-label={t.noPoints}>–</span>{/if}
           </td>
@@ -81,6 +108,7 @@
     </tbody>
   </table>
 </div>
+{/if}
 
 <style>
   .box {
@@ -181,43 +209,86 @@
     white-space: nowrap;
   }
 
-  @media (max-width: 639px) {
-    thead {
-      display: none;
-    }
+  /* The phone list: a grid of key and title on the left, status and priority and person on the right. The
+     title link covers the row, so the whole row is the tap target (72 px or more). */
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+  }
 
-    table,
-    tbody,
-    tr,
-    td {
-      display: block;
-    }
+  .row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s-3);
+    row-gap: var(--s-1);
+    align-items: start;
+    min-height: var(--row-phone-h);
+    padding: var(--s-3);
+    border-top: 1px solid var(--line);
+  }
 
-    tr {
-      padding: var(--s-2) 0;
-      border-top: 1px solid var(--line);
-    }
+  .row:first-child {
+    border-top: 0;
+  }
 
-    tr:first-child {
-      border-top: 0;
-    }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
 
-    td {
-      border-top: 0;
-      padding: var(--s-1) var(--s-3);
-    }
+  .row-title {
+    grid-column: 1;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
 
-    td::before {
-      content: attr(data-label);
-      display: block;
-      font-size: var(--t-small);
-      color: var(--ink-muted);
-    }
+  .row-title::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
 
-    td[data-col='key']::before,
-    td[data-col='type']::before,
-    td[data-col='title']::before {
-      display: none;
-    }
+  .row-title:focus-visible::after {
+    outline: 2px solid var(--action);
+    outline-offset: -2px;
+  }
+
+  .side {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--s-2);
+  }
+
+  .who {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .nobody {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--avatar-sm);
+    height: var(--avatar-sm);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--r-2);
+    color: var(--ink-muted);
+    font-size: var(--t-small);
+    line-height: 1;
   }
 </style>

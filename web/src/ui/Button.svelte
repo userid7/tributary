@@ -3,6 +3,7 @@
     variant = 'secondary',
     size = 'default',
     type = 'button',
+    form = undefined, // id of a form elsewhere (a dialog footer submits the form in its body)
     disabled = false,
     loading = false,
     block = false,
@@ -46,6 +47,7 @@
 {:else}
   <button
     {type}
+    {form}
     class="btn"
     disabled={inactive}
     aria-haspopup={haspopup}

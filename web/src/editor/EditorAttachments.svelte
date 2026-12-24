@@ -6,7 +6,7 @@
   // The page's files under the editor, each with Insert in page (DESIGN 5.24, "Attachments in the
   // editor"). Presentational: `oninsert(file)` runs the editor command. `agentMarker` is the key
   // mark slot, filled when the parallel key mark lands.
-  let { files = [], oninsert = undefined, agentMarker = undefined } = $props()
+  let { files = [], ticket = false, oninsert = undefined, agentMarker = undefined } = $props()
 </script>
 
 <section class="attached" aria-labelledby="editor-attachments-head">
@@ -36,7 +36,7 @@
     </ul>
     <p class="hint">{t.insertHint}</p>
   {/if}
-  <p class="hint">{t.persistHint}</p>
+  <p class="hint">{ticket ? t.persistTicketHint : t.persistHint}</p>
 </section>
 
 <style>

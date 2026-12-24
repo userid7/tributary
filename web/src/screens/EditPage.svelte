@@ -16,7 +16,7 @@
   import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { pageView as pv } from '../app/strings/pages.js'
-  import { edit as t, toolbar } from '../app/strings/editor.js'
+  import { edit as pageText, editTicket, toolbar } from '../app/strings/editor.js'
   import { saveState as ss } from '../app/strings/drafts.js'
 
   let { params } = $props()
@@ -52,20 +52,28 @@
   let finished = false
 
   let id = $derived(Number.parseInt(params.page, 10))
+  // /s/:key/t/:number/edit is the same screen in ticket mode: ticket words, and it returns to the ticket.
+  let isTicket = $derived(Boolean(params.number))
+  let t = $derived(isTicket ? { ...pageText, ...editTicket } : pageText)
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
-  let viewHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
+  let viewHref = $derived(isTicket ? `${base}/t/${params.number}` : page ? `${base}/p/${page.id}-${page.slug}` : base)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let attach = $derived(page ? { spaceKey: params.key, pageId: page.id, title: page.title, files: page.attachments ?? [] } : undefined)
 
-  async function load(key, pageId) {
-    if (!Number.isInteger(pageId)) {
+  async function load(key, pageId, number) {
+    if (!number && !Number.isInteger(pageId)) {
       status = 'missing'
       return
     }
     status = 'loading'
-    const res = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${pageId}`)
+    const res = await api.get(`/api/spaces/${encodeURIComponent(key)}/${number ? `tickets/${number}` : `pages/${pageId}`}`)
     if (!res.ok) {
       status = res.status === 404 ? 'missing' : 'error'
+      return
+    }
+    // An old page address of a ticket moves to the ticket's own edit address (no history entry).
+    if (!number && res.data.ticket) {
+      go(`/s/${encodeURIComponent(key)}/t/${res.data.ticket.number}/edit`, { replace: true })
       return
     }
     page = res.data.page
@@ -99,7 +107,7 @@
   }
 
   $effect(() => {
-    load(params.key, id)
+    load(params.key, id, params.number)
   })
 
   // True while the page or the title differs from the last save, or a conflict holds my text.
@@ -156,7 +164,7 @@
       finished = true
       ds?.done()
       const p = res.data.page
-      const href = `${base}/p/${p.id}-${p.slug}`
+      const href = isTicket ? viewHref : `${base}/p/${p.id}-${p.slug}`
       const missing = res.data.mentions_without_access ?? []
       if (missing.length > 0) await showSaved(href, missing)
       else go(href)
@@ -247,7 +255,7 @@
   {:else if status === 'missing'}
     <EmptyState title={pv.notFoundTitle} cause={pv.notFound} action={{ label: pv.backToSpace, href: base }} />
   {:else if status === 'error'}
-    <ErrorState title={pv.errorTitle} cause={pv.error} action={{ label: pv.retry, onclick: () => load(params.key, id) }} />
+    <ErrorState title={pv.errorTitle} cause={pv.error} action={{ label: pv.retry, onclick: () => load(params.key, id, params.number) }} />
   {:else if !canEdit}
     <EmptyState title={t.deniedTitle} cause={t.denied} action={{ label: pv.backToSpace, href: viewHref }} />
   {:else if saved}
@@ -282,7 +290,7 @@
         />
       {:else if EditorPart}
         {#key restoreKey}
-          <EditorPart bind:this={editor} markdown={initial} labels={toolbar} spaceKey={params.key} {attach} {mentions} onchange={change} />
+          <EditorPart bind:this={editor} markdown={initial} labels={toolbar} spaceKey={params.key} {attach} {mentions} ticket={isTicket} onchange={change} />
         {/key}
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
