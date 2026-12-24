@@ -49,6 +49,7 @@
   import CommentsShowcase from './showcase/CommentsShowcase.svelte'
   import MentionsShowcase from './showcase/MentionsShowcase.svelte'
   import PeopleShowcase from './showcase/PeopleShowcase.svelte'
+  import SignInLinkShowcase from './showcase/SignInLinkShowcase.svelte'
   import PageLinkShowcase from './showcase/PageLinkShowcase.svelte'
   import FoundationsShowcase from './showcase/FoundationsShowcase.svelte'
   import SidebarShowcase from './showcase/SidebarShowcase.svelte'
@@ -260,6 +261,7 @@
   <CommentsShowcase />
   <MentionsShowcase />
   <PeopleShowcase />
+  <SignInLinkShowcase />
   <PageLinkShowcase />
   <FoundationsShowcase />
   <SidebarShowcase />

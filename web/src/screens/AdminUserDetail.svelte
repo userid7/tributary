@@ -11,6 +11,7 @@
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
+  import { relativeTime, exactTime } from '../app/time.js'
   import { roles } from '../app/strings/spaces.js'
   import { userDetail as t } from '../app/strings/admin.js'
 
@@ -29,6 +30,7 @@
   let confirmOpen = $state(false)
   let needReveal = $state(false)
   let resetSecret = $state(null)
+  let revealKind = $state('password')
   let resetRevealOpen = $state(false)
 
   let isSelf = $derived(
@@ -58,11 +60,6 @@
     } else {
       status = res.status === 404 ? 'missing' : 'error'
     }
-  }
-
-  function formatTime(unix) {
-    if (!unix) return t.neverLoggedIn
-    return new Date(unix * 1000).toLocaleString()
   }
 
   function openConfirm(kind) {
@@ -112,17 +109,19 @@
     }
   }
 
-  async function runResetPassword() {
+  // `kind` is 'reset' (a temporary password) or 'link' (a sign-in link); both are shown once.
+  async function runSecret(kind) {
     if (!detail) return
     actionAlert = undefined
-    busyAction = 'reset'
+    busyAction = kind
     const res = await api.post(
-      `/api/admin/users/${encodeURIComponent(detail.user.username)}/reset-password`,
+      `/api/admin/users/${encodeURIComponent(detail.user.username)}/${kind === 'link' ? 'sign-in-link' : 'reset-password'}`,
     )
     busyAction = null
     if (res.ok) {
       detail = { ...detail, user: res.data.user }
-      resetSecret = res.data.temporary_password
+      resetSecret = kind === 'link' ? res.data.link.url : res.data.temporary_password
+      revealKind = kind === 'link' ? 'link' : 'password'
       needReveal = true
       resetRevealOpen = true
     } else {
@@ -174,7 +173,7 @@
   function handleConfirm() {
     const kind = confirmKind
     confirmKind = null
-    if (kind === 'reset') runResetPassword()
+    if (kind === 'reset') runSecret('reset')
     else if (kind === 'deactivate') runDeactivate()
     else if (kind === 'revokeAdmin') applySiteAdmin(false)
   }
@@ -249,7 +248,11 @@
             label={t.status}
             value={detail.user.status === 'active' ? t.statusActive : t.statusDeactivated}
           />
-          <ReadonlyField label={t.lastLogin} value={formatTime(detail.user.last_login_at)} />
+          <ReadonlyField
+            label={t.lastLogin}
+            value={detail.user.last_login_at ? relativeTime(detail.user.last_login_at) : t.neverLoggedIn}
+            hint={detail.user.last_login_at ? exactTime(detail.user.last_login_at) : undefined}
+          />
         </div>
       </section>
 
@@ -277,6 +280,14 @@
             {busyAction === 'reset' ? t.resettingPassword : t.resetPassword}
           </Button>
           {#if detail.user.status === 'active'}
+            <Button
+              variant="secondary"
+              loading={busyAction === 'link'}
+              disabled={busyAction !== null && busyAction !== 'link'}
+              onclick={() => runSecret('link')}
+            >
+              {busyAction === 'link' ? t.makingLink : t.makeLink}
+            </Button>
             <Button
               variant="destructive"
               loading={busyAction === 'deactivate'}
@@ -352,22 +363,8 @@
 {/if}
 
 {#if needReveal}
-  {#await Promise.all([import('../ui/Dialog.svelte'), import('../parts/SecretReveal.svelte')]) then [{ default: Dialog }, { default: SecretReveal }]}
-    <Dialog bind:open={resetRevealOpen} title={t.resetDoneTitle} closeLabel={t.close}>
-      {#if resetSecret && detail}
-        <p class="summary">{t.resetDoneSummary(detail.user.display_name, detail.user.username)}</p>
-        <SecretReveal
-          label={t.tempPasswordLabel}
-          value={resetSecret}
-          copyLabel={t.copyPassword}
-          copiedLabel={t.copiedPassword}
-          notice={t.tempPasswordNotice}
-        />
-      {/if}
-      {#snippet footer()}
-        <Button variant="primary" onclick={() => (resetRevealOpen = false)}>{t.done}</Button>
-      {/snippet}
-    </Dialog>
+  {#await import('../parts/SecretDialog.svelte') then { default: SecretDialog }}
+    <SecretDialog bind:open={resetRevealOpen} kind={revealKind} person={detail?.user} value={resetSecret} />
   {/await}
 {/if}
 
@@ -439,12 +436,5 @@
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);
-  }
-
-  .summary {
-    margin: 0;
-    font-size: var(--t-ui);
-    line-height: var(--t-ui-lh);
-    color: var(--ink);
   }
 </style>

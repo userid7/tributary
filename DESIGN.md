@@ -462,6 +462,7 @@ On screens 1180 px and wider, a 224 px sticky right rail holds, in order: **On t
 
 - Red Hat Mono on `--sunken`, with a "Copy key" or "Copy password" button.
 - The text "Copy it now. You won't see this key again." (or "this password") in `--ink`, not hidden in muted grey.
+- A sign-in link (UX round: people) uses the same box with "Copy link" and the text "Copy it now. You won't see this link again. The link works once and expires in 7 days." It is a link a person opens once, so the secret is the whole URL, `<TRIB_BASE_URL>/welcome/<token>`.
 
 ### 5.12 Quick switcher
 
@@ -487,6 +488,7 @@ Login and "Choose a new password". Owner picked **Option A, column** on the canv
 - Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
 - "Choose a new password" has a minimal 48 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
 - No illustration, side panel or marketing line.
+- **Welcome (sign-in link):** the same column as Login at `/welcome/<token>`, signed out. h1 "Welcome, <display name>", one line "Choose a password for your account. You will be signed in as soon as you save it.", the two password fields (the same rules and strength hint as Choose a new password) and a full-width "Save password and sign in"; success signs in and lands on Home. A link that is unknown, expired, already used or for a deactivated account all show the heading "This link can't be used" and one message, "This link has expired or was already used. Ask your admin for a new one.", with a "Go to log in" link; a network failure says so with "Try again". The page learns nothing else about the link or the account.
 
 Built in tickets 10 and 11:
 - "Choose a new password" uses `AuthLayout` with `bar` (no in-column wordmark): the `Header` carries the wordmark, a ghost theme toggle and a ghost Log out. One line says why, two password fields (the second "New password again"), one primary "Save new password".
@@ -534,6 +536,12 @@ A box with a 1 px `--line` border and `--r-2` corners. Header row `--sunken`, 13
 - **Confirm dialog:** purge ("This can't be undone.") and revoking another user's site admin.
 - **Typed confirm:** deleting a space asks for its key to be typed.
 - **Last admin rules:** your own site admin switch and Deactivate are disabled on your own account, with a NOTE saying why. Removing the last admin role of a space is refused with "This space needs at least one admin."
+
+### 5.16a Admin users: sign-in links and dates (UX round: people)
+
+- **Create user** asks how the person gets in, a choice group with "Sign-in link" (default; "They open the link and choose their own password. Nothing to read out loud.") and "Temporary password" ("You give them a temporary password. They must change it when they first log in."). The result is the secret reveal (§5.11) with the link or the password.
+- **User detail** adds "Make a sign-in link" beside Reset password for active accounts. It shows the link once and makes every older unused link for that person stop working. Making one for a deactivated account is refused with "Turn this account back on before making a sign-in link."
+- **Dates:** every date in Administration (Users last login, the audit tables and their tooltips, User detail) uses the app's date helpers: relative text ("2 hours ago") with the exact time in a `title` / hint, as in §3 Time.
 
 ### 5.19 Members and roles
 

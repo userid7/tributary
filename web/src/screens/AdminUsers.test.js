@@ -195,6 +195,8 @@ describe('Create user flow', () => {
     // Successful create shows temporary password once with CopyButton and notice.
     await fireEvent.input(within(dialog).getByLabelText('Username'), { target: { value: 'carol' } })
     await fireEvent.click(within(dialog).getByRole('switch', { name: 'Site admin' }))
+    await fireEvent.click(within(dialog).getByRole('radio', { name: 'Temporary password' }))
+    expect(within(dialog).getByText(/must change it when they first log in/)).toBeTruthy()
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Create user' }))
 
     expect(await within(dialog).findByText('once-only-temp-password-xyz')).toBeTruthy()
@@ -206,6 +208,7 @@ describe('Create user flow', () => {
       username: 'carol',
       display_name: 'Carol',
       is_site_admin: true,
+      sign_in_link: false,
     })
 
     // Closing clears the secret and returns to empty form if reopened.
@@ -218,7 +221,121 @@ describe('Create user flow', () => {
   })
 })
 
+describe('Create user with a sign-in link', () => {
+  beforeEach(() => visit('/admin/users'))
+
+  it('defaults to a sign-in link and shows it once with Copy and the expiry', async () => {
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users' && init?.method === 'POST') {
+        const body = JSON.parse(init.body)
+        return json(201, {
+          user: { ...sampleUsers[0], id: 4, username: body.username, display_name: body.display_name },
+          link: { url: 'https://wiki.example.com/welcome/abc123', expires_at: 999 },
+        })
+      }
+      if (url === '/api/admin/users') return json(200, { users: [sampleUsers[0]], next_cursor: null })
+    })
+    render(App)
+    await screen.findByRole('table', { name: 'Users' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create a user' })
+    const link = within(dialog).getByRole('radio', { name: 'Sign-in link' })
+    expect(link.getAttribute('aria-checked')).toBe('true')
+    expect(within(dialog).getByText(/Nothing to read out loud/)).toBeTruthy()
+
+    await fireEvent.input(within(dialog).getByLabelText('Username'), { target: { value: 'dana' } })
+    await fireEvent.input(within(dialog).getByLabelText('Display name'), { target: { value: 'Dana Whitfield' } })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Create user' }))
+
+    expect(await within(dialog).findByText('https://wiki.example.com/welcome/abc123')).toBeTruthy()
+    expect(within(dialog).getByText(/The link works once and expires in 7 days\./)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Copy link' })).toBeTruthy()
+    expect(within(dialog).queryByText('Temporary password')).toBeNull()
+    const post = globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)
+    expect(JSON.parse(post[1].body)).toEqual({
+      username: 'dana',
+      display_name: 'Dana Whitfield',
+      is_site_admin: false,
+      sign_in_link: true,
+    })
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('https://wiki.example.com/welcome/abc123')).toBeNull()
+  })
+})
+
+describe('Administration dates', () => {
+  it('shows the last login the way the rest of the app does, with the exact time in the tooltip', async () => {
+    visit('/admin/users')
+    as(admin, (url) => url === '/api/admin/users' && json(200, { users: sampleUsers, next_cursor: null }))
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Users' })
+    const time = within(table).getAllByText(/ago$/)[0]
+    expect(time.tagName).toBe('TIME')
+    expect(time.getAttribute('title')).toBe(new Date(1700000000 * 1000).toLocaleString('en'))
+    expect(table.textContent).not.toMatch(/\d+:\d+:\d+/)
+  })
+
+  it('user detail says when they last logged in in words, with the exact time under it', async () => {
+    visit('/admin/users/alice')
+    as(admin, (url) => url === '/api/admin/users/alice' && json(200, { user: sampleUsers[0], spaces: [], groups: [] }))
+    render(App)
+    await screen.findByRole('heading', { name: 'Alice Admin' })
+    expect(screen.getByText(/ago$/)).toBeTruthy()
+    expect(screen.getByText(new Date(1700000000 * 1000).toLocaleString('en'))).toBeTruthy()
+  })
+})
+
 describe('Admin User detail', () => {
+  it('makes a sign-in link for an active user and shows it once', async () => {
+    visit('/admin/users/bob')
+    const bobActive = { ...sampleUsers[1], status: 'active', deactivated_at: null }
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: bobActive, spaces: [], groups: [] })
+      }
+      if (url === '/api/admin/users/bob/sign-in-link' && init?.method === 'POST') {
+        return json(200, { user: bobActive, link: { url: 'https://wiki.example.com/welcome/xyz789', expires_at: 999 } })
+      }
+    })
+    render(App)
+    await screen.findByRole('heading', { name: 'Bob Builder' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Make a sign-in link' }))
+    const reveal = await screen.findByRole('dialog', { name: 'Sign-in link' })
+    expect(within(reveal).getByText('https://wiki.example.com/welcome/xyz789')).toBeTruthy()
+    expect(within(reveal).getByText(/The link works once and expires in 7 days\./)).toBeTruthy()
+    expect(within(reveal).getByText(/Their older links stop working/)).toBeTruthy()
+    expect(within(reveal).getByRole('button', { name: 'Copy link' })).toBeTruthy()
+    await fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('https://wiki.example.com/welcome/xyz789')).toBeNull()
+  })
+
+  it('offers no sign-in link for a deactivated user, and shows the server message when it is refused', async () => {
+    visit('/admin/users/bob')
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: sampleUsers[1], spaces: [], groups: [] })
+      }
+    })
+    const first = render(App)
+    await screen.findByRole('heading', { name: 'Bob Builder' })
+    expect(screen.queryByRole('button', { name: 'Make a sign-in link' })).toBeNull()
+    first.unmount()
+
+    const bobActive = { ...sampleUsers[1], status: 'active', deactivated_at: null }
+    as(admin, (url, init) => {
+      if (url === '/api/admin/users/bob' && (!init?.method || init.method === 'GET')) {
+        return json(200, { user: bobActive, spaces: [], groups: [] })
+      }
+      if (url === '/api/admin/users/bob/sign-in-link') {
+        return json(422, { code: 'invalid', message: 'Turn this account back on before making a sign-in link.' })
+      }
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Make a sign-in link' }))
+    expect(await screen.findByText('Turn this account back on before making a sign-in link.')).toBeTruthy()
+  })
+
   it('displays read-only profile, spaces with role, and groups', async () => {
     visit('/admin/users/bob')
     as(admin, (url) => {

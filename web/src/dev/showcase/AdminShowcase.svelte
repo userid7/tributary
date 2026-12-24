@@ -9,7 +9,7 @@
   const navItems = [{ id: 'users', label: navText.users, href: '/_showcase' }]
 
   let dialogOpen = $state(false)
-  async function oncreate(username, displayName, isSiteAdmin) {
+  async function oncreate(username, displayName, isSiteAdmin, signInLink) {
     if (username === 'taken') {
       return {
         ok: false,
@@ -27,7 +27,9 @@
           is_site_admin: isSiteAdmin,
           status: 'active',
         },
-        temporary_password: 'sample-temp-password-value',
+        ...(signInLink
+          ? { link: { url: 'https://wiki.example.com/welcome/sample', expires_at: 0 } }
+          : { temporary_password: 'sample-temp-password-value' }),
       },
     }
   }
