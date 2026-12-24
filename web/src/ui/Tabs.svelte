@@ -64,7 +64,8 @@
     display: flex;
     gap: var(--s-4);
     overflow-x: auto;
-    border-bottom: 1px solid var(--line);
+    /* Inset, not a border: a border sits outside the scroll box, and tabs overlapping it made a 1px scroll. */
+    box-shadow: inset 0 -1px 0 var(--line);
   }
 
   .tab {
@@ -73,7 +74,6 @@
     align-items: center;
     min-height: calc(var(--btn-h) + 2px);
     padding: var(--s-1) 0;
-    margin-bottom: -1px;
     background: none;
     border: 0;
     border-bottom: 2px solid transparent;
