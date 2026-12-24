@@ -9,6 +9,8 @@ pub enum Command {
     Version,
     /// `trib --help` or `trib <command> --help`: the text to print, exit 0.
     Help(&'static str),
+    /// A first word that is no command (`trib bogus`, `trib bogus --help`): name it, show the usage, exit 2.
+    Unknown(String),
     Serve,
     UserCreate {
         username: String,
@@ -101,6 +103,12 @@ where
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if matches!(args.as_slice(), ["--version"] | ["-V"]) {
         return Ok(Command::Version);
+    }
+    if let Some(&first) = args.first()
+        && !first.starts_with('-')
+        && !matches!(first, "serve" | "user" | "import")
+    {
+        return Ok(Command::Unknown(first.to_string()));
     }
     if let Some(at) = args.iter().position(|a| matches!(*a, "--help" | "-h")) {
         return Ok(Command::Help(usage_for(&args[..at])));
@@ -311,6 +319,10 @@ pub fn run() -> i32 {
         Command::Help(text) => {
             println!("{text}");
             0
+        }
+        Command::Unknown(name) => {
+            eprintln!("Unknown command: {name}\n\n{USAGE}");
+            2
         }
         Command::UserCreate {
             username,
@@ -701,7 +713,11 @@ mod tests {
             parse_command(["trib", "user", "--help"]),
             Ok(Command::Help(USAGE))
         );
-        assert_eq!(parse_command(["trib", "bogus"]), Err(()));
+        // An unknown first word is named in the message, with or without --help (exit 2).
+        let unknown = || Ok(Command::Unknown("bogus".to_string()));
+        assert_eq!(parse_command(["trib", "bogus"]), unknown());
+        assert_eq!(parse_command(["trib", "bogus", "--help"]), unknown());
+        assert_eq!(parse_command(["trib", "bogus", "sub", "-h"]), unknown());
     }
 
     #[test]
