@@ -73,6 +73,11 @@ pub struct AddCommentOutput {
     comment_id: i64,
     /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
     mentions_without_access: Vec<String>,
+    /// `@names` in the comment that nobody has (nobody was pinged for them). The comment is still posted.
+    unknown_mentions: Vec<String>,
+    /// Said only when `unknown_mentions` is not empty: who to look up and how.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 fn comment_item(c: CommentView) -> CommentItem {
@@ -132,7 +137,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Add a comment or a one-level reply (parent_id) on a page you can see. Any space role including viewer can comment. Returns the new comment_id."
+        description = "Add a comment or a one-level reply (parent_id) on a page you can see. Any space role including viewer can comment. Returns the new comment_id. An @name that nobody has still posts the comment and comes back in unknown_mentions with a note: call list_people for the right username. mentions_without_access lists real people who cannot see the space."
     )]
     async fn add_comment(
         &self,
@@ -158,9 +163,15 @@ impl Wiki {
             })
             .await
             .map_err(tool_error)?;
+        let note = (!view.unknown_mentions.is_empty()).then(|| {
+            let names = view.unknown_mentions.join(" or @");
+            format!("Nobody is called @{names}. Call list_people to find the right username.")
+        });
         Ok(Json(AddCommentOutput {
             comment_id: view.id.0,
             mentions_without_access: view.mentions_without_access,
+            unknown_mentions: view.unknown_mentions,
+            note,
         }))
     }
 }
@@ -328,6 +339,45 @@ mod tests {
             m_res["result"]["structuredContent"]["mentions_without_access"],
             json!(["outsider"])
         );
+        assert_eq!(
+            m_res["result"]["structuredContent"]["unknown_mentions"],
+            json!([])
+        );
+        assert!(m_res["result"]["structuredContent"]["note"].is_null());
+
+        // A name nobody has: the comment posts, the result names it and says what to do.
+        let (s, u_res) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "Ping @nosuchperson" }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let out = &u_res["result"]["structuredContent"];
+        assert!(out["comment_id"].as_i64().unwrap() > 0);
+        assert_eq!(out["unknown_mentions"], json!(["nosuchperson"]));
+        assert_eq!(
+            out["note"],
+            "Nobody is called @nosuchperson. Call list_people to find the right username."
+        );
+        assert!(
+            u_res["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Nobody is called @nosuchperson.")
+        );
+
+        // Mixed: a real person, a person without access and an unknown name.
+        let (_, x_res) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": eng_page.0, "markdown": "@alice @outsider @ghost" }),
+        )
+        .await;
+        let out = &x_res["result"]["structuredContent"];
+        assert_eq!(out["mentions_without_access"], json!(["outsider"]));
+        assert_eq!(out["unknown_mentions"], json!(["ghost"]));
+
         let alice_notices =
             f.db.read(|tx| {
                 let alice_id = tx.user_by_name("alice")?.unwrap().id;

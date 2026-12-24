@@ -57,11 +57,11 @@ describe('Search results: comments', () => {
     expect([...container.querySelectorAll('mark')].map((m) => m.textContent)).toContain('deploy')
   })
 
-  it('shows the comments instead of "No matching pages" when only comments match', async () => {
+  it('shows the comments instead of "No results" when only comments match', async () => {
     search({ results: [], comments: [commentHit] })
     render(App)
     await screen.findByRole('link', { name: 'Comment on Incident review' })
-    expect(screen.queryByText('No matching pages')).toBeNull()
+    expect(screen.queryByText('No results')).toBeNull()
   })
 
   it('draws no comments group when the server returns none', async () => {

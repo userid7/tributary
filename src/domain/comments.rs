@@ -37,6 +37,8 @@ pub struct CommentView {
     pub edited_at: Option<i64>,
     pub deleted: bool,
     pub mentions_without_access: Vec<String>,
+    /// `@names` in the body that nobody has; only set on the comment just created.
+    pub unknown_mentions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +94,7 @@ fn render_comment(
         edited_at: c.edited_at,
         deleted: false,
         mentions_without_access: Vec::new(),
+        unknown_mentions: Vec::new(),
     })
 }
 
@@ -107,6 +110,7 @@ fn deleted_placeholder(c: &Comment) -> CommentView {
         edited_at: None,
         deleted: true,
         mentions_without_access: Vec::new(),
+        unknown_mentions: Vec::new(),
     }
 }
 
@@ -306,6 +310,7 @@ pub fn create_comment(
         &existing_mentions,
     )?;
     comment_view.mentions_without_access = resolved_mentions.without_access;
+    comment_view.unknown_mentions = resolved_mentions.unknown;
     Ok(comment_view)
 }
 

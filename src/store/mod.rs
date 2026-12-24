@@ -369,6 +369,8 @@ pub struct TitleHit {
     pub slug: String,
     /// Ancestor titles, top-most first.
     pub parent_path: Vec<String>,
+    /// Filled by the domain (`search::find_titles`) when the page is a ticket; the store leaves it `None`.
+    pub ticket: Option<crate::domain::tickets::TicketRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

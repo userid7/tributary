@@ -155,6 +155,19 @@ fn a_query_that_is_exactly_a_key_finds_the_ticket_first() {
             // Quick switcher.
             let titles = search::find_titles(tx, &b, "ENG-1", 8)?;
             assert_eq!(titles[0].title, "Login fails");
+            assert_eq!(
+                titles[0].ticket.as_ref().map(|t| t.key.as_str()),
+                Some("ENG-1")
+            );
+            // Recent rows (empty query) carry the key too; a plain page carries none.
+            let recent = search::find_titles(tx, &b, "", 8)?;
+            let ticket = recent.iter().find(|h| h.title == "Login fails").unwrap();
+            assert_eq!(
+                ticket.ticket.as_ref().map(|t| t.key.as_str()),
+                Some("ENG-1")
+            );
+            let note = recent.iter().find(|h| h.title == "Notes").unwrap();
+            assert!(note.ticket.is_none());
             assert!(search::find_titles(tx, &d, "ENG-1", 8)?.is_empty());
             Ok(())
         })

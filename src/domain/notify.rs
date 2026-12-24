@@ -133,6 +133,8 @@ impl Event {
 pub(crate) struct ResolvedMentions {
     pub notify: Vec<UserId>,
     pub without_access: Vec<String>,
+    /// Candidates that are nobody (no such username), so a writer can be told the ping went nowhere.
+    pub unknown: Vec<String>,
 }
 
 /// Resolves candidate lowercase usernames in `space_id` with one store query.
@@ -148,6 +150,7 @@ pub(crate) fn resolve_mentions(
         return Ok(ResolvedMentions {
             notify: Vec::new(),
             without_access: Vec::new(),
+            unknown: Vec::new(),
         });
     }
     let targets = tx.space_mention_targets(space_id, candidates)?;
@@ -155,8 +158,10 @@ pub(crate) fn resolve_mentions(
         targets.iter().map(|t| (t.username.as_str(), t)).collect();
     let mut notify = Vec::new();
     let mut without_access = Vec::new();
+    let mut unknown = Vec::new();
     for name in candidates {
         let Some(target) = by_name.get(name.as_str()) else {
+            unknown.push(name.clone());
             continue;
         };
         if target.can_see {
@@ -170,6 +175,7 @@ pub(crate) fn resolve_mentions(
     Ok(ResolvedMentions {
         notify,
         without_access,
+        unknown,
     })
 }
 

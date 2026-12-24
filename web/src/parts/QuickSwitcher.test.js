@@ -55,7 +55,7 @@ describe('QuickSwitcher', () => {
 
     const host = render(QuickSwitcher, { open: true })
     const dialog = await screen.findByRole('dialog', { name: 'Quick switcher' })
-    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page by title' })
+    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page or ticket' })
     await tick()
     expect(document.activeElement).toBe(input)
 
@@ -85,7 +85,7 @@ describe('QuickSwitcher', () => {
     // Re-open, select first with ArrowDown -> Enter opens /s/{key}/p/{id}-{slug}.
     await host.rerender({ open: true })
     const dialog2 = await screen.findByRole('dialog', { name: 'Quick switcher' })
-    const input2 = within(dialog2).getByRole('combobox', { name: 'Jump to a page by title' })
+    const input2 = within(dialog2).getByRole('combobox', { name: 'Jump to a page or ticket' })
     await within(dialog2).findByText('Deploy Staging')
     await fireEvent.keyDown(input2, { key: 'Enter' })
 
@@ -133,7 +133,7 @@ describe('QuickSwitcher', () => {
 
     render(QuickSwitcher, { open: true })
     const dialog = await screen.findByRole('dialog', { name: 'Quick switcher' })
-    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page by title' })
+    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page or ticket' })
     await within(dialog).findByText('Deploy Staging')
 
     // First query: "dep" (slow response).
@@ -178,6 +178,28 @@ describe('QuickSwitcher', () => {
     expect(screen.queryByRole('dialog', { name: 'Quick switcher' })).toBeNull()
   })
 
+  it('shows the type icon and key before a ticket title and opens the ticket screen', async () => {
+    const ticket = {
+      id: 12,
+      space_key: 'trib',
+      space_name: 'Tributary',
+      title: 'Review3 agent ticket',
+      slug: 'review3-agent-ticket',
+      parent_path: [],
+      ticket: { key: 'TRIB-80', number: 80, type: 'bug' },
+    }
+    globalThis.fetch = vi.fn(async () => json(200, { pages: [ticket, sampleRecent[0]] }))
+
+    render(QuickSwitcher, { open: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Quick switcher' })
+    const rows = await within(dialog).findAllByRole('option')
+    expect(within(rows[0]).getByText('TRIB-80')).toBeTruthy()
+    expect(within(rows[0]).getByRole('img', { name: 'Bug' })).toBeTruthy()
+    expect(rows[0].getAttribute('href')).toBe('/s/trib/t/80')
+    expect(within(rows[1]).queryByText('TRIB-80')).toBeNull()
+    expect(rows[1].getAttribute('href')).toBe('/s/eng/p/10-deploy-staging')
+  })
+
   it('shows loading and error states with retry while keeping the typed query', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let fail = true
@@ -189,7 +211,7 @@ describe('QuickSwitcher', () => {
 
     render(QuickSwitcher, { open: true })
     const dialog = await screen.findByRole('dialog', { name: 'Quick switcher' })
-    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page by title' })
+    const input = within(dialog).getByRole('combobox', { name: 'Jump to a page or ticket' })
 
     await fireEvent.input(input, { target: { value: 'deploy' } })
     await vi.advanceTimersByTimeAsync(90)

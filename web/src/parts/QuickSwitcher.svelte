@@ -4,6 +4,8 @@
   import Icon from '../ui/Icon.svelte'
   import Loading from '../ui/Loading.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
+  import TicketKey from './TicketKey.svelte'
+  import TicketTypeIcon from './TicketTypeIcon.svelte'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { quickSwitcher as t } from '../app/strings/quickSwitcher.js'
@@ -35,6 +37,7 @@
   )
 
   function pageHref(hit) {
+    if (hit.ticket) return `/s/${encodeURIComponent(hit.space_key)}/t/${hit.ticket.number}`
     return `/s/${encodeURIComponent(hit.space_key)}/p/${hit.id}-${hit.slug}`
   }
 
@@ -209,7 +212,12 @@
                 onclick={(e) => onRowClick(e, hit)}
                 onmouseenter={() => (activeIndex = i)}
               >
-                <span class="row-title">{hit.title}</span>
+                <span class="row-title">
+                  {#if hit.ticket}
+                    <span class="ticket"><TicketTypeIcon type={hit.ticket.type} /><TicketKey ticketKey={hit.ticket.key} /></span>
+                  {/if}
+                  {hit.title}
+                </span>
                 <span class="row-path">{pathLabel(hit)}</span>
               </a>
             </li>
@@ -351,6 +359,14 @@
     font-weight: 600;
     color: var(--ink);
     overflow-wrap: anywhere;
+  }
+
+  .ticket {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    vertical-align: middle;
+    margin-right: var(--s-1);
   }
 
   .row[data-active='true'] .row-title {

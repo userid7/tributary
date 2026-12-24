@@ -118,6 +118,7 @@ fn title_hit_json(h: &TitleHit) -> Value {
         "title": h.title,
         "slug": h.slug,
         "parent_path": h.parent_path,
+        "ticket": ticket_json(h.ticket.as_ref()),
     })
 }
 
@@ -617,6 +618,7 @@ mod tests {
         assert_eq!(hits[0]["space_key"], "eng");
         assert_eq!(hits[0]["space_name"], "Engineering");
         assert_eq!(hits[0]["parent_path"], json!([]));
+        assert_eq!(hits[0]["ticket"], Value::Null);
         assert_eq!(hits[1]["title"], "Deploy Staging");
         assert_eq!(hits[1]["parent_path"], json!(["Guides"]));
 
