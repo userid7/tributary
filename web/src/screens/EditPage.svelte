@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte'
   import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
   import Input from '../ui/Input.svelte'
@@ -9,12 +10,14 @@
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
+  import { draftSession } from '../app/draftSession.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { pageView as pv } from '../app/strings/pages.js'
   import { edit as t, toolbar } from '../app/strings/editor.js'
+  import { saveState as ss } from '../app/strings/drafts.js'
 
   let { params } = $props()
 
@@ -37,6 +40,16 @@
   // The @ picker and the after-save warning load with the editor, not with this screen.
   let mentions = $state(undefined)
   let saved = $state(null) // { href, people, spaceName, WarningPart, text }
+  // The draft on this device and the leave guard (DESIGN 5.6). The editor starts from `initial`: the
+  // page's text, or a restored draft's. A restored draft keeps the version it was written on, so a
+  // page that changed since goes through the conflict screen instead of being overwritten.
+  let ds = $state.raw(null)
+  let initial = $state('')
+  let restoreKey = $state(0)
+  let draftVersion = $state(undefined)
+  let baseline = null // what the editor held when it first loaded, to tell a real change
+  let touched = false
+  let finished = false
 
   let id = $derived(Number.parseInt(params.page, 10))
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
@@ -58,7 +71,21 @@
     page = res.data.page
     title = page.title
     status = 'ready'
+    ds?.stop()
+    ds = null
+    touched = finished = false
+    baseline = null
+    draftVersion = undefined
+    initial = page.markdown
     if (page.role === 'admin' || page.role === 'editor') {
+      ds = draftSession({
+        user: session.user?.username,
+        kind: 'page',
+        id: page.id,
+        isDirty,
+        snapshot: () => ({ text: conflict ? conflict.mine : editor.getMarkdown(), title, baseVersion: draftVersion ?? page.version }),
+        same: (d) => d.text === page.markdown && d.title === page.title,
+      })
       import('../editor/Editor.svelte').then(
         (m) => (EditorPart = m.default),
         () => (editorFailed = true),
@@ -74,6 +101,36 @@
   $effect(() => {
     load(params.key, id)
   })
+
+  // True while the page or the title differs from the last save, or a conflict holds my text.
+  const isDirty = () =>
+    !finished && Boolean(page && (conflict || title !== page.title || (touched && editor && editor.getMarkdown() !== baseline)))
+
+  $effect(() => {
+    if (!editor || baseline !== null) return
+    try {
+      baseline = editor.getMarkdown()
+    } catch {
+      baseline = page.markdown
+    }
+  })
+
+  function change() {
+    touched = true
+    ds?.mark()
+  }
+
+  // Restore puts the draft in: the editor starts again from its text.
+  function restoreDraft() {
+    const draft = ds.restore()
+    title = draft.title ?? title
+    draftVersion = draft.baseVersion
+    initial = draft.text
+    touched = true
+    restoreKey++
+  }
+
+  onDestroy(() => ds?.stop())
 
   // Shows the conflict screen in place of the editor; nothing is saved or dropped yet.
   async function showConflict(mine, body) {
@@ -96,6 +153,8 @@
       base_version: baseVersion,
     })
     if (res.ok) {
+      finished = true
+      ds?.done()
       const p = res.data.page
       const href = `${base}/p/${p.id}-${p.slug}`
       const missing = res.data.mentions_without_access ?? []
@@ -135,6 +194,11 @@
     title = page.title
     conflict = null
     keepFailed = false
+    touched = false
+    baseline = null
+    draftVersion = undefined
+    initial = page.markdown
+    ds?.clear()
   }
 
   async function save(event) {
@@ -151,7 +215,7 @@
       return
     }
     busy = true
-    const res = await send(editor.getMarkdown(), name, page.version)
+    const res = await send(editor.getMarkdown(), name, draftVersion ?? page.version)
     busy = false
     if (res.ok || res.status === 409) return
     if (res.status === 422) {
@@ -198,7 +262,12 @@
     <form class="form" onsubmit={save} novalidate>
       <h1 class="heading">{t.heading}</h1>
       {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
-      <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
+      <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} oninput={() => ds?.mark()} />
+      {#if ds?.offered && editor}
+        {#await import('../parts/DraftNotice.svelte') then { default: DraftNotice }}
+          <DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />
+        {/await}
+      {/if}
       {#if conflict}
         <ConflictPart
           name={conflict.page.updated_by}
@@ -212,7 +281,9 @@
           ontake={takeTheirs}
         />
       {:else if EditorPart}
-        <EditorPart bind:this={editor} markdown={page.markdown} labels={toolbar} spaceKey={params.key} {attach} {mentions} />
+        {#key restoreKey}
+          <EditorPart bind:this={editor} markdown={initial} labels={toolbar} spaceKey={params.key} {attach} {mentions} onchange={change} />
+        {/key}
       {:else if editorFailed}
         <ErrorState title={t.editorFailTitle} cause={t.editorFail} />
       {:else}
@@ -223,6 +294,7 @@
         <div class="actions">
           <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.saving : t.save}</Button>
           <Button href={viewHref}>{t.cancel}</Button>
+          <p class="state" role="status">{ds && ds.state !== 'clean' ? ss[ds.state] : ''}</p>
         </div>
       {/if}
     </form>
@@ -254,7 +326,16 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--s-3);
+  }
+
+  .state {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
   }
 
   @media (max-width: 639px) {

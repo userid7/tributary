@@ -1,12 +1,15 @@
 <script>
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
+  import DraftNotice from './DraftNotice.svelte'
   import Button from '../ui/Button.svelte'
   import FileDrop from '../ui/FileDrop.svelte'
   import Icon from '../ui/Icon.svelte'
   import ProgressBar from '../ui/ProgressBar.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import { bytesToMaxMb, formatMbProgress, formatSize } from '../app/attachments.js'
+  import { draftSession } from '../app/draftSession.svelte.js'
+  import { askToLeave } from '../app/leave.js'
   import { mentionToken, applyMention } from '../app/mentions.js'
   import { comments as t } from '../app/strings/comments.js'
 
@@ -16,7 +19,9 @@
   // maxBytes, onattached(attachment) }) and can attach files: they go to the page through the shared
   // upload queue, which loads with the first file. Without `attach` (a viewer) there is no button.
   // `people` ({ search(query) -> { ok, people }, spaceName }) turns on the @ picker, which loads with
-  // the first @ typed.
+  // the first @ typed. `draftId` ("<page id>:new", or "<page id>:<parent comment id>" for a reply) keeps
+  // what is typed as a draft on this device, offered back with Restore and Discard, and asks before
+  // the page is left with text in the box (DESIGN 5.6); without it (or without `me`) there are no drafts.
   let {
     label,
     value = $bindable(''),
@@ -28,6 +33,7 @@
     uploads = $bindable([]), // unfinished uploads; the Showcase presets them
     note = $bindable(''),
     autofocus = false,
+    draftId = undefined,
     onpost = undefined,
     oncancel = undefined,
   } = $props()
@@ -54,6 +60,39 @@
   let blind = $state([]) // picked people who cannot see the space
   let seq = 0
   let slow
+
+  // What the box held when it opened (a reply starts with the person's @name): only more than that is work to keep.
+  const start = untrack(() => value)
+  const unsent = () => value.trim() !== '' && value !== start
+  const ds = untrack(() => draftId && me?.username)
+    ? draftSession({
+        user: untrack(() => me.username),
+        kind: 'comment',
+        id: untrack(() => draftId),
+        isDirty: unsent,
+        snapshot: () => ({ text: value }),
+        same: (d) => d.text === value,
+      })
+    : null
+  let seen = start
+  $effect(() => {
+    const now = value
+    if (now === seen) return
+    seen = now
+    untrack(() => ds?.mark())
+  })
+  onDestroy(() => ds?.stop())
+
+  function restore() {
+    value = ds.restore().text
+    element?.focus()
+  }
+
+  // Cancel on a reply box with typed text asks first; the text stays as a draft.
+  function cancel() {
+    if (ds && unsent()) askToLeave(() => oncancel?.())
+    else oncancel?.()
+  }
 
   let open = $derived(Boolean(people && token && shown && token.start !== dismissed))
   let blindNow = $derived(blind.filter((b) => value.toLowerCase().includes(`@${b.username.toLowerCase()}`)))
@@ -182,7 +221,10 @@
     busy = true
     const res = await onpost?.(value)
     busy = false
-    if (res?.ok) value = ''
+    if (res?.ok) {
+      value = ''
+      ds?.clear()
+    }
     else failed = res?.message || t.postFailed
   }
 
@@ -210,6 +252,7 @@
 <div class="composer">
   <Avatar name={me?.display_name ?? ''} size={30} decorative />
   <div class="col">
+    {#if ds?.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restore} ondiscard={() => ds.discard()} />{/if}
     <FileDrop
       label={t.dropTitle(attach?.title ?? '')}
       hint={t.dropHint(maxMb)}
@@ -287,7 +330,7 @@
       {/if}
       <Button variant="secondary" loading={busy} onclick={post}>{busy ? t.posting : postLabel}</Button>
       {#if cancelLabel}
-        <Button variant="ghost" disabled={busy} onclick={() => oncancel?.()}>{cancelLabel}</Button>
+        <Button variant="ghost" disabled={busy} onclick={cancel}>{cancelLabel}</Button>
       {/if}
     </div>
     {#if failed}<p class="failed" role="alert">{failed}</p>{/if}

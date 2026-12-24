@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy, untrack } from 'svelte'
   import Dialog from '../ui/Dialog.svelte'
   import Input from '../ui/Input.svelte'
   import Textarea from '../ui/Textarea.svelte'
@@ -8,6 +9,8 @@
   import FormAlert from '../ui/FormAlert.svelte'
   import AssigneePicker from './AssigneePicker.svelte'
   import CustomFieldInput from './CustomFieldInput.svelte'
+  import DraftNotice from './DraftNotice.svelte'
+  import { draftSession } from '../app/draftSession.svelte.js'
   import { fetchEpics, fetchSprints, fetchFields } from '../app/ticketLookups.js'
   import { parseValue } from '../app/ticketFieldValues.js'
   import { typeName, priorityName, priorityOrder } from '../app/strings/tickets.js'
@@ -15,7 +18,9 @@
 
   // The create ticket dialog (DESIGN 5.25). `parent` ({ key, title }) makes it a sub-task of that
   // ticket. `oncreate(body)` answers { ok, message? }. What was typed stays when the dialog closes,
-  // so Escape never loses it; it is cleared after a ticket is created.
+  // so Escape never loses it; it is cleared after a ticket is created. The title and description are
+  // also kept as a draft on this device (one per space), offered back with Restore and Discard, and
+  // an open dialog with text in it asks before the page is left (DESIGN 5.6).
   let { open = $bindable(false), spaceKey, statuses = [], me = undefined, parent = undefined, initialType = undefined, oncreate } = $props()
 
   let type = $state('task')
@@ -38,6 +43,22 @@
   let custom = $state({ status: 'loading', rows: [] })
   let values = $state({}) // custom field id to the text typed
   let fieldErrors = $state({})
+
+  const ds = draftSession({
+    user: untrack(() => me),
+    kind: 'ticket',
+    id: `new:${untrack(() => spaceKey)}`,
+    isDirty: () => open && !busy && Boolean(title.trim() || markdown.trim()), // not while creating: the create moves on to the new ticket
+    snapshot: () => ({ text: markdown, title }),
+    same: (d) => d.title === title && d.text === markdown,
+  })
+  onDestroy(() => ds.stop())
+
+  function restoreDraft() {
+    const draft = ds.restore()
+    title = draft.title ?? ''
+    markdown = draft.text
+  }
 
   let heading = $derived(parent ? t.subtaskTitle(parent.key) : t.title)
   let typeOptions = $derived(
@@ -100,6 +121,7 @@
       epic = sprint = ''
       values = blank(custom.rows)
       priority = 'medium'
+      ds.clear()
       open = false
     } else {
       alert = { title: t.failTitle, message: res.message || t.failOffline }
@@ -110,13 +132,14 @@
 <Dialog bind:open title={heading}>
   <form class="form" onsubmit={submit} novalidate>
     {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
+    {#if ds.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />{/if}
     {#if parent}
       <p class="parent">{t.parent(parent.key, parent.title)}</p>
     {:else}
       <ChoiceGroup label={t.type} options={typeOptions} bind:value={type} />
     {/if}
-    <Input label={t.name} autocomplete="off" bind:value={title} error={titleError} required />
-    <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} />
+    <Input label={t.name} autocomplete="off" bind:value={title} error={titleError} required oninput={() => ds.mark()} />
+    <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} oninput={() => ds.mark()} />
     <div class="grid">
       {#if statusOptions.length}
         <Select label={t.status} options={statusOptions} value={statusId} onchange={(e) => (statusId = e.currentTarget.value)} placeholder={t.statusDefault} />

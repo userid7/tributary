@@ -23,7 +23,8 @@
   // `mentions` = { search(query) -> { ok, people }, spaceName } turns on the @ picker; people who
   // cannot see the space are listed under the editor until their @name is gone.
   // `spaceKey` turns on the [[ page picker (titles of that space's pages); it loads on the first `[[`.
-  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined, spaceKey = undefined } = $props()
+  // `onchange()` is called when the text changes (not for the cursor), so a screen can keep a draft.
+  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined, spaceKey = undefined, onchange = undefined } = $props()
 
   const uid = $props.id()
   const pickerId = `mention-${uid}`
@@ -210,6 +211,7 @@
     })
     kept = keepSource(editor, markdown)
     editor.on('transaction', quiet(() => tick++))
+    editor.on('update', quiet(() => onchange?.()))
     editor.on('focus', () => (hadSelection = true))
     editor.on('selectionUpdate', () => (hadSelection = true))
   })

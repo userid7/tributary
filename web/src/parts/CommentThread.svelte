@@ -14,6 +14,7 @@
     attach = undefined,
     people = undefined,
     warning = null,
+    draftBase = undefined,
     onpost = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -46,6 +47,7 @@
     {me}
     {isSpaceAdmin}
     hasReplies={replies.length > 0}
+    {draftBase}
     highlighted={highlight === thread.id}
     onreply={openReply}
     onsave={(markdown) => onsave?.(thread, markdown)}
@@ -58,6 +60,7 @@
           comment={reply}
           {me}
           {isSpaceAdmin}
+          {draftBase}
           highlighted={highlight === reply.id}
           onreply={openReply}
           onsave={(markdown) => onsave?.(reply, markdown)}
@@ -71,11 +74,15 @@
           {me}
           {attach}
           {people}
+          draftId={draftBase ? `${draftBase}:${thread.id}` : undefined}
           postLabel={t.postReply}
           cancelLabel={t.cancel}
           autofocus
           onpost={post}
-          oncancel={() => (replying = null)}
+          oncancel={() => {
+            replying = null
+            text = ''
+          }}
         />
       {:else if thread.deleted}
         <div class="reply-link">

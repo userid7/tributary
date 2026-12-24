@@ -1,9 +1,13 @@
 <script>
+  import { onDestroy } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Button from '../ui/Button.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import AgentMarker from './AgentMarker.svelte'
+  import DraftNotice from './DraftNotice.svelte'
+  import { draftSession } from '../app/draftSession.svelte.js'
+  import { askToLeave } from '../app/leave.js'
   import { relativeTime, exactTime } from '../app/time.js'
   import { markMentions } from '../app/mentions.js'
   import { comments as t } from '../app/strings/comments.js'
@@ -16,6 +20,7 @@
     isSpaceAdmin = false,
     hasReplies = false,
     highlighted = false,
+    draftBase = undefined,
     onreply = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -40,11 +45,41 @@
     markMentions(body, me?.username)
   })
 
+  // An edit in progress is kept as a draft on this device ("<page id>:edit-<comment id>") and asks
+  // before the page is left (DESIGN 5.6).
+  let ds = $state.raw(null)
+  const changed = () => draft !== (comment.markdown ?? '')
+
   function startEdit() {
     draft = comment.markdown ?? ''
     saveError = ''
     editing = true
+    ds?.stop()
+    ds = me?.username && draftBase
+      ? draftSession({
+          user: me.username,
+          kind: 'comment',
+          id: `${draftBase}:edit-${comment.id}`,
+          isDirty: () => editing && changed(),
+          snapshot: () => ({ text: draft }),
+          same: (d) => d.text === draft,
+        })
+      : null
   }
+
+  function closeEdit() {
+    editing = false
+    ds?.stop()
+    ds = null
+  }
+
+  // Cancel with a changed text asks first; the text stays as a draft.
+  function cancelEdit() {
+    if (ds && changed()) askToLeave(closeEdit)
+    else closeEdit()
+  }
+
+  onDestroy(() => ds?.stop())
 
   async function save() {
     if (saving) return
@@ -56,7 +91,11 @@
     saveError = ''
     const res = await onsave?.(draft)
     saving = false
-    if (res?.ok) editing = false
+    if (res?.ok) {
+      ds?.done()
+      ds = null
+      editing = false
+    }
     else saveError = res?.message || t.saveFailed
   }
 
@@ -105,10 +144,13 @@
 
       {#if editing}
         <div class="edit">
-          <Textarea label={t.editOwn} bind:value={draft} {onkeydown} readonly={saving} error={saveError || undefined} />
+          {#if ds?.offered}
+            <DraftNotice at={ds.offered.savedAt} onrestore={() => (draft = ds.restore().text)} ondiscard={() => ds.discard()} />
+          {/if}
+          <Textarea label={t.editOwn} bind:value={draft} {onkeydown} oninput={() => ds?.mark()} readonly={saving} error={saveError || undefined} />
           <div class="actions">
             <Button variant="secondary" size="mini" loading={saving} onclick={save}>{saving ? t.saving : t.save}</Button>
-            <Button variant="ghost" size="mini" disabled={saving} onclick={() => (editing = false)}>{t.cancel}</Button>
+            <Button variant="ghost" size="mini" disabled={saving} onclick={cancelEdit}>{t.cancel}</Button>
           </div>
         </div>
       {:else}
