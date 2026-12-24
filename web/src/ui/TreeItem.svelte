@@ -51,7 +51,7 @@
     aria-level={level}
     aria-expanded={hasChildren ? (isExpanded ? 'true' : 'false') : undefined}
     aria-selected={isSelected ? 'true' : 'false'}
-    aria-labelledby={labelId}
+    aria-labelledby="{labelId} {labelId}t"
     tabindex={isFocused ? 0 : -1}
     onfocus={() => onfocusitem?.(item.id)}
     onclick={handleRowClick}
@@ -77,6 +77,7 @@
     {:else}
       <span id={labelId} class="label">{item.label}</span>
     {/if}
+    {#if item.tag}<span id="{labelId}t" class="tag">{item.tag}</span>{/if}
   </div>
 
   {#if hasChildren && isExpanded}
@@ -192,6 +193,19 @@
 
   .label:hover {
     color: inherit;
+  }
+
+  /* A label such as "Template": text and a border, so it is not colour alone. */
+  .tag {
+    flex-shrink: 0;
+    padding: 0 var(--s-1);
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    font-weight: 400;
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-1);
   }
 
   .group {
