@@ -15,6 +15,10 @@
     people = undefined,
     warning = null,
     draftBase = undefined,
+    missing = false,
+    resolvable = false,
+    onshow = undefined,
+    onresolve = undefined,
     onpost = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -49,6 +53,10 @@
     hasReplies={replies.length > 0}
     {draftBase}
     highlighted={highlight === thread.id}
+    {missing}
+    {resolvable}
+    onshow={() => onshow?.(thread.id)}
+    onresolve={onresolve ? (resolved) => onresolve(thread, resolved) : undefined}
     onreply={openReply}
     onsave={(markdown) => onsave?.(thread, markdown)}
     ondelete={() => ondelete?.(thread)}

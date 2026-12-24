@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
-use crate::domain::comments::{self, CommentThread, CommentView};
+use crate::domain::comments::{self, CommentAnchor, CommentThread, CommentView};
 use crate::domain::{CommentId, Error, PageId};
 
 fn comment_json(c: &CommentView) -> Value {
@@ -27,6 +27,8 @@ fn comment_json(c: &CommentView) -> Value {
         "created_at": c.created_at,
         "edited_at": c.edited_at,
         "deleted": c.deleted,
+        "anchor": c.anchor,
+        "resolved_at": c.resolved_at,
     })
 }
 
@@ -63,6 +65,9 @@ pub struct CreateBody {
     markdown: String,
     #[serde(default)]
     parent_id: Option<i64>,
+    /// A new comment on selected text: {quote, prefix, suffix}.
+    #[serde(default)]
+    anchor: Option<CommentAnchor>,
 }
 
 pub async fn create(
@@ -78,13 +83,14 @@ pub async fn create(
     let made = st
         .db
         .write(move |tx| {
-            comments::create_comment(
+            comments::create_comment_on(
                 tx,
                 &user,
                 &key,
                 PageId(id),
                 body.parent_id.map(CommentId),
                 &body.markdown,
+                body.anchor,
                 &client,
                 now(),
             )
@@ -100,6 +106,43 @@ pub async fn create(
             })),
         )
             .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ResolveBody {
+    #[serde(default)]
+    resolved: bool,
+}
+
+pub async fn resolve(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path((key, id, cid)): Path<(String, String, String)>,
+    Json(body): Json<ResolveBody>,
+) -> Response {
+    let (Ok(id), Ok(cid)) = (id.parse::<i64>(), cid.parse::<i64>()) else {
+        return error_response(Error::NotFound);
+    };
+    let done = st
+        .db
+        .write(move |tx| {
+            comments::resolve_comment(
+                tx,
+                &user,
+                &key,
+                PageId(id),
+                CommentId(cid),
+                body.resolved,
+                &client,
+                now(),
+            )
+        })
+        .await;
+    match done {
+        Ok(c) => Json(json!({ "comment": comment_json(&c) })).into_response(),
         Err(e) => error_response(e),
     }
 }

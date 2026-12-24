@@ -15,4 +15,5 @@ export const tree = {
   recent: 'Recent changes',
   trash: 'Trash',
   settings: 'Space settings',
+  template: 'Template',
 }

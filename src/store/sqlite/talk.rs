@@ -7,7 +7,7 @@ use super::{SqliteTx, map_constraint, storage_err};
 
 const COMMENT_SELECT: &str =
     "SELECT c.id, c.page_id, c.parent_id, c.author_id, u.username, u.display_name,
-        c.via, c.body, c.created_at, c.edited_at, c.deleted_at
+        c.via, c.body, c.created_at, c.edited_at, c.deleted_at, c.anchor, c.resolved_at, c.resolved_by
  FROM comments c
  JOIN users u ON u.id = c.author_id";
 
@@ -52,6 +52,9 @@ fn read_comment(r: &Row<'_>) -> rusqlite::Result<Comment> {
         created_at: r.get(8)?,
         edited_at: r.get(9)?,
         deleted_at: r.get(10)?,
+        anchor: r.get(11)?,
+        resolved_at: r.get(12)?,
+        resolved_by: r.get::<_, Option<i64>>(13)?.map(UserId),
     })
 }
 
@@ -84,8 +87,8 @@ impl TalkStore for SqliteTx<'_> {
     fn add_comment(&mut self, c: &NewComment) -> Result<CommentId> {
         self.conn
             .execute(
-                "INSERT INTO comments (page_id, parent_id, author_id, via, body, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO comments (page_id, parent_id, author_id, via, body, created_at, anchor)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     c.page_id.0,
                     c.parent_id.map(|p| p.0),
@@ -93,10 +96,27 @@ impl TalkStore for SqliteTx<'_> {
                     c.via,
                     c.body,
                     c.now,
+                    c.anchor,
                 ],
             )
             .map_err(|e| map_constraint(e, "invalid comment reference"))?;
         Ok(CommentId(self.conn.last_insert_rowid()))
+    }
+
+    fn set_comment_resolved(
+        &mut self,
+        id: CommentId,
+        resolved: Option<(UserId, i64)>,
+    ) -> Result<bool> {
+        let (by, at) = resolved.map_or((None, None), |(u, t)| (Some(u.0), Some(t)));
+        let n = self
+            .conn
+            .execute(
+                "UPDATE comments SET resolved_by = ?1, resolved_at = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+                params![by, at, id.0],
+            )
+            .map_err(storage_err)?;
+        Ok(n > 0)
     }
 
     fn update_comment(&mut self, id: CommentId, body: &str, edited_at: i64) -> Result<bool> {

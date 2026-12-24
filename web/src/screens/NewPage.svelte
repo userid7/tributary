@@ -32,6 +32,10 @@
   let titleError = $state(undefined)
   let alert = $state(undefined)
   let FormAlert = $state(null)
+  // "Start from" (its own chunk): a template fills the editor; `typed` is text the person wrote since.
+  let StartFrom = $state(null)
+  let typed = false
+  let fromTemplate = false
   let busy = $state(false)
   // The draft on this device and the leave guard (DESIGN 5.6). The editor starts from `initial`.
   let ds = $state.raw(null)
@@ -68,6 +72,7 @@
     initial = ''
     if (space.role !== 'viewer') {
       loadEditor(key)
+      import('../parts/StartFrom.svelte').then((m) => (StartFrom = m.default))
       ds = draftSession({
         user: session.user?.username,
         kind: 'newpage',
@@ -83,7 +88,7 @@
   const isDirty = () => !finished && (title !== prefill || Boolean(touched && editor && editor.getMarkdown().trim()))
 
   function change() {
-    touched = true
+    touched = typed = true
     ds?.mark()
   }
 
@@ -93,6 +98,15 @@
     initial = draft.text
     touched = true
     restoreKey++
+  }
+
+  function pickTemplate(text) {
+    initial = text
+    fromTemplate = Boolean(text)
+    touched = Boolean(text)
+    typed = false
+    restoreKey++
+    ds?.mark()
   }
 
   onDestroy(() => ds?.stop())
@@ -136,6 +150,7 @@
       title: name,
       markdown: editor.getMarkdown().trim(), // no original to keep: drop the empty paragraph Tiptap adds at the end
       parent_id: parent?.id ?? null,
+      template_date: fromTemplate ? new Date().toLocaleDateString('sv-SE') : undefined, // the server fills {{date}} and the other placeholders
     })
     busy = false
     if (res.ok) {
@@ -184,6 +199,7 @@
       {#if parent}<p class="under">{t.underParent(parent.title)}</p>{/if}
       {#if alert && FormAlert}<FormAlert title={alert.title} message={alert.message} />{/if}
       <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} oninput={() => ds?.mark()} />
+      {#if StartFrom}<StartFrom spaceKey={params.key} typed={() => typed && Boolean(editor?.getMarkdown().trim())} onpick={pickTemplate} />{/if}
       {#if ds?.offered && editor}
         {#await import('../parts/DraftNotice.svelte') then { default: DraftNotice }}
           <DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />

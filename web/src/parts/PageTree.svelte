@@ -45,7 +45,10 @@
   $effect(() => {
     loadSpaceInfo(spaceKey)
   })
-  let items = $derived(nestPages(spaceKey, pages))
+  // A template page carries the label "Template" (DESIGN 5.24a).
+  const tagged = (list, templates) =>
+    list.map((i) => ({ ...i, tag: templates.has(i.id) ? t.template : undefined, children: tagged(i.children ?? [], templates) }))
+  let items = $derived(tagged(nestPages(spaceKey, pages), new Set(pages.filter((p) => p.template).map((p) => p.id))))
   let ancestors = $derived(ancestorsOf(pages, currentId))
 
   $effect(() => {

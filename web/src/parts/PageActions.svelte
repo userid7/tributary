@@ -4,7 +4,12 @@
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
   import WatchButton from './WatchButton.svelte'
+  import MenuLink from './MenuLink.svelte'
+  import { api } from '../app/api.js'
+  import { inline } from '../app/inlineSelection.svelte.js'
   import { go } from '../app/router.svelte.js'
+  import { refreshTree } from '../app/spaceTree.svelte.js'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { narrow } from '../app/viewport.svelte.js'
   import { pageView as pv } from '../app/strings/pages.js'
   import { actions as t } from '../app/strings/pageActions.js'
@@ -28,6 +33,46 @@
     busy = false
   }
 
+  async function toggleTemplate() {
+    const on = !page.template
+    const res = await api.put(`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/template`, { template: on })
+    if (!res.ok) return pushToast({ message: t.templateFailed })
+    onwatch({ template: res.data.page.template })
+    refreshTree(spaceKey)
+    pushToast({ message: (on ? t.templateOn : t.templateOff)(page.title) })
+  }
+
+  // Print (Ctrl+P too), DESIGN 5.24a: only while printing, a line with the version and date goes under the
+  // title, links carry their full address for print.css, and the light theme is on.
+  $effect(() => {
+    const line = document.createElement('p')
+    line.className = 'print-meta'
+    const root = document.documentElement
+    let theme
+    const before = () => {
+      line.textContent = t.printLine(page.version, page.updated_at)
+      document.querySelector('.title-row')?.after(line)
+      for (const a of document.querySelectorAll('.content a[href]:not(.wikilink-missing):not([href^="#"])')) {
+        a.dataset.printHref = new URL(a.getAttribute('href'), location.href).href
+      }
+      theme = root.dataset.theme
+      root.dataset.theme = 'light'
+    }
+    const after = () => {
+      line.remove()
+      for (const a of document.querySelectorAll('[data-print-href]')) delete a.dataset.printHref
+      if (theme !== undefined) root.dataset.theme = theme
+      theme = undefined
+    }
+    addEventListener('beforeprint', before)
+    addEventListener('afterprint', after)
+    return () => {
+      removeEventListener('beforeprint', before)
+      removeEventListener('afterprint', after)
+      after()
+    }
+  })
+
   function attach() {
     onattach()
     input?.click()
@@ -40,12 +85,19 @@
   }
 </script>
 
+{#snippet extras()}
+  {#if inline.anchor}<MenuItem onclick={() => inline.compose++}>{t.commentOnSelection}</MenuItem>{/if}
+  {#if canEdit}<MenuItem onclick={toggleTemplate}>{page.template ? t.stopTemplate : t.useTemplate}</MenuItem>{/if}
+  <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/markdown`} download>{t.downloadMarkdown}</MenuLink>
+  <MenuItem onclick={() => print()}>{t.print}</MenuItem>
+{/snippet}
 {#if narrow.on && pagePath}
   {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
   <Menu label={t.more} align="end">
     <MenuItem onclick={toggle}>{page.watching ? t.stopWatching : watchLabel}</MenuItem>
     {#if canEdit}<MenuItem onclick={attach}>{attachLabel}</MenuItem>{/if}
     <MenuItem onclick={() => go(`${pagePath}/history`)}>{pv.history}</MenuItem>
+    {@render extras()}
     {#if canEdit}
       <MenuItem onclick={onmove}>{pv.moveTo}</MenuItem>
       <MenuItem onclick={() => go(`${base}/new?parent=${page.id}`)}>{pv.newPage}</MenuItem>
@@ -66,8 +118,9 @@
       <Button variant="ghost" onclick={onmove}>{pv.moveTo}</Button>
       <Button href={`${base}/new?parent=${page.id}`}>{pv.newPage}</Button>
       <Button variant="destructive" onclick={ondelete}>{pv.moveToTrash}</Button>
-      <Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>
     {/if}
+    <Menu label={t.more} variant="ghost" align="end">{@render extras()}</Menu>
+    {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
   {/if}
 {/if}
 {#if canEdit}<input bind:this={input} type="file" multiple class="sr-file" onchange={pick} aria-hidden="true" tabindex="-1" />{/if}

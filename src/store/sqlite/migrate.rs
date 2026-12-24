@@ -32,6 +32,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         13,
         include_str!("../../../migrations/0013_welcome_links.sql"),
     ),
+    (
+        15,
+        include_str!("../../../migrations/0015_templates_inline_comments.sql"),
+    ),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

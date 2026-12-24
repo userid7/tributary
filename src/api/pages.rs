@@ -12,6 +12,7 @@ use super::attachments::attachment_json;
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
+use crate::domain::templates;
 use crate::domain::tickets::TicketRef;
 use crate::domain::{Error, PageId};
 use crate::store::{RecentChange, TrashEntry, VersionMeta};
@@ -25,6 +26,7 @@ struct TreeNodeJson<'a> {
     title: &'a str,
     slug: &'a str,
     position: i64,
+    template: bool,
 }
 
 #[derive(Serialize)]
@@ -52,6 +54,7 @@ pub(super) fn page_json(v: &PageView) -> Value {
         "parent_id": p.parent_id.map(|i| i.0),
         "title": p.title,
         "slug": p.slug,
+        "template": p.template,
         "version": p.version,
         "markdown": p.body,
         "html": v.html,
@@ -111,6 +114,10 @@ pub struct CreateBody {
     summary: String,
     #[serde(default)]
     parent_id: Option<i64>,
+    /// The web app's local date (`YYYY-MM-DD`) when the text came from a template: the server then
+    /// fills `{{date}}`, `{{title}}` and `{{author}}`.
+    #[serde(default)]
+    template_date: Option<String>,
 }
 
 pub async fn create(
@@ -118,8 +125,15 @@ pub async fn create(
     AuthUser(user): AuthUser,
     ClientIp(client): ClientIp,
     Path(key): Path<String>,
-    Json(body): Json<CreateBody>,
+    Json(mut body): Json<CreateBody>,
 ) -> Response {
+    if let Some(date) = body.template_date.take() {
+        if let Err(e) = templates::check_date(&date) {
+            return error_response(e);
+        }
+        body.markdown =
+            templates::fill(&body.markdown, body.title.trim(), &user.display_name, &date);
+    }
     let made = st
         .db
         .write(move |tx| {
@@ -201,6 +215,7 @@ pub async fn tree(
                             title: &n.title,
                             slug: &n.slug,
                             position: n.position,
+                            template: n.template,
                         })
                         .collect(),
                 };
@@ -749,9 +764,9 @@ mod tests {
             body,
             json!({
                 "pages": [
-                    { "id": r1_id, "parent_id": null, "title": "Guides", "slug": "guides", "position": 0 },
-                    { "id": r2_id, "parent_id": null, "title": "Notes", "slug": "notes", "position": 1 },
-                    { "id": c1_id, "parent_id": r1_id, "title": "Setup", "slug": "setup", "position": 0 },
+                    { "id": r1_id, "parent_id": null, "title": "Guides", "slug": "guides", "position": 0, "template": false },
+                    { "id": r2_id, "parent_id": null, "title": "Notes", "slug": "notes", "position": 1, "template": false },
+                    { "id": c1_id, "parent_id": r1_id, "title": "Setup", "slug": "setup", "position": 0, "template": false },
                 ]
             })
         );
@@ -1675,9 +1690,9 @@ mod tests {
             json_body(tree_res).await,
             json!({
                 "pages": [
-                    { "id": a_id, "parent_id": null, "title": "A", "slug": "a", "position": 0 },
-                    { "id": a1_id, "parent_id": null, "title": "A1", "slug": "a1", "position": 1 },
-                    { "id": b_id, "parent_id": null, "title": "B", "slug": "b", "position": 2 },
+                    { "id": a_id, "parent_id": null, "title": "A", "slug": "a", "position": 0, "template": false },
+                    { "id": a1_id, "parent_id": null, "title": "A1", "slug": "a1", "position": 1, "template": false },
+                    { "id": b_id, "parent_id": null, "title": "B", "slug": "b", "position": 2, "template": false },
                 ]
             })
         );

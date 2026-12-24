@@ -5,12 +5,13 @@
   import Textarea from '../ui/Textarea.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import AgentMarker from './AgentMarker.svelte'
+  import InlineQuote from './InlineQuote.svelte'
   import DraftNotice from './DraftNotice.svelte'
   import { draftSession } from '../app/draftSession.svelte.js'
   import { askToLeave } from '../app/leave.js'
   import { relativeTime, exactTime } from '../app/time.js'
   import { markMentions } from '../app/mentions.js'
-  import { comments as t } from '../app/strings/comments.js'
+  import { comments as t, inline as it } from '../app/strings/comments.js'
 
   // One comment (DESIGN 5.24). `onsave(markdown)` and `ondelete()` answer { ok, message? }, so the
   // item keeps its own editing, saving, failed and confirm states.
@@ -21,6 +22,13 @@
     hasReplies = false,
     highlighted = false,
     draftBase = undefined,
+    // A comment on selected text: `comment.anchor` {quote, prefix, suffix}. `missing`: its text is gone from the
+    // page. `resolvable`: this person may resolve it (editors; its author is always allowed). `onshow()` scrolls
+    // to its mark; `onresolve(resolved)` answers { ok, message? }.
+    missing = false,
+    resolvable = false,
+    onshow = undefined,
+    onresolve = undefined,
     onreply = undefined,
     onsave = undefined,
     ondelete = undefined,
@@ -39,6 +47,17 @@
   let deleting = $state(false)
   let deleteError = $state('')
   let body = $state(null)
+  let resolving = $state(false)
+  let resolveError = $state('')
+  let canResolve = $derived(Boolean(comment.anchor && onresolve && (resolvable || isMine)))
+
+  async function toggleResolve() {
+    resolving = true
+    resolveError = ''
+    const res = await onresolve(!comment.resolved_at)
+    resolving = false
+    if (!res?.ok) resolveError = res?.message ?? ''
+  }
 
   $effect(() => {
     comment.html
@@ -126,7 +145,7 @@
     <p class="gone">{t.deleted}</p>
   </div>
 {:else}
-  <div class="item" id={`comment-${comment.id}`} data-highlighted={highlighted ? 'true' : undefined}>
+  <div class="item" id={`comment-${comment.id}`} tabindex="-1" data-highlighted={highlighted ? 'true' : undefined}>
     <Avatar {name} size={30} decorative />
     <div class="main">
       <p class="head">
@@ -141,6 +160,11 @@
           <span title={exactTime(comment.edited_at)}>{t.edited}</span>
         {/if}
       </p>
+
+      {#if comment.anchor}
+        <InlineQuote text={comment.anchor.quote} />
+        {#if missing}<p class="changed">{it.changed}</p>{/if}
+      {/if}
 
       {#if editing}
         <div class="edit">
@@ -157,6 +181,12 @@
         <div class="content body" bind:this={body}>{@html comment.html}</div>
         <div class="actions">
           <Button variant="ghost" size="mini" onclick={() => onreply?.(comment)}>{t.reply}<span class="sr">{t.replyFor(name)}</span></Button>
+          {#if comment.anchor && !missing && !comment.resolved_at && onshow}
+            <Button variant="ghost" size="mini" onclick={onshow}>{it.showInPage}</Button>
+          {/if}
+          {#if canResolve}
+            <Button variant="ghost" size="mini" loading={resolving} onclick={toggleResolve}>{comment.resolved_at ? it.reopen : it.resolve}<span class="sr">{it.resolveFor}</span></Button>
+          {/if}
           {#if canEdit}
             <Button variant="ghost" size="mini" onclick={startEdit}>{t.edit}<span class="sr">{t.editFor}</span></Button>
           {/if}
@@ -165,6 +195,8 @@
           {/if}
         </div>
       {/if}
+
+      {#if resolveError}<p class="error" role="alert">{resolveError}</p>{/if}
 
       {#if confirming}
         <InlineConfirm
@@ -186,6 +218,18 @@
     gap: var(--s-3);
     padding: var(--s-2) var(--s-2);
     border-radius: var(--r-2);
+  }
+
+  .item:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+
+  .changed {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
   }
 
   .item[data-highlighted='true'] {

@@ -27,12 +27,15 @@ const props = (over = {}) => ({
 })
 
 describe('PageActions', () => {
-  it('shows every action in a row on a wide screen', () => {
+  it('shows every action in a row on a wide screen', async () => {
     render(PageActions, props())
     for (const name of ['Watch', 'Attach file', 'History', 'Move to', 'New page', 'Move to trash', 'Edit page']) {
       expect(screen.getByRole(name === 'History' || name === 'New page' || name === 'Edit page' ? 'link' : 'button', { name })).toBeTruthy()
     }
-    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+    // More holds the writing extras; the other actions stay in the row.
+    await fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    const extras = await screen.findAllByRole('menuitem')
+    expect(extras.map((i) => i.textContent.trim())).toEqual(['Use as a template', 'Download Markdown', 'Print or save as PDF'])
   })
 
   it('under 800 px keeps Edit page and one More menu holding the other actions', async () => {
@@ -45,7 +48,7 @@ describe('PageActions', () => {
     expect(more.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(more)
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent.trim())).toEqual(['Watch', 'Attach file', 'History', 'Move to', 'New page', 'Move to trash'])
+    expect(items.map((i) => i.textContent.trim())).toEqual(['Watch', 'Attach file', 'History', 'Use as a template', 'Download Markdown', 'Print or save as PDF', 'Move to', 'New page', 'Move to trash'])
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to' }))
     expect(p.onmove).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
@@ -68,13 +71,13 @@ describe('PageActions', () => {
     expect(p.ondelete).toHaveBeenCalledTimes(1)
   })
 
-  it('a viewer gets no Edit page and only Watch and History in the menu', async () => {
+  it('a viewer gets no Edit page and only Watch, History and the take-out actions in the menu', async () => {
     narrow.on = true
     render(PageActions, props({ canEdit: false, page: { id: 7, watching: true } }))
     expect(screen.queryByRole('link', { name: 'Edit page' })).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'More' }))
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent.trim())).toEqual(['Stop watching', 'History'])
+    expect(items.map((i) => i.textContent.trim())).toEqual(['Stop watching', 'History', 'Download Markdown', 'Print or save as PDF'])
   })
 
   it('Escape closes the menu and focus returns to More', async () => {

@@ -17,6 +17,53 @@ use crate::store::{Comment, NewAuditEvent, NewComment, Page, Space, SpaceView, T
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const EMPTY_BODY: &str = "Enter a comment.";
 pub const BODY_TOO_LARGE: &str = "Comments can be at most 64 KB.";
+/// Longest quote a comment on selected text can carry, in characters.
+pub const MAX_QUOTE_CHARS: usize = 500;
+/// Characters of text kept either side of the quote, to tell repeats apart.
+pub const MAX_CONTEXT_CHARS: usize = 32;
+pub const BAD_QUOTE: &str = "Select between 1 and 500 characters of text to comment on.";
+pub const BAD_CONTEXT: &str = "The text around the quote can be at most 32 characters either side.";
+pub const NOT_ANCHORED: &str = "Only comments on selected text can be resolved.";
+pub const QUOTE_NOT_FOUND: &str = "That quote is not in the page text. Quote text as it reads on the page, without Markdown marks.";
+pub const ANCHOR_ON_REPLY: &str = "Only a new comment can be on selected text, not a reply.";
+
+/// The text a comment is on: the quote and a little text either side (SPEC, writing extras).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CommentAnchor {
+    pub quote: String,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub suffix: String,
+}
+
+impl CommentAnchor {
+    /// Checks the limits and collapses the whitespace of the quote the way the page view reads text.
+    pub fn checked(self) -> Result<CommentAnchor> {
+        let quote = markdown::collapse(&self.quote);
+        if quote.is_empty() || quote.chars().count() > MAX_QUOTE_CHARS {
+            return Err(Error::Invalid(BAD_QUOTE));
+        }
+        if self.prefix.chars().count() > MAX_CONTEXT_CHARS
+            || self.suffix.chars().count() > MAX_CONTEXT_CHARS
+        {
+            return Err(Error::Invalid(BAD_CONTEXT));
+        }
+        Ok(CommentAnchor {
+            quote,
+            prefix: self.prefix,
+            suffix: self.suffix,
+        })
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    fn from_json(s: &str) -> Option<CommentAnchor> {
+        serde_json::from_str(s).ok()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommentAuthor {
@@ -36,6 +83,10 @@ pub struct CommentView {
     pub created_at: i64,
     pub edited_at: Option<i64>,
     pub deleted: bool,
+    /// Set on a top-level comment made on selected text.
+    pub anchor: Option<CommentAnchor>,
+    /// When an anchored comment was resolved; None while it is open.
+    pub resolved_at: Option<i64>,
     pub mentions_without_access: Vec<String>,
     /// `@names` in the body that nobody has; only set on the comment just created.
     pub unknown_mentions: Vec<String>,
@@ -93,6 +144,8 @@ fn render_comment(
         created_at: c.created_at,
         edited_at: c.edited_at,
         deleted: false,
+        anchor: c.anchor.as_deref().and_then(CommentAnchor::from_json),
+        resolved_at: c.resolved_at,
         mentions_without_access: Vec::new(),
         unknown_mentions: Vec::new(),
     })
@@ -109,6 +162,8 @@ fn deleted_placeholder(c: &Comment) -> CommentView {
         created_at: c.created_at,
         edited_at: None,
         deleted: true,
+        anchor: None,
+        resolved_at: None,
         mentions_without_access: Vec::new(),
         unknown_mentions: Vec::new(),
     }
@@ -237,9 +292,32 @@ pub fn create_comment(
     client: &Client,
     now: i64,
 ) -> Result<CommentView> {
+    create_comment_on(
+        tx, actor, key, page_id, parent_id, markdown, None, client, now,
+    )
+}
+
+/// Like `create_comment`, with an optional anchor: a new top-level comment on selected text.
+#[allow(clippy::too_many_arguments)]
+pub fn create_comment_on(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    page_id: PageId,
+    parent_id: Option<CommentId>,
+    markdown: &str,
+    anchor: Option<CommentAnchor>,
+    client: &Client,
+    now: i64,
+) -> Result<CommentView> {
     let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
     let page = live_page(tx, view.space.id, page_id)?;
     let body = check_and_normalise_body(markdown)?;
+    let anchor = match anchor {
+        Some(_) if parent_id.is_some() => return Err(Error::Invalid(ANCHOR_ON_REPLY)),
+        Some(a) => Some(a.checked()?),
+        None => None,
+    };
 
     let parent_author = if let Some(pid) = parent_id {
         let parent = tx
@@ -256,6 +334,7 @@ pub fn create_comment(
 
     let mention_candidates = markdown::mentions(&body);
     let resolved_mentions = notify::resolve_mentions(tx, view.space.id, &mention_candidates, None)?;
+    let anchor_flag = anchor.is_some();
 
     let id = tx.add_comment(&NewComment {
         page_id,
@@ -263,6 +342,7 @@ pub fn create_comment(
         author_id: actor.id,
         via: client.via.clone(),
         body,
+        anchor: anchor.map(|a| a.to_json()),
         now,
     })?;
 
@@ -293,6 +373,7 @@ pub fn create_comment(
             "page_id": page.id.0,
             "title": page.title,
             "parent_id": parent_id.map(|p| p.0),
+            "anchored": anchor_flag,
         })
         .to_string(),
         ip: client.ip.clone(),
@@ -312,6 +393,94 @@ pub fn create_comment(
     comment_view.mentions_without_access = resolved_mentions.without_access;
     comment_view.unknown_mentions = resolved_mentions.unknown;
     Ok(comment_view)
+}
+
+/// The anchor for a comment an agent makes on quoted text: the quote must read the same in the page's text
+/// (Markdown marks gone, whitespace collapsed). The first match wins; the text either side is kept.
+pub fn anchor_for_quote(page_body: &str, quote: &str) -> Result<CommentAnchor> {
+    let anchor = CommentAnchor {
+        quote: quote.into(),
+        prefix: String::new(),
+        suffix: String::new(),
+    }
+    .checked()?;
+    let text = markdown::plain_text(page_body);
+    let at = text
+        .find(&anchor.quote)
+        .ok_or(Error::Invalid(QUOTE_NOT_FOUND))?;
+    let before: Vec<char> = text[..at].chars().rev().take(MAX_CONTEXT_CHARS).collect();
+    Ok(CommentAnchor {
+        prefix: before.into_iter().rev().collect(),
+        suffix: text[at + anchor.quote.len()..]
+            .chars()
+            .take(MAX_CONTEXT_CHARS)
+            .collect(),
+        ..anchor
+    })
+}
+
+/// Editors, space admins and the comment's author. Marks a comment on selected text resolved, or open again.
+/// Nobody is notified; the comment keeps its place in the thread list (SPEC, writing extras).
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_comment(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    page_id: PageId,
+    comment_id: CommentId,
+    resolved: bool,
+    client: &Client,
+    now: i64,
+) -> Result<CommentView> {
+    let view = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let page = live_page(tx, view.space.id, page_id)?;
+    let existing = tx
+        .comment(comment_id)?
+        .filter(|c| c.page_id == page_id)
+        .ok_or(Error::NotFound)?;
+    if existing.author_id != actor.id && view.role < Role::Editor {
+        return Err(Error::RoleTooLow);
+    }
+    if existing.anchor.is_none() {
+        return Err(Error::Invalid(NOT_ANCHORED));
+    }
+    if !tx.set_comment_resolved(comment_id, resolved.then_some((actor.id, now)))? {
+        return Err(Error::NotFound);
+    }
+
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: Some(actor.id),
+        actor_via: Some(client.label()),
+        actor_client: client.agent.clone(),
+        space_id: Some(view.space.id),
+        action: if resolved {
+            "comment.resolved"
+        } else {
+            "comment.reopened"
+        }
+        .into(),
+        target_type: Some("comment".into()),
+        target_id: Some(comment_id.0),
+        detail: json!({
+            "page_id": page.id.0,
+            "title": page.title,
+        })
+        .to_string(),
+        ip: client.ip.clone(),
+    })?;
+
+    let saved = tx.comment(comment_id)?.ok_or(Error::NotFound)?;
+    let existing_mentions = existing_mentions_for_bodies(tx, [saved.body.as_str()])?;
+    let mut cache = Resolved::new();
+    render_comment(
+        tx,
+        actor,
+        &view.space,
+        saved,
+        &mut cache,
+        &existing_mentions,
+    )
 }
 
 /// Comment author only. Edits a live comment's Markdown and sets `edited_at`.
@@ -688,6 +857,158 @@ mod tests {
                 .read(move |tx| list_comments(tx, &admin, "hr", hr_page))
                 .await;
             assert!(matches!(on_deleted_space, Err(Error::NotFound)));
+        });
+    }
+
+    fn anchor(quote: &str) -> CommentAnchor {
+        CommentAnchor {
+            quote: quote.into(),
+            prefix: String::new(),
+            suffix: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_comment_on_selected_text_keeps_its_anchor_and_the_limits_hold() {
+        block_on(async {
+            let (db, _admin, viewer, _editor, _nobody, eng_page, _hr) = seed().await;
+            let web = Client::web(None);
+            let on = |a: CommentAnchor, parent: Option<CommentId>| {
+                let (v, w) = (viewer.clone(), web.clone());
+                db.write(move |tx| {
+                    create_comment_on(tx, &v, "eng", eng_page, parent, "why?", Some(a), &w, 10)
+                })
+            };
+
+            let made = on(
+                CommentAnchor {
+                    quote: "  two\n words ".into(),
+                    prefix: "a".repeat(32),
+                    suffix: "b".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+            let kept = made.anchor.clone().unwrap();
+            assert_eq!(
+                kept.quote, "two words",
+                "the quote is stored the way the page reads"
+            );
+            assert_eq!((kept.prefix.len(), kept.suffix.as_str()), (32, "b"));
+            assert_eq!(made.resolved_at, None);
+
+            let v = viewer.clone();
+            let listed = db
+                .read(move |tx| list_comments(tx, &v, "eng", eng_page))
+                .await
+                .unwrap();
+            assert_eq!(listed[0].comment.anchor, made.anchor);
+
+            for (bad, why) in [
+                (anchor("   "), BAD_QUOTE),
+                (anchor(&"x".repeat(MAX_QUOTE_CHARS + 1)), BAD_QUOTE),
+                (
+                    CommentAnchor {
+                        prefix: "a".repeat(33),
+                        ..anchor("ok")
+                    },
+                    BAD_CONTEXT,
+                ),
+                (
+                    CommentAnchor {
+                        suffix: "b".repeat(33),
+                        ..anchor("ok")
+                    },
+                    BAD_CONTEXT,
+                ),
+            ] {
+                assert!(matches!(on(bad, None).await, Err(Error::Invalid(m)) if m == why));
+            }
+            assert!(on(anchor(&"x".repeat(MAX_QUOTE_CHARS)), None).await.is_ok());
+            // A reply cannot carry an anchor.
+            assert!(
+                matches!(on(anchor("ok"), Some(made.id)).await, Err(Error::Invalid(m)) if m == ANCHOR_ON_REPLY)
+            );
+        });
+    }
+
+    #[test]
+    fn quotes_from_an_agent_must_be_in_the_page_text() {
+        let body = "# Plan\n\nRestart the **worker** before the migration.\n\n```\nrun it\n```\n";
+        let a = anchor_for_quote(body, "Restart the worker before").unwrap();
+        assert_eq!(
+            (a.prefix.as_str(), a.suffix.as_str()),
+            ("Plan ", " the migration. run it")
+        );
+        assert!(
+            matches!(anchor_for_quote(body, "**worker**"), Err(Error::Invalid(m)) if m == QUOTE_NOT_FOUND)
+        );
+        assert!(matches!(anchor_for_quote(body, " "), Err(Error::Invalid(m)) if m == BAD_QUOTE));
+    }
+
+    #[test]
+    fn resolving_is_for_editors_admins_and_the_author_and_only_for_anchored_comments() {
+        block_on(async {
+            let (db, admin, viewer, editor, nobody, eng_page, _hr) = seed().await;
+            let web = Client::web(None);
+            let make = |who: &User, a: Option<CommentAnchor>| {
+                let (u, w) = (who.clone(), web.clone());
+                db.write(move |tx| {
+                    create_comment_on(tx, &u, "eng", eng_page, None, "why?", a, &w, 10)
+                })
+            };
+            let resolve = |who: &User, id: CommentId, on: bool| {
+                let (u, w) = (who.clone(), web.clone());
+                db.write(move |tx| resolve_comment(tx, &u, "eng", eng_page, id, on, &w, 20))
+            };
+            let by_viewer = make(&viewer, Some(anchor("one"))).await.unwrap().id;
+            let by_editor = make(&editor, Some(anchor("two"))).await.unwrap().id;
+            let plain = make(&viewer, None).await.unwrap().id;
+
+            // A viewer who is not the author, and someone who cannot see the space, are refused.
+            assert!(matches!(
+                resolve(&viewer, by_editor, true).await,
+                Err(Error::RoleTooLow)
+            ));
+            assert!(matches!(
+                resolve(&nobody, by_viewer, true).await,
+                Err(Error::NotFound)
+            ));
+            // The author (a viewer) can, an editor can, and so can reopening.
+            let done = resolve(&viewer, by_viewer, true).await.unwrap();
+            assert_eq!(done.resolved_at, Some(20));
+            let again = resolve(&editor, by_viewer, false).await.unwrap();
+            assert_eq!(again.resolved_at, None);
+            assert!(
+                resolve(&admin, by_editor, true)
+                    .await
+                    .unwrap()
+                    .resolved_at
+                    .is_some()
+            );
+            // An ordinary comment has nothing to resolve.
+            assert!(
+                matches!(resolve(&editor, plain, true).await, Err(Error::Invalid(m)) if m == NOT_ANCHORED)
+            );
+            assert!(matches!(
+                resolve(&editor, CommentId(999), true).await,
+                Err(Error::NotFound)
+            ));
+
+            let actions = db
+                .read(|tx| {
+                    Ok(tx
+                        .audit_events(100)?
+                        .into_iter()
+                        .map(|e| e.event.action)
+                        .collect::<Vec<_>>())
+                })
+                .await
+                .unwrap();
+            for a in ["comment.resolved", "comment.reopened"] {
+                assert!(actions.iter().any(|x| x == a), "{a} in {actions:?}");
+            }
         });
     }
 }

@@ -255,6 +255,22 @@ fn table() -> Vec<Row> {
             see,
         ),
         live(
+            "download Markdown",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/pages/1/markdown",
+            None,
+            see,
+        ),
+        live(
+            "list templates",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/templates",
+            None,
+            see,
+        ),
+        live(
             "read the page tree",
             "viewer",
             "GET",
@@ -391,6 +407,14 @@ fn table() -> Vec<Row> {
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         live(
+            "mark a page as a template",
+            "editor",
+            "PUT",
+            "/api/spaces/eng/pages/1/template",
+            Some(json!({ "template": true })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
             "link an unlinked mention",
             "editor",
             "POST",
@@ -429,6 +453,15 @@ fn table() -> Vec<Row> {
             "/api/spaces/eng/pages/1/attachments/1",
             None,
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        // The seed comment is not on selected text, so those who may resolve get a 422 and viewers a 403.
+        live(
+            "resolve a comment on selected text",
+            "editor, or the comment's author",
+            "PUT",
+            "/api/spaces/eng/pages/1/comments/1/resolved",
+            Some(json!({ "resolved": true })),
+            [404, 403, 422, 422, 422, 401, 422, 422, 403],
         ),
         live(
             "delete any comment",
@@ -889,6 +922,7 @@ async fn world() -> (Router, Db) {
             author_id: owner,
             via: None,
             body: "Seed comment".into(),
+            anchor: None,
             now: 1,
         })?;
         // Attachment 1 on the seed page, for the delete row.
@@ -983,7 +1017,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 81 * ACTORS.len());
+    assert_eq!(ran, 85 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -1005,6 +1039,12 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
             ("PUT", "/groups/1", Some(json!({ "role": "admin" }))),
             ("DELETE", "/groups/1", None),
             ("GET", "/tree", None),
+            ("GET", "/templates", None),
+            (
+                "PUT",
+                "/pages/1/template",
+                Some(json!({ "template": true })),
+            ),
             ("GET", "/pages/1", None),
             ("GET", "/pages/1/versions", None),
             ("GET", "/pages/1/diff?from=1&to=1", None),
@@ -1041,6 +1081,12 @@ async fn a_space_you_have_no_role_in_looks_the_same_as_one_that_does_not_exist()
                 Some(json!({ "markdown": "hi" })),
             ),
             ("DELETE", "/pages/1/comments/1", None),
+            ("GET", "/pages/1/markdown", None),
+            (
+                "PUT",
+                "/pages/1/comments/1/resolved",
+                Some(json!({ "resolved": true })),
+            ),
             ("PUT", "/pages/1/watch", None),
             ("DELETE", "/pages/1/watch", None),
         ] {

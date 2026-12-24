@@ -3,8 +3,8 @@ use rusqlite::{ErrorCode, OptionalExtension, ffi, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     DeletedSubtree, Page, PageKind, PageRef, PageStore, PageVersion, PageWrite, PurgedSubtree,
-    RecentChange, RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TitleHit,
-    TitleQuery, TrashEntry, TreeNode, VersionMeta,
+    RecentChange, RecentQuery, RestoredSubtree, Saved, SearchHit, SearchQuery, TemplatePage,
+    TitleHit, TitleQuery, TrashEntry, TreeNode, VersionMeta,
 };
 
 use super::{SqliteTx, storage_err};
@@ -64,7 +64,7 @@ impl PageStore for SqliteTx<'_> {
         self.conn
             .query_row(
                 "SELECT id, space_id, parent_id, position, slug, title, body, version,
-                        created_by, created_at, updated_by, updated_via, updated_at, kind
+                        created_by, created_at, updated_by, updated_via, updated_at, kind, template
                  FROM pages
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [id.0],
@@ -88,6 +88,7 @@ impl PageStore for SqliteTx<'_> {
                         updated_by: UserId(r.get(10)?),
                         updated_via: r.get(11)?,
                         updated_at: r.get(12)?,
+                        template: r.get(14)?,
                     })
                 },
             )
@@ -293,11 +294,44 @@ impl PageStore for SqliteTx<'_> {
         Ok(())
     }
 
+    fn set_template(&mut self, id: PageId, on: bool) -> Result<bool> {
+        let n = self
+            .conn
+            .execute(
+                "UPDATE pages SET template = ?1 WHERE id = ?2 AND deleted_at IS NULL AND kind = 'page'",
+                params![on, id.0],
+            )
+            .map_err(storage_err)?;
+        self.tree_dirty |= n > 0; // the tree carries the flag
+        Ok(n > 0)
+    }
+
+    fn template_pages(&mut self, space: SpaceId) -> Result<Vec<TemplatePage>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, title, body FROM pages
+                 WHERE space_id = ?1 AND template = 1 AND deleted_at IS NULL AND kind = 'page'
+                 ORDER BY title COLLATE NOCASE, id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([space.0], |r| {
+                Ok(TemplatePage {
+                    id: PageId(r.get(0)?),
+                    title: r.get(1)?,
+                    body: r.get(2)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, parent_id, position, slug, title
+                "SELECT id, parent_id, position, slug, title, template
                  FROM pages
                  WHERE space_id = ?1 AND deleted_at IS NULL AND kind = 'page'
                  ORDER BY parent_id NULLS FIRST, position, id",
@@ -311,6 +345,7 @@ impl PageStore for SqliteTx<'_> {
                     position: r.get(2)?,
                     slug: r.get(3)?,
                     title: r.get(4)?,
+                    template: r.get(5)?,
                 })
             })
             .map_err(storage_err)?;
@@ -325,7 +360,7 @@ impl PageStore for SqliteTx<'_> {
     fn page_by_title(&mut self, space: SpaceId, title: &str) -> Result<Option<TreeNode>> {
         self.conn
             .query_row(
-                "SELECT id, parent_id, position, slug, title FROM pages
+                "SELECT id, parent_id, position, slug, title, template FROM pages
                  WHERE space_id = ?1 AND title = ?2 AND deleted_at IS NULL AND kind = 'page'",
                 params![space.0, title],
                 node,
@@ -338,15 +373,15 @@ impl PageStore for SqliteTx<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "WITH RECURSIVE up(id, parent_id, position, slug, title, depth) AS (
-                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, 0
+                "WITH RECURSIVE up(id, parent_id, position, slug, title, template, depth) AS (
+                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, p.template, 0
                      FROM pages p WHERE p.id = (SELECT parent_id FROM pages WHERE id = ?1)
                        AND p.deleted_at IS NULL
                    UNION ALL
-                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, up.depth + 1
+                   SELECT p.id, p.parent_id, p.position, p.slug, p.title, p.template, up.depth + 1
                      FROM pages p JOIN up ON p.id = up.parent_id WHERE p.deleted_at IS NULL
                  )
-                 SELECT id, parent_id, position, slug, title FROM up ORDER BY depth DESC",
+                 SELECT id, parent_id, position, slug, title, template FROM up ORDER BY depth DESC",
             )
             .map_err(storage_err)?;
         let rows = stmt.query_map([id.0], node).map_err(storage_err)?;
@@ -1372,6 +1407,7 @@ fn node(r: &rusqlite::Row<'_>) -> rusqlite::Result<TreeNode> {
         position: r.get(2)?,
         slug: r.get(3)?,
         title: r.get(4)?,
+        template: r.get(5)?,
     })
 }
 

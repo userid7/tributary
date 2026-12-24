@@ -26,6 +26,8 @@
   import DiffShowcase from './showcase/DiffShowcase.svelte'
   import RestoreShowcase from './showcase/RestoreShowcase.svelte'
   import ReportsShowcase from './showcase/ReportsShowcase.svelte'
+
+  import WritingShowcase from './showcase/WritingShowcase.svelte'
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
   import SpaceRecentShowcase from './showcase/SpaceRecentShowcase.svelte'
@@ -245,6 +247,8 @@
   <DiffShowcase />
   <RestoreShowcase />
   <ReportsShowcase />
+
+  <WritingShowcase />
   <MoveShowcase />
   <RecentShowcase />
   <SpaceRecentShowcase />

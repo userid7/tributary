@@ -5,6 +5,7 @@
 
 mod mentions;
 mod normalise;
+mod plain;
 mod plain_mention;
 mod render;
 mod sections;
@@ -16,6 +17,7 @@ use comrak::{Anchorizer, Arena, Options, parse_document};
 
 pub use mentions::mentions;
 pub use normalise::normalise;
+pub use plain::{collapse, plain_text};
 pub use plain_mention::{has_plain_mention, link_first_mention};
 pub use render::{LinkResolver, MentionResolver, render, render_with_mentions};
 pub use sections::{Section, find_section, sections};
