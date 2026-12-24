@@ -566,6 +566,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 - **Filters:** Event, Actor (text), Space (site-wide only), From and To dates, and a ghost "Clear filters".
 - **Columns:** When (exact time, never relative); Actor (initials, name, key mark whose tooltip adds the agent's own client name and version; "Unknown" and "Command line" muted with no avatar); Event (a plain label over the action code in Mono); Space (site-wide only); Target; Change (one-line summary); IP address (Mono, "Local" for the CLI).
 - The event label is a disclosure that opens a panel across the row: exact time, IP, made through (web app, API key or command line), and a Field / Before / After grid using `<del>` and `<ins>`. Same in Site admin and Space settings.
+- **Empty cells (polish round, review3 r9):** a cell with no value (Space, Target, Change, IP address) shows nothing, never the word "None"; screen readers get "none" (a visually hidden span). The details panel leaves out the IP address row when there is no address.
 - Newest first, "Load older events" below, "That's every event." at the end. Read-only, no row actions.
 - Built in ticket 17: shared `AuditFilters`, `AuditTable`, and `AuditLogPanel` parts used by `AdminAudit` and the lazy-loaded Space settings Audit tab. Under 640 px rows stack with column labels above values.
 

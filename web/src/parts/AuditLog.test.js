@@ -52,6 +52,16 @@ describe('AuditTable', () => {
     ])
   })
 
+  it('shows nothing, not the word None, where a cell has no value', () => {
+    render(AuditTable, {
+      props: { events: [{ id: 9, at: 1734200000, action: 'user.signin_link_created', actor: null, space: null, target: null, detail: {}, ip: null }] },
+    })
+    expect(screen.queryByText('None')).toBeNull()
+    const cells = screen.getAllByText('none')
+    expect(cells.map((c) => c.closest('td').getAttribute('data-label'))).toEqual(['Space', 'Target', 'Change', 'IP address'])
+    expect(cells.every((c) => c.classList.contains('sr-only'))).toBe(true)
+  })
+
   it('renders AgentMarker with client line for API key actors', () => {
     render(AuditTable, {
       props: {

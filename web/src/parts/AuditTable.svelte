@@ -77,7 +77,7 @@
         <a class="space-link" href={`/s/${encodeURIComponent(row.space.key)}`}>{row.space.name || row.space.key}</a>
         <span class="mono space-key">{row.space.key}</span>
       {:else}
-        <span class="muted">{t.none}</span>
+        <span class="sr-only">{t.none}</span>
       {/if}
     {:else if col.key === 'target'}
       {#if row.target}
@@ -88,17 +88,17 @@
           {/if}
         </span>
       {:else}
-        <span class="muted">{t.none}</span>
+        <span class="sr-only">{t.none}</span>
       {/if}
     {:else if col.key === 'summary'}
       {@const line = summarizeEvent(row)}
       {#if line}
         <span class="summary">{line}</span>
       {:else}
-        <span class="muted">{t.none}</span>
+        <span class="sr-only">{t.none}</span>
       {/if}
     {:else if col.key === 'ip'}
-      <span class="mono">{row.ip ?? t.none}</span>
+      {#if row.ip}<span class="mono">{row.ip}</span>{:else}<span class="sr-only">{t.none}</span>{/if}
     {/if}
   {/snippet}
 
@@ -110,10 +110,12 @@
           <dt>{t.detail.time}</dt>
           <dd class="mono">{isoOf(row.at)}</dd>
         </div>
-        <div class="meta-item">
-          <dt>{t.detail.ip}</dt>
-          <dd class="mono">{row.ip ?? t.none}</dd>
-        </div>
+        {#if row.ip}
+          <div class="meta-item">
+            <dt>{t.detail.ip}</dt>
+            <dd class="mono">{row.ip}</dd>
+          </div>
+        {/if}
         <div class="meta-item">
           <dt>{t.detail.through}</dt>
           <dd>{t.viaLabel(row.actor?.via)}</dd>
@@ -252,6 +254,17 @@
   .muted {
     font-size: var(--t-small);
     color: var(--ink-muted);
+  }
+
+  /* An empty cell says "none" to a screen reader and shows nothing. */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
 
   .detail-panel {
