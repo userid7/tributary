@@ -2,12 +2,16 @@
   import ReportCard from '../../parts/ReportCard.svelte'
   import DataTable from '../../ui/DataTable.svelte'
   import VelocityChart from '../../parts/VelocityChart.svelte'
+  import FlowChart from '../../parts/FlowChart.svelte'
 
   // Sample numbers, not a real team.
   const columns = [{ key: 'name', label: 'Sprint' }, { key: 'committed', label: 'Committed' }, { key: 'completed', label: 'Completed' }]
   const rows = [{ name: 'Sprint 3', committed: 30, completed: 23 }, { name: 'Sprint 4', committed: 24, completed: 24 }]
   const sp = (id, name, committed, completed) => ({ id, name, committed, completed })
   const sprints = [sp(1, 'Sprint 1', 20, 18), sp(2, 'Sprint 2', 24, 20), sp(3, 'Sprint 3', 30, 31), sp(4, 'Sprint 4 with a long name', 26, 26)]
+  const days = (n, tickets = true) =>
+    Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2026, 11, 25) - (n - 1 - i) * 864e5).toISOString().slice(0, 10), todo: tickets ? 20 - Math.round(i / 3) : 0, in_progress: tickets ? 4 + (i % 5) : 0, done: tickets ? 2 + Math.round(i / 2) : 0 }))
+  let range = $state(30)
   const legend = [{ label: 'Committed', tone: 'low' }, { label: 'Completed', tone: 'high' }]
 </script>
 
@@ -53,6 +57,21 @@
     <VelocityChart data={{ unit: 'points', sprints: [] }} backlogHref="/s/eng/tickets/backlog" />
     <VelocityChart status="loading" />
     <VelocityChart status="error" onretry={() => {}} />
+  </div>
+  <h2>Flow chart</h2>
+  <div class="group">
+    <h3>30 days (the choice is live; the data here is the same for every range)</h3>
+    <FlowChart data={{ days: days(range) }} {range} onrange={(v) => (range = v)} />
+  </div>
+  <div class="group">
+    <h3>Busy (a new range is loading, the old chart stays)</h3>
+    <FlowChart data={{ days: days(14) }} range={14} busy />
+  </div>
+  <div class="group">
+    <h3>No tickets, loading, error</h3>
+    <FlowChart data={{ days: days(14, false) }} range={14} />
+    <FlowChart status="loading" />
+    <FlowChart status="error" onretry={() => {}} />
   </div>
 </section>
 
