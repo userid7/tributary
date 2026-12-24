@@ -170,7 +170,13 @@ impl Wiki {
         Parameters(p): Parameters<UpdatePage>,
     ) -> Result<Json<Saved>, ErrorData> {
         let (user, client) = self.acting(&context).await?;
-        let view = self
+        let (u, id, base, md) = (
+            user.clone(),
+            PageId(p.page_id),
+            p.base_version,
+            p.markdown.clone(),
+        );
+        let saved = self
             .db
             .write(move |tx| {
                 let id = PageId(p.page_id);
@@ -191,9 +197,22 @@ impl Wiki {
                     name_the_page(tx, &user, &key, p.title.as_deref().unwrap_or_default(), e)
                 })
             })
-            .await
-            .map_err(write_error)?;
-        Ok(self.saved(&view))
+            .await;
+        if let Err(Error::Conflict { current }) = saved {
+            let merges = self
+                .db
+                .read(move |tx| pages::conflict_merges(tx, &u, id, base, &md))
+                .await;
+            if matches!(merges, Ok(true)) {
+                return Err(ErrorData::invalid_params(
+                    format!(
+                        "Your change and the newer version touch different lines; call update_page again with base_version {current} and the text from read_page plus your change."
+                    ),
+                    Some(serde_json::json!({ "current": current })),
+                ));
+            }
+        }
+        Ok(self.saved(&saved.map_err(write_error)?))
     }
 
     #[tool(
