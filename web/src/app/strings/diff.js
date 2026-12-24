@@ -25,6 +25,8 @@ export const conflict = {
   dropQuestion: 'Drop your edits?',
   dropConfirm: 'Drop my edits',
   dropCancel: 'Keep editing',
+  both: 'Keep both changes',
+  bothHint: 'Your edits and theirs touch different parts of the page, so both can be kept.',
   keep: 'Keep my text',
   keeping: 'Saving…',
   keepFailTitle: 'Not saved.',

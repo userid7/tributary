@@ -167,13 +167,13 @@ describe('Save conflict', () => {
     yours: { inline: [span('equal', 'my '), span('insert', 'unsaved text')], lines: [line('insert', 'my unsaved text', null, 1)] },
   }
   let puts
-  async function conflicted(second = () => json(200, { page: page({ version: 6, title: 'Deploys', slug: 'deploys' }) })) {
+  async function conflicted(second = () => json(200, { page: page({ version: 6, title: 'Deploys', slug: 'deploys' }) }), extra = {}) {
     puts = []
     visit('/s/eng/p/7-deploys/edit')
     as((url, init) => {
       if (init?.method === 'PUT') {
         puts.push(JSON.parse(init.body))
-        return puts.length === 1 ? json(409, body) : second()
+        return puts.length === 1 ? json(409, { ...body, ...extra }) : second()
       }
       if (url === '/api/spaces/eng/pages/7') return json(200, { page: page() })
     })
@@ -211,6 +211,26 @@ describe('Save conflict', () => {
     await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys'))
     expect(puts).toHaveLength(2)
     expect({ ...puts[1], markdown: puts[1].markdown.trim() }).toEqual({ title: 'Deploys', markdown: 'my unsaved text', summary: '', base_version: 5 })
+  })
+
+  it('without a merged text the screen has no Keep both changes', async () => {
+    await conflicted()
+    expect(screen.queryByRole('button', { name: 'Keep both changes' })).toBeNull()
+  })
+
+  it('Keep both changes saves the merged text (an agent append plus my edit) on top of theirs', async () => {
+    await conflicted(undefined, { merged: 'my unsaved text\n\nMira added this line meanwhile.\n' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep both changes' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys'))
+    expect(puts).toHaveLength(2)
+    expect(puts[1]).toEqual({ title: 'Deploys', markdown: 'my unsaved text\n\nMira added this line meanwhile.\n', summary: '', base_version: 5 })
+  })
+
+  it('Keep both changes that fails keeps the screen and the choice', async () => {
+    await conflicted(() => json(500, { code: 'internal', message: 'x' }), { merged: 'merged\n' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep both changes' }))
+    expect(await screen.findByText(/Your text is still here/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Keep both changes' })).toBeTruthy()
   })
 
   it('Keep my text that fails keeps the screen and the text', async () => {

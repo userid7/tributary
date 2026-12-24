@@ -1,6 +1,6 @@
 <script>
   // Replaces the editor body when a save was refused because someone saved first (DESIGN 5.8).
-  // It decides nothing: Keep my text, Take their version and Copy my text are the parent's or the user's call.
+  // It decides nothing: Keep both changes (only with a merged text), Keep my text, Take their version and Copy my text are the parent's or the user's call.
   import Tabs from '../ui/Tabs.svelte'
   import ChoiceGroup from '../ui/ChoiceGroup.svelte'
   import Button from '../ui/Button.svelte'
@@ -10,11 +10,18 @@
   import DiffView from './DiffView.svelte'
   import { conflict as t, diff as d } from '../app/strings/diff.js'
 
-  let { name, via = undefined, theirs, yours, mine, busy = false, failed = false, onkeep, ontake } = $props()
+  // `merged` is the server's text with both sets of changes, or null when they overlap.
+  let { name, via = undefined, theirs, yours, mine, merged = null, busy = false, failed = false, onkeep, onboth = undefined, ontake } = $props()
 
+  let both = $state(false) // which save button was pressed, for its "Saving…"
   let tab = $state('theirs')
   let view = $state('inline')
   let asking = $state(false)
+  function choose(merge) {
+    both = merge
+    if (merge) onboth()
+    else onkeep()
+  }
   const tabs = [
     { id: 'theirs', label: t.theirs },
     { id: 'yours', label: t.yours },
@@ -38,10 +45,14 @@
   {#if asking}
     <InlineConfirm message={t.dropQuestion} confirmLabel={t.dropConfirm} cancelLabel={t.dropCancel} onConfirm={ontake} onCancel={() => (asking = false)} />
   {:else}
+    {#if merged !== null}<p id="merge-hint" class="hint">{t.bothHint}</p>{/if}
     <div class="bar">
+      {#if merged !== null}
+        <Button variant="primary" loading={busy && both} aria-describedby="merge-hint" onclick={() => choose(true)}>{busy && both ? t.keeping : t.both}</Button>
+      {/if}
       <CopyButton text={mine} label={t.copy} copiedLabel={t.copied} variant="secondary" />
       <Button onclick={() => (asking = true)}>{t.take}</Button>
-      <Button variant="primary" loading={busy} onclick={onkeep}>{busy ? t.keeping : t.keep}</Button>
+      <Button variant={merged === null ? 'primary' : 'secondary'} loading={busy && !both} onclick={() => choose(false)}>{busy && !both ? t.keeping : t.keep}</Button>
     </div>
   {/if}
 </section>
