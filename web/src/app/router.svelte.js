@@ -1,11 +1,12 @@
-export const route = $state({
-  path: typeof location !== 'undefined' ? location.pathname : '/',
-  search: typeof location !== 'undefined' ? location.search : '',
-  hash: typeof location !== 'undefined' ? location.hash : '',
-})
+export const route = $state({ path: location.pathname, search: location.search, hash: location.hash })
 
-export function scrollToHash(hash = typeof location !== 'undefined' ? location.hash : '') {
-  if (!hash || hash.length < 2 || typeof document === 'undefined') return false
+// app/leave.js sets `hooks.ask(proceed, path, back)` while an editor holds unsaved text. It answers
+// true when it opened "Leave without saving?" for a move to `path`, and will call `proceed` on Leave
+// or put the address `back` on Keep editing.
+export const hooks = {}
+
+export function scrollToHash(hash = location.hash) {
+  if (!hash || hash.length < 2) return false
   let id = hash.slice(1)
   try {
     id = decodeURIComponent(id)
@@ -63,6 +64,7 @@ export function go(to, { replace = false } = {}) {
     if (url.hash) scrollToHash(url.hash)
     return
   }
+  if (hooks.ask?.(() => go(to, { replace }), url.pathname)) return
 
   history[replace ? 'replaceState' : 'pushState'](null, '', next)
   const samePath = url.pathname === route.path
@@ -76,13 +78,15 @@ export function go(to, { replace = false } = {}) {
   }
 }
 
+function sync() {
+  route.path = location.pathname
+  route.search = location.search
+  route.hash = location.hash
+  if (location.hash) scrollToHash(location.hash)
+}
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    route.path = location.pathname
-    route.search = location.search
-    route.hash = location.hash
-    if (location.hash) scrollToHash(location.hash)
-  })
+  window.addEventListener('popstate', () => hooks.ask?.(sync, location.pathname, route.path + route.search + route.hash) || sync())
 
   window.addEventListener('click', (e) => {
     const a = e.target?.closest?.('a[href^="/"]')
