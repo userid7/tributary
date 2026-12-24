@@ -159,6 +159,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
+    max-height: calc(100dvh - 15vh - var(--s-4)); /* the body scrolls; the header and a footer stay in view */
   }
 
   .dialog:focus {
@@ -184,6 +185,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
+    min-height: 0;
+    overflow-y: auto;
+    /* room for the focus rings the scroll box would clip, taken back by the margin */
+    padding: var(--s-1);
+    margin: calc(var(--s-1) * -1);
   }
 
   .footer {

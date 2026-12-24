@@ -6,6 +6,8 @@
   import Button from '../ui/Button.svelte'
   import ChoiceGroup from '../ui/ChoiceGroup.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
+  import InlineConfirm from '../ui/InlineConfirm.svelte'
+  import Loading from '../ui/Loading.svelte'
   import AssigneePicker from './AssigneePicker.svelte'
   import CustomFieldInput from './CustomFieldInput.svelte'
   import { fetchEpics, fetchSprints, fetchFields } from '../app/ticketLookups.js'
@@ -14,13 +16,14 @@
   import { create as t } from '../app/strings/ticketCreate.js'
 
   // The create ticket dialog (DESIGN 5.25). `parent` ({ key, title }) makes it a sub-task of that
-  // ticket. `oncreate(body)` answers { ok, message? }. What was typed stays when the dialog closes,
-  // so Escape never loses it; it is cleared after a ticket is created.
+  // ticket. `oncreate(body)` answers { ok, message? }. Focus starts on Title; the description is the rich
+  // editor (its own chunk, loaded when the dialog first opens; Markdown in, Markdown out). Closing with a
+  // title or a description typed asks "Discard this ticket?" first; the form is cleared after a ticket is created.
   let { open = $bindable(false), spaceKey, statuses = [], me = undefined, parent = undefined, initialType = undefined, oncreate } = $props()
 
   let type = $state('task')
   let title = $state('')
-  let markdown = $state('')
+  let markdown = $state('') // the description when the editor could not load (a plain Markdown box)
   let statusId = $state('')
   let assignee = $state(null)
   let priority = $state('medium')
@@ -38,6 +41,13 @@
   let custom = $state({ status: 'loading', rows: [] })
   let values = $state({}) // custom field id to the text typed
   let fieldErrors = $state({})
+  let confirming = $state(false)
+  let EditorPart = $state(null)
+  let editor = $state(null)
+  let toolbar = $state(null)
+  let mentions = $state(undefined)
+  let editorFailed = $state(false)
+  const uid = $props.id()
 
   let heading = $derived(parent ? t.subtaskTitle(parent.key) : t.title)
   let typeOptions = $derived(
@@ -54,6 +64,7 @@
     if (initialType) type = initialType
     if (loaded) return
     loaded = true
+    loadEditor()
     fetchEpics(spaceKey).then((r) => (epics = { status: r.ok ? 'ready' : 'error', rows: r.rows }))
     fetchSprints(spaceKey).then((r) => (sprints = { status: r.ok ? 'ready' : 'error', rows: r.rows }))
     fetchFields(spaceKey).then((r) => {
@@ -61,6 +72,52 @@
       values = blank(r.rows)
     })
   })
+
+  // The same rich editor as New page, in its own chunk.
+  function loadEditor() {
+    editorFailed = false
+    Promise.all([import('../editor/Editor.svelte'), import('../app/strings/editor.js')]).then(
+      ([m, strings]) => {
+        toolbar = { ...strings.toolbar, editor: t.text }
+        EditorPart = m.default
+      },
+      () => (editorFailed = true),
+    )
+    import('../app/mentions.js').then(({ findPeople }) => {
+      mentions = { search: (query) => findPeople(spaceKey, query, me), spaceName: spaceKey }
+    })
+  }
+
+  const description = () => (editor ? editor.getMarkdown() : markdown).trim()
+  const dirty = () => Boolean(title.trim() || description())
+
+  function requestClose() {
+    if (dirty()) confirming = true
+    else open = false
+  }
+
+  // Escape, a click outside and the header Close already closed it: put it back and ask.
+  function onclose() {
+    if (!dirty()) return
+    open = true
+    confirming = true
+  }
+
+  function discard() {
+    reset()
+    confirming = false
+    open = false
+  }
+
+  function reset() {
+    title = markdown = labels = points = due = statusId = ''
+    assignee = null
+    epic = sprint = ''
+    values = blank(custom.rows)
+    priority = 'medium'
+    titleError = pointsError = alert = undefined
+    fieldErrors = {}
+  }
 
   const blank = (rows) => Object.fromEntries(rows.map((f) => [f.id, '']))
   const lookupHint = (l, loading, error) => (l.status === 'loading' ? loading : l.status === 'error' ? error : undefined)
@@ -80,7 +137,7 @@
     }
     if (titleError || pointsError || Object.keys(fieldErrors).length) return
     const body = { title: title.trim(), type: effectiveType, priority }
-    if (markdown.trim()) body.markdown = markdown
+    if (description()) body.markdown = description()
     if (statusId) body.status_id = Number(statusId)
     if (assignee) body.assignee = assignee
     const list = labels.split(/[\s,]+/).filter(Boolean)
@@ -95,11 +152,7 @@
     const res = await oncreate(body)
     busy = false
     if (res.ok) {
-      title = markdown = labels = points = due = ''
-      assignee = null
-      epic = sprint = ''
-      values = blank(custom.rows)
-      priority = 'medium'
+      reset()
       open = false
     } else {
       alert = { title: t.failTitle, message: res.message || t.failOffline }
@@ -107,7 +160,7 @@
   }
 </script>
 
-<Dialog bind:open title={heading}>
+<Dialog bind:open title={heading} initialFocus={`#${uid}-title`} {onclose}>
   <form class="form" onsubmit={submit} novalidate>
     {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
     {#if parent}
@@ -115,8 +168,14 @@
     {:else}
       <ChoiceGroup label={t.type} options={typeOptions} bind:value={type} />
     {/if}
-    <Input label={t.name} autocomplete="off" bind:value={title} error={titleError} required />
-    <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} />
+    <Input id={`${uid}-title`} label={t.name} autocomplete="off" bind:value={title} error={titleError} required />
+    {#if EditorPart}
+      <EditorPart bind:this={editor} markdown="" labels={toolbar} {spaceKey} {mentions} />
+    {:else if editorFailed}
+      <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} />
+    {:else}
+      <Loading variant="rows" label={t.loadingEditor} />
+    {/if}
     <div class="grid">
       {#if statusOptions.length}
         <Select label={t.status} options={statusOptions} value={statusId} onchange={(e) => (statusId = e.currentTarget.value)} placeholder={t.statusDefault} />
@@ -167,8 +226,12 @@
       </details>
     {/if}
     <div class="actions">
-      <Button variant="ghost" onclick={() => (open = false)}>{t.cancel}</Button>
-      <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
+      {#if confirming}
+        <InlineConfirm message={t.discardMessage} confirmLabel={t.discard} cancelLabel={t.keepEditing} onConfirm={discard} onCancel={() => (confirming = false)} />
+      {:else}
+        <Button variant="ghost" onclick={requestClose}>{t.cancel}</Button>
+        <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
+      {/if}
     </div>
   </form>
 </Dialog>
@@ -223,10 +286,20 @@
     padding-top: var(--s-2);
   }
 
+  /* Stays at the bottom of the dialog's scrolling body, so Create is always in view. */
   .actions {
+    position: sticky;
+    bottom: 0;
     display: flex;
     justify-content: flex-end;
     gap: var(--s-2);
+    padding-top: var(--s-3);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .actions > :global(.strip) {
+    flex: 1;
   }
 
   @media (max-width: 639px) {
