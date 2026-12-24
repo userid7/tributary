@@ -1,12 +1,14 @@
 <script>
   import TicketCard from './TicketCard.svelte'
+  import QuickCreate from './QuickCreate.svelte'
   import { column as t } from '../app/strings/boardParts.js'
 
   // One board column (DESIGN 5.25): the status name, the ticket count, the points shown, then the
   // cards in rank order. The whole column is a drop target (`data-drop` = the status id); `dropIndex`
   // draws the insertion line among the cards without the one being dragged. `statuses` feed the
   // cards' Move menus; `phoneHidden` hides the column under 640 px, where one column shows at a time; `onmove(ticket, action, statusId)` is a card menu choice.
-  let { status, tickets = [], statuses = [], canMove = false, dnd = undefined, draggingKey = null, dropIndex = null, phoneHidden = false, onmove = undefined } = $props()
+  // Editors get the Create ticket row at the bottom when `onquick({ title, type })` is given (it answers { ok, message? }).
+  let { status, tickets = [], statuses = [], canMove = false, dnd = undefined, draggingKey = null, dropIndex = null, phoneHidden = false, onmove = undefined, onquick = undefined } = $props()
 
   let points = $derived(tickets.reduce((n, x) => n + (x.points ?? 0), 0))
   let shown = $derived(tickets.filter((x) => x.key !== draggingKey).length)
@@ -49,6 +51,7 @@
       {#if dropIndex !== null && dropIndex >= shown}<li class="line" aria-hidden="true"></li>{/if}
     </ul>
   {/if}
+  {#if canMove && onquick}<QuickCreate where={status.name} onsubmit={onquick} />{/if}
 </section>
 
 <style>

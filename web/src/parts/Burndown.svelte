@@ -2,7 +2,7 @@
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
-  import { dateRange, shortDay, daysLeft } from '../app/board.js'
+  import { dateRange, shortDay, daysLeft, localDay } from '../app/board.js'
   import { burndown as t } from '../app/strings/sprintReport.js'
 
   // The burndown chart of the sprint report (DESIGN 5.25): remaining work as a stepped `--action` line,
@@ -11,7 +11,7 @@
   // words); `today` is a YYYY-MM-DD. `status` is ready, loading, error, notstarted or nodates. The chart is
   // an image with a summary for a name; "Show as table" swaps in the same numbers as a table, and a hidden
   // table with them is always there for screen readers.
-  let { sprint, data = null, totals = null, status = 'ready', today = new Date().toISOString().slice(0, 10), onretry = undefined } = $props()
+  let { sprint, data = null, totals = null, status = 'ready', today = localDay(), onretry = undefined } = $props()
 
   const W_MIN = 320
   const M = { l: 40, r: 56, t: 12, b: 28 }

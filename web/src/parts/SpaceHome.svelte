@@ -8,6 +8,19 @@
   let isAdmin = $derived(space.role === 'admin')
   let enc = $derived(encodeURIComponent(space.key))
   const recent = import('./SpaceRecent.svelte')
+
+  let turnedOn = $state(false)
+  let turning = $state(false)
+  let failed = $state('')
+
+  async function turnOn() {
+    turning = true
+    failed = ''
+    const res = await import('../app/turnOnTickets.js').then((m) => m.turnOnTickets(space.key), () => ({ ok: false, message: t.error }))
+    turning = false
+    if (res.ok) turnedOn = true
+    else failed = res.message
+  }
 </script>
 
 <div class="home">
@@ -22,10 +35,11 @@
     <p class="description" data-empty={space.description ? undefined : 'true'}>
       {space.description || t.noDescription}
     </p>
-    {#if isAdmin && space.tickets_enabled === false}
+    {#if isAdmin && space.tickets_enabled === false && !turnedOn}
       <div class="tickets-off">
         <p class="tickets-off-text">{t.ticketsOff}</p>
-        <Button variant="secondary" href={`/s/${enc}/settings/tickets`}>{t.ticketsOn}</Button>
+        <Button variant="secondary" loading={turning} onclick={turnOn}>{t.ticketsOn}</Button>
+        {#if failed}<p class="tickets-off-text" role="alert">{failed}</p>{/if}
       </div>
     {/if}
   </header>

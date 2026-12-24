@@ -207,20 +207,49 @@ describe('Space home', () => {
     const answer = (role, tickets_enabled) => (url) => url === '/api/spaces/eng' && json(200, { space: { ...view(role), tickets_enabled } })
     as(member, answer('admin', false))
     const first = render(App)
-    const cta = await screen.findByRole('link', { name: 'Turn on tickets' })
-    expect(cta.getAttribute('href')).toBe('/s/eng/settings/tickets')
+    expect(await screen.findByRole('button', { name: 'Turn on tickets' })).toBeTruthy()
     first.unmount()
 
     as(member, answer('editor', false))
     const second = render(App)
     await screen.findByRole('heading', { name: 'Engineering' })
-    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Turn on tickets' })).toBeNull()
     second.unmount()
 
     as(member, answer('admin', true))
     render(App)
     await screen.findByRole('heading', { name: 'Engineering' })
-    expect(screen.queryByRole('link', { name: 'Turn on tickets' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Turn on tickets' })).toBeNull()
+  })
+
+  it('Turn on tickets switches them on in one click and offers Open tickets', async () => {
+    const puts = []
+    as(member, (url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: { ...view('admin'), tickets_enabled: false } })
+      if (url === '/api/spaces/eng/tickets/settings' && init?.method === 'PUT') {
+        puts.push(JSON.parse(init.body))
+        return json(200, { enabled: true, prefix: 'ENG' })
+      }
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Turn on tickets' }))
+    expect(await screen.findByText('Tickets are on. The first key is ENG-1.')).toBeTruthy()
+    expect(puts).toEqual([{ enabled: true }])
+    expect(screen.queryByRole('button', { name: 'Turn on tickets' })).toBeNull()
+    expect(screen.queryByText('Tickets are off in this space.')).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'Open tickets' }))
+    expect(location.pathname).toBe('/s/eng/tickets')
+  })
+
+  it('Turn on tickets says so and stays when the server refuses', async () => {
+    as(member, (url, init) => {
+      if (url === '/api/spaces/eng') return json(200, { space: { ...view('admin'), tickets_enabled: false } })
+      if (url === '/api/spaces/eng/tickets/settings') return json(500, { code: 'storage', message: 'x' })
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Turn on tickets' }))
+    expect((await screen.findByText('Tickets are still off. Check your connection and try again.')).getAttribute('role')).toBe('alert')
+    expect(screen.getByRole('button', { name: 'Turn on tickets' })).toBeTruthy()
   })
 
   it('Space settings sits in the header row after the space title', async () => {

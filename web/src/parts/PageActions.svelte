@@ -5,7 +5,7 @@
 
   // The page view's Watch and Attach file buttons. Page imports this alongside its data fetch, so it is
   // there when the title row renders and the Page first load stays in budget (FRONTEND rule 11).
-  let { page, spaceKey, canEdit, watchLabel, attachLabel, onwatch, onattach, onfiles } = $props()
+  let { page, spaceKey, canEdit, watchLabel, watchingLabel, attachLabel, onwatch, onattach, onfiles } = $props()
   let busy = $state(false)
   let input = $state(null)
 
@@ -26,7 +26,7 @@
   }
 </script>
 
-<WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} ontoggle={toggle} />
+<WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} onLabel={watchingLabel} ontoggle={toggle} />
 {#if canEdit}
   <Button
     variant="ghost"

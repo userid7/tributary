@@ -5,10 +5,16 @@ import Watchers from './Watchers.svelte'
 import { rail } from '../app/strings/rail.js'
 
 describe('WatchButton', () => {
-  it('keeps the label and flips aria-pressed', () => {
-    const view = render(WatchButton, { label: 'Watch', watching: false })
+  it('reads Watch when off and Watching when on, with aria-pressed following', () => {
+    const view = render(WatchButton, { label: 'Watch', onLabel: 'Watching', watching: false })
     expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('false')
     view.unmount()
+    render(WatchButton, { label: 'Watch', onLabel: 'Watching', watching: true })
+    expect(screen.getByRole('button', { name: 'Watching' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Watch' })).toBeNull()
+  })
+
+  it('keeps one label when no on label is given', () => {
     render(WatchButton, { label: 'Watch', watching: true })
     expect(screen.getByRole('button', { name: 'Watch' }).getAttribute('aria-pressed')).toBe('true')
   })

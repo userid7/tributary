@@ -34,10 +34,47 @@ describe('Toast and ToastHost', () => {
   it('a toast with a duration leaves by itself; one without stays', async () => {
     render(ToastHost)
     pushToast({ message: 'Moved to the trash.', duration: 30 })
-    pushToast({ message: 'Stays put.' })
     await tick()
     expect(screen.getByText('Moved to the trash.')).toBeTruthy()
     await waitFor(() => expect(screen.queryByText('Moved to the trash.')).toBeNull())
+    pushToast({ message: 'Stays put.' })
+    await tick()
+    await new Promise((r) => setTimeout(r, 60))
     expect(screen.getByText('Stays put.')).toBeTruthy()
+  })
+
+  it('a new toast replaces the one on screen instead of stacking', async () => {
+    render(ToastHost)
+    pushToast({ message: 'Stopped watching. You won\'t get notifications for this ticket.' })
+    pushToast({ message: 'Created ENG-9.' })
+    await tick()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByText('Created ENG-9.')).toBeTruthy()
+    expect(screen.queryByText(/Stopped watching/)).toBeNull()
+  })
+
+  it('an Undo toast keeps its own 10 s timer: it leaves on time, and its timer never removes a later toast', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      render(ToastHost)
+      pushToast({ message: 'Moved ENG-7 to the trash.', action: { label: 'Undo', onclick: () => {} }, duration: 10_000 })
+      await tick()
+      vi.advanceTimersByTime(9_999)
+      await tick()
+      expect(screen.getByText('Moved ENG-7 to the trash.')).toBeTruthy()
+      vi.advanceTimersByTime(1)
+      await tick()
+      expect(screen.queryByText('Moved ENG-7 to the trash.')).toBeNull()
+
+      pushToast({ message: 'Moved ENG-8 to the trash.', action: { label: 'Undo', onclick: () => {} }, duration: 10_000 })
+      vi.advanceTimersByTime(4_000)
+      pushToast({ message: 'Link copied.' }) // replaces the Undo toast; its timer must not take this one away
+      await tick()
+      vi.advanceTimersByTime(20_000)
+      await tick()
+      expect(screen.getByText('Link copied.')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

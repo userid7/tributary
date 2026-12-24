@@ -13,7 +13,9 @@
   import { go, route } from '../app/router.svelte.js'
   import { session } from '../app/session.svelte.js'
   import { board as t } from '../app/strings/board.js'
+  import { quick } from '../app/strings/quickCreate.js'
   import { filtersFromSearch, searchFromFilters, watchCreateKey, createTicket } from '../app/tickets.js'
+  import { quickCreate } from '../app/quickCreate.js'
   import { spaceApi, fetchTickets, activeSprint, sortSprints, moveBody, applyMove, menuTarget } from '../app/board.js'
 
   // The board (SPEC 17.8): the active sprint's tickets, or every open ticket when no sprint runs, in one
@@ -108,6 +110,18 @@
     if (!CreateDialog) import('./CreateTicketDialog.svelte').then((m) => (CreateDialog = m.default))
   }
 
+  // The Create ticket row of a column: the ticket starts in that status, in the running sprint if there is one.
+  async function quickAdd(status, { title, type }) {
+    const res = await quickCreate(spaceKey, { title, type, status_id: status.id, ...(active ? { sprint_id: active.id } : {}) })
+    if (!res.ok) return res
+    tickets = [...tickets, res.row]
+    announce = quick.created(res.row.key, status.name)
+    return { ok: true }
+  }
+
+  // With no sprint running the board lists open tickets only, so a Done column would not show what was created in it.
+  const quickIn = (status) => (active || status.category !== 'done' ? (x) => quickAdd(status, x) : undefined)
+
   const openComplete = () => (completeOpen = true)
 
   async function complete(moveTo) {
@@ -174,6 +188,7 @@
         dropIndex={target && Number(target.container) === s.id ? target.index : null}
         phoneHidden={s.id !== selected}
         {onmove}
+        onquick={quickIn(s)}
       />
     {/each}
   </div>

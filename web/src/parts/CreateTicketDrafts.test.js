@@ -7,6 +7,16 @@ import { readDraft, writeDraft } from '../app/drafts.js'
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const HOUR = 60 * 60 * 1000
+// The description is the rich editor, loaded in its own chunk after the dialog opens.
+const editorSurface = () =>
+  waitFor(
+    () => {
+      const el = document.querySelector('.ProseMirror')
+      if (!el?.editor) throw new Error('editor not mounted')
+      return el
+    },
+    { timeout: 60000 },
+  )
 
 function mount(props = {}) {
   globalThis.fetch = vi.fn(async (url) => {
@@ -26,20 +36,20 @@ describe('Create ticket drafts', () => {
     route.path = '/s/eng/tickets'
   })
 
-  it('keeps the title and description as a draft for the space', async () => {
+  it('keeps the title and description as a draft for the space', { timeout: 90000 }, async () => {
     mount()
     await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: 'Fix login' } })
-    await fireEvent.input(screen.getByLabelText('Description'), { target: { value: 'Steps to repeat' } })
+    ;(await editorSurface()).editor.commands.setContent('Steps to repeat', { contentType: 'markdown' })
     await waitFor(() => expect(readDraft('bob', 'ticket', 'new:eng')).toMatchObject({ title: 'Fix login', text: 'Steps to repeat' }), { timeout: 4000 })
   })
 
-  it('offers an older draft back; Restore fills both fields, Discard removes it', async () => {
+  it('offers an older draft back; Restore fills both fields, Discard removes it', { timeout: 90000 }, async () => {
     writeDraft('bob', 'ticket', 'new:eng', { text: 'Old steps', title: 'Old title' }, Date.now() - 5 * HOUR)
     const { unmount } = mount()
     expect(screen.getByText('You have unsaved changes from 5 hours ago.')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
     expect(screen.getByLabelText(/^Title/).value).toBe('Old title')
-    expect(screen.getByLabelText('Description').value).toBe('Old steps')
+    await waitFor(() => expect(document.querySelector('.ProseMirror')?.textContent).toBe('Old steps'), { timeout: 60000 })
     unmount()
     document.body.replaceChildren()
     mount()

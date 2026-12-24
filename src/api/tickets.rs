@@ -994,10 +994,17 @@ fn burndown_json(b: &Burndown) -> Value {
     })
 }
 
+#[derive(Deserialize)]
+pub struct BurndownQuery {
+    /// The asker's own calendar day, `YYYY-MM-DD` (SPEC 17.1).
+    today: Option<String>,
+}
+
 pub async fn sprint_burndown(
     State(st): State<AppState>,
     AuthUser(user): AuthUser,
     Path((key, id)): Path<(String, String)>,
+    Query(q): Query<BurndownQuery>,
 ) -> Response {
     let id = match sprint_id(&id) {
         Ok(n) => n,
@@ -1005,7 +1012,7 @@ pub async fn sprint_burndown(
     };
     match st
         .db
-        .read(move |tx| tickets::burndown(tx, &user, &key, id, now()))
+        .read(move |tx| tickets::burndown(tx, &user, &key, id, now(), q.today.as_deref()))
         .await
     {
         Ok(b) => Json(burndown_json(&b)).into_response(),

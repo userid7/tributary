@@ -13,6 +13,7 @@ export const view = {
   edit: 'Edit',
   history: 'History',
   watch: 'Watch',
+  watching: 'Watching',
   moveToTrash: 'Move to trash',
   addSubtask: 'Add sub-task',
   subtasks: 'Sub-tasks',

@@ -303,6 +303,7 @@
                 spaceKey={params.key}
                 {canEdit}
                 watchLabel={t.watch}
+                watchingLabel={t.watching}
                 attachLabel={t.attachFile}
                 onwatch={(next) => Object.assign(page, next)}
                 onattach={loadAttachments}

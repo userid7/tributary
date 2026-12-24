@@ -414,6 +414,42 @@ async fn sprints_start_close_and_report_over_the_api() {
     assert_eq!(b["ideal"][0]["date"], from);
     assert_eq!(b["days"][0], json!({ "date": from, "remaining": 5.0 }));
 
+    // `today` is the asker's own day: one day either side of the server's UTC day is read, more is refused.
+    let day = |n: i64| crate::domain::tickets::sprints::date_from_days(today + n);
+    let (st, east) = vw
+        .get(&format!(
+            "/spaces/eng/sprints/{sid}/burndown?today={}",
+            day(1)
+        ))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{east}");
+    assert_eq!(east["days"].as_array().unwrap().len(), 2);
+    assert_eq!(east["days"][1]["date"], day(1));
+    let (st, west) = vw
+        .get(&format!(
+            "/spaces/eng/sprints/{sid}/burndown?today={}",
+            day(-1)
+        ))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{west}");
+    assert!(
+        west["days"].as_array().unwrap().is_empty(),
+        "before the start day"
+    );
+    let (st, far) = vw
+        .get(&format!(
+            "/spaces/eng/sprints/{sid}/burndown?today={}",
+            day(2)
+        ))
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(far["code"], "bad_request");
+    assert!(far["message"].as_str().unwrap().contains("within one day"));
+    let (st, _) = vw
+        .get(&format!("/spaces/eng/sprints/{sid}/burndown?today=soon"))
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
     let (st, _) = ed
         .post(&format!("/spaces/eng/sprints/{sid}/close"), json!({}))
         .await;

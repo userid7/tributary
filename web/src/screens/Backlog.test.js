@@ -194,6 +194,8 @@ describe('Backlog', () => {
     await screen.findByRole('region', { name: 'Backlog, tickets' })
     await fireEvent.click(within(box('Sprint 15')).getByRole('button', { name: 'Start sprint' }))
     const dialog = await screen.findByRole('dialog', { name: 'Start Sprint 15?' })
+    expect(within(dialog).getByLabelText('Starts on').value).toMatch(/^\d{4}-\d{2}-\d{2}$/) // prefilled: today and two weeks on
+    await fireEvent.input(within(dialog).getByLabelText('Starts on'), { target: { value: '' } })
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Start Sprint 15' }))
     expect(await within(dialog).findByText('Pick a start and an end date.')).toBeTruthy()
     expect(sends('POST').length).toBe(0)

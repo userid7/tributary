@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { localDay } from '../app/board.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const me = { id: 2, username: 'bob', display_name: 'Bob', is_site_admin: false }
@@ -28,7 +29,7 @@ function open({ id = 7, role = 'editor', sprints = [sprint(), planned], burndown
     if (url === '/api/spaces/eng/tickets/settings') return json(200, { enabled: true, prefix: 'ENG' })
     if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses: [todo, done] })
     if (url === '/api/spaces/eng/sprints' && method === 'GET') return json(200, { sprints })
-    if (/\/sprints\/\d+\/burndown$/.test(url)) return burndown(url)
+    if (/\/sprints\/\d+\/burndown(\?.*)?$/.test(url)) return burndown(url)
     if (url.startsWith('/api/spaces/eng/tickets?') && tickets) return tickets()
     if (url.startsWith('/api/spaces/eng/tickets?')) return json(200, { tickets: [t(1), t(2, done), t(3)], next_cursor: null })
     if (method === 'POST' && post) return post(url, init.body ? JSON.parse(init.body) : undefined)
@@ -52,7 +53,7 @@ describe('Sprint report', () => {
     await screen.findByRole('img', { name: /points done/ })
     expect(container.querySelector('path.actual')).toBeTruthy()
     expect(container.querySelector('path.ideal')).toBeTruthy()
-    expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/sprints/7/burndown')
+    expect(calls.map((c) => c.url)).toContain(`/api/spaces/eng/sprints/7/burndown?today=${localDay()}`)
     expect(calls.map((c) => c.url)).toContain('/api/spaces/eng/tickets?sprint=7&limit=200')
     const hidden = screen.getByRole('table', { name: 'Burndown data' })
     expect(within(hidden).getAllByRole('row').length).toBe(4)
@@ -72,6 +73,13 @@ describe('Sprint report', () => {
     expect(await screen.findByText("Sprint 15 hasn't started. The burndown begins on its first day.")).toBeTruthy()
     expect(calls.some((c) => c.url.includes('/burndown'))).toBe(false)
     expect(screen.queryByRole('button', { name: 'Complete sprint' })).toBeNull()
+  })
+
+  it('sends the browser day, and asks again without it when the server finds the clock a day off', async () => {
+    open({ burndown: (url) => (url.includes('today=') ? json(400, { code: 'bad_request', message: "today must be within one day of the server's date, 2026-12-24." }) : json(200, burn)) })
+    await screen.findByRole('img', { name: /points done/ })
+    const urls = calls.map((c) => c.url).filter((u) => u.includes('/burndown'))
+    expect(urls).toEqual([`/api/spaces/eng/sprints/7/burndown?today=${localDay()}`, '/api/spaces/eng/sprints/7/burndown'])
   })
 
   it('a failed burndown offers Try again and the rest of the report still shows', async () => {

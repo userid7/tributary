@@ -56,9 +56,9 @@
   </div>
 
   <div class="group">
-    <h3>SprintBox, the backlog: rows, empty (editor with Create ticket), empty (viewer)</h3>
-    <SprintBox tickets={[tickets[2], row(39, { title: 'Sample ticket 39' })]} canEdit {targetsFor} />
-    <SprintBox tickets={[]} canEdit oncreate={() => {}} />
+    <h3>SprintBox, the backlog: rows, empty (editor, with the Create ticket row), empty (viewer)</h3>
+    <SprintBox tickets={[tickets[2], row(39, { title: 'Sample ticket 39' })]} canEdit {targetsFor} onquick={done} />
+    <SprintBox tickets={[]} canEdit onquick={done} />
     <SprintBox tickets={[]} />
   </div>
 

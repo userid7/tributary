@@ -50,7 +50,18 @@ function open(path, { role = 'editor', post = () => json(201, created), tickets 
   return render(App)
 }
 
-describe('Create ticket', () => {
+// The description is the rich editor, loaded in its own chunk after the dialog opens.
+const editorSurface = () =>
+  waitFor(
+    () => {
+      const el = document.querySelector('.ProseMirror')
+      if (!el?.editor) throw new Error('editor not mounted')
+      return el
+    },
+    { timeout: 60000 },
+  )
+
+describe('Create ticket', { timeout: 90000 }, () => {
   beforeEach(() => {
     clearTreeCache()
     clearToasts()
@@ -63,7 +74,8 @@ describe('Create ticket', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
     expect(dialog).toBeTruthy()
     await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: ' Fix login ' } })
-    await fireEvent.input(screen.getByLabelText('Description'), { target: { value: 'Steps' } })
+    const surface = await editorSurface()
+    surface.editor.commands.setContent('Steps', { contentType: 'markdown' })
     await fireEvent.input(screen.getByLabelText('Labels'), { target: { value: 'auth, web' } })
     await fireEvent.input(screen.getByLabelText('Points'), { target: { value: '3' } })
     await fireEvent.click(screen.getByRole('radio', { name: 'Bug' }))
@@ -73,6 +85,49 @@ describe('Create ticket', () => {
     await waitFor(() => expect(location.pathname).toBe('/s/eng/t/54'))
     await screen.findByText('Created ENG-54.')
     await screen.findByRole('heading', { level: 1, name: 'New' })
+  })
+
+  it('starts on the Title field and keeps Create in view', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText(/^Title/)))
+    await editorSurface()
+    expect(within(dialog).getByRole('textbox', { name: 'Description' })).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Description', { selector: 'textarea' })).toBeNull()
+  })
+
+  it('asks "Discard this ticket?" when closing with a title typed, and keeps the text on Keep editing', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    await fireEvent.input(within(dialog).getByLabelText(/^Title/), { target: { value: 'Half done' } })
+    await fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(await within(dialog).findByText('Discard this ticket?')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Create ticket' })).toBeTruthy()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
+    expect(within(dialog).queryByText('Discard this ticket?')).toBeNull()
+    expect(within(dialog).getByLabelText(/^Title/).value).toBe('Half done')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await fireEvent.click(await within(dialog).findByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' })[0])
+    expect((await screen.findByLabelText(/^Title/)).value).toBe('')
+    expect(posts).toEqual([])
+  })
+
+  it('asks about a typed description too, and closes at once when nothing was typed', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Create ticket' })[0])
+    dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    ;(await editorSurface()).editor.commands.setContent('Only notes', { contentType: 'markdown' })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(await within(dialog).findByText('Discard this ticket?')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Create ticket' })).toBeTruthy()
   })
 
   it('asks for a title and sends nothing', async () => {

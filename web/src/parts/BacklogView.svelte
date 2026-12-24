@@ -11,7 +11,9 @@
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
   import { backlog as t } from '../app/strings/backlog.js'
+  import { quick } from '../app/strings/quickCreate.js'
   import { watchCreateKey, createTicket } from '../app/tickets.js'
+  import { quickCreate } from '../app/quickCreate.js'
   import { spaceApi, fetchTickets, sortSprints, activeSprint, totalsOf } from '../app/board.js'
 
   // The backlog (SPEC 17.8): the running sprint, the planned sprints, then the open tickets that are in no
@@ -120,6 +122,15 @@
     return { ok: true }
   }
 
+  // The Create ticket row of a box: the ticket joins that sprint (or the backlog) and shows in the list at once.
+  async function quickAdd(sprint, { title, type }) {
+    const res = await quickCreate(spaceKey, { title, type, ...(sprint ? { sprint_id: sprint.id } : {}) })
+    if (!res.ok) return res
+    tickets = [...tickets, res.row]
+    announce = quick.created(res.row.key, sprint ? sprint.name : t.backlogTitle)
+    return { ok: true }
+  }
+
   const openComplete = () => (completeOpen = true)
 
   async function complete(moveToId) {
@@ -182,9 +193,10 @@
         onedit={() => openSprint('edit', s)}
         oncomplete={openComplete}
         onmove={moveTo}
+        onquick={(x) => quickAdd(s, x)}
       />
     {/each}
-    <SprintBox tickets={inBox(null)} {canEdit} {targetsFor} {dnd} {draggingKey} over={target?.container === 'backlog'} oncreate={openCreate} onmove={moveTo} />
+    <SprintBox tickets={inBox(null)} {canEdit} {targetsFor} {dnd} {draggingKey} over={target?.container === 'backlog'} onmove={moveTo} onquick={(x) => quickAdd(null, x)} />
   </div>
 {/if}
 <p class="sr" aria-live="polite">{announce}</p>

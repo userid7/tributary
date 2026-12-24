@@ -6,10 +6,12 @@
   import Button from '../ui/Button.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import { sprintDialog as t } from '../app/strings/sprints.js'
+  import { localDay } from '../app/board.js'
 
   // Create, edit or start a sprint (DESIGN 5.25). `mode` is "create", "edit" or "start"; starting needs
   // both dates. `onsubmit({ name, goal, starts_on, ends_on })` answers { ok, status?, message? }: a 422's
   // message is the server's reason (a name in use, another sprint running) and is shown in the dialog.
+  // A new or started sprint with no dates opens as two weeks from today, in the user's local time; both stay editable.
   let { open = $bindable(false), mode = 'create', sprint = null, onsubmit } = $props()
 
   let name = $state('')
@@ -26,8 +28,8 @@
     if (open) {
       name = sprint?.name ?? ''
       goal = sprint?.goal ?? ''
-      starts = sprint?.starts_on ?? ''
-      ends = sprint?.ends_on ?? ''
+      starts = sprint?.starts_on ?? (mode === 'edit' ? '' : localDay())
+      ends = sprint?.ends_on ?? (mode === 'edit' ? '' : localDay(14))
     } else {
       nameError = datesError = alert = undefined
       busy = false

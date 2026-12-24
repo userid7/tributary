@@ -9,32 +9,32 @@
 
 <section class="panel">
   <h2>Watch button and Watchers line (DESIGN 5.24)</h2>
-  <p class="note">Ghost toggle; the label never changes, `aria-pressed` and the eye icon say the state. Sample content.</p>
+  <p class="note">Ghost toggle: Watch when off, Watching when on, with `aria-pressed`, the eye icon and an accent border (8.3:1 on light, 8.5:1 on dark; the tint alone is 1.18:1). Sample content.</p>
 
   <div class="row">
     <div class="group">
       <h3>Not watching</h3>
-      <WatchButton label="Watch" ontoggle={() => {}} />
+      <WatchButton label="Watch" onLabel="Watching" ontoggle={() => {}} />
     </div>
     <div class="group">
       <h3>Watching</h3>
-      <WatchButton watching label="Watch" ontoggle={() => {}} />
+      <WatchButton watching label="Watch" onLabel="Watching" ontoggle={() => {}} />
     </div>
     <div class="group">
       <h3>Busy</h3>
-      <WatchButton busy label="Watch" ontoggle={() => {}} />
+      <WatchButton busy label="Watch" onLabel="Watching" ontoggle={() => {}} />
     </div>
     <div class="group">
       <h3>PageActions, editor (Watch and Attach file)</h3>
-      <PageActions page={{ id: 1, watching: false }} spaceKey="eng" canEdit watchLabel="Watch" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
+      <PageActions page={{ id: 1, watching: false }} spaceKey="eng" canEdit watchLabel="Watch" watchingLabel="Watching" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
     </div>
     <div class="group">
       <h3>PageActions, viewer (Watch only)</h3>
-      <PageActions page={{ id: 1, watching: true }} spaceKey="eng" canEdit={false} watchLabel="Watch" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
+      <PageActions page={{ id: 1, watching: true }} spaceKey="eng" canEdit={false} watchLabel="Watch" watchingLabel="Watching" attachLabel="Attach file" onwatch={() => {}} onattach={() => {}} onfiles={() => {}} />
     </div>
     <div class="group">
       <h3>Interactive</h3>
-      <WatchButton {watching} label="Watch" ontoggle={() => (watching = !watching)} />
+      <WatchButton {watching} label="Watch" onLabel="Watching" ontoggle={() => (watching = !watching)} />
     </div>
   </div>
 
