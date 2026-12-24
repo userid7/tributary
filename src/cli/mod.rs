@@ -33,6 +33,13 @@ pub enum Command {
     Backup {
         dir: PathBuf,
     },
+    ExportObsidian {
+        space: String,
+        dir: PathBuf,
+    },
+    Restore {
+        dir: PathBuf,
+    },
     ImportTracker {
         tracker: Tracker,
         file: PathBuf,
@@ -109,7 +116,10 @@ where
     }
     if let Some(&first) = args.first()
         && !first.starts_with('-')
-        && !matches!(first, "serve" | "user" | "import" | "backup" | "restore")
+        && !matches!(
+            first,
+            "serve" | "user" | "import" | "backup" | "restore" | "export"
+        )
     {
         return Ok(Command::Unknown(first.to_string()));
     }
@@ -194,6 +204,12 @@ where
         ["backup", dir] if !dir.starts_with('-') => Ok(Command::Backup {
             dir: PathBuf::from(dir),
         }),
+        ["export", "obsidian", space, dir] if !space.starts_with('-') && !dir.starts_with('-') => {
+            Ok(Command::ExportObsidian {
+                space: (*space).to_string(),
+                dir: PathBuf::from(dir),
+            })
+        }
         ["restore", dir] if !dir.starts_with('-') => Ok(Command::Restore {
             dir: PathBuf::from(dir),
         }),
@@ -246,6 +262,7 @@ commands:
   serve                       run the server
   backup                      copy the database and files into a new folder
   restore                     put a backup back (stop the server first)
+  export obsidian             write a space as a folder of Markdown notes
   user create                 make a user
   user reset-password         give a user a new temporary password or a sign-in link
   user deactivate             turn a user off
@@ -279,6 +296,14 @@ usage: trib restore <dir>
 Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve first: restore
 refuses while the server runs. The backup is checked before anything changes. The current
 database and files are moved to <data>/before-restore-<date>-<time>/, never deleted.";
+
+const EXPORT_USAGE: &str = "\
+usage: trib export obsidian <space-key> <dir>
+
+Writes every page and ticket of a space as Markdown into <dir>, which must not exist yet or be
+empty: pages in the tree's folders, tickets in tickets/, attachments in attachments/, links as
+[[Title]], and YAML front matter with the ids and dates. The folder opens as an Obsidian vault.
+Trashed pages are left out. Safe while trib serve runs.";
 
 const USER_CREATE_USAGE: &str = "\
 usage: trib user create [--site-admin] [--display-name <name>] <username>
@@ -323,6 +348,7 @@ fn usage_for(words: &[&str]) -> &'static str {
     match words {
         ["serve", ..] => SERVE_USAGE,
         ["backup", ..] => BACKUP_USAGE,
+        ["export", ..] => EXPORT_USAGE,
         ["restore", ..] => RESTORE_USAGE,
         ["user", "create", ..] => USER_CREATE_USAGE,
         ["user", "reset-password", ..] => USER_RESET_USAGE,
@@ -397,6 +423,16 @@ pub fn run() -> i32 {
         },
         Command::Backup { dir } => report_backup(&dir),
         Command::Restore { dir } => report_restore(&dir),
+        Command::ExportObsidian { space, dir } => match export_obsidian(&space, &dir) {
+            Ok(text) => {
+                println!("{text}");
+                0
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                if e.starts_with("Refused: ") { 2 } else { 1 }
+            }
+        },
         Command::ImportTracker {
             tracker,
             file,
@@ -537,6 +573,43 @@ fn report_restore(dir: &std::path::Path) -> i32 {
         }
         println!("Start trib serve again.");
     })
+}
+
+/// Writes the space into `dir`. A message starting `Refused: ` means nothing was written (exit 2).
+fn export_obsidian(space: &str, dir: &std::path::Path) -> Result<String, String> {
+    use crate::store::backup::{BackupError, require_empty_dir};
+    require_empty_dir(dir).map_err(|e| match e {
+        BackupError::Refused(m) => format!("Refused: {m}"),
+        BackupError::Failed(m) => m,
+    })?;
+    let cfg = Config::from_env()?;
+    let db = Db::open(cfg.data_dir.join("tributary.db")).map_err(|e| e.to_string())?;
+    let key = space.to_string();
+    let plan = run_write(&db, move |tx, now| {
+        crate::domain::export::export_space(
+            tx,
+            crate::domain::users::Actor::Cli,
+            &key,
+            &crate::domain::auth::Client::default(),
+            now,
+        )
+    })
+    .map_err(|e| match e {
+        crate::domain::Error::NotFound => format!("Refused: no space with the key '{space}'."),
+        other => other.to_string(),
+    })?;
+    let blobs = crate::store::blobs::FsBlobs::new(cfg.data_dir.join("files"));
+    let missing = crate::export::write_dir(dir, &plan, &blobs)
+        .map_err(|e| format!("cannot write {}: {e}", dir.display()))?;
+    let mut out = format!(
+        "Exported space {space}: {} files written to {}.",
+        plan.entries.len() - missing.len(),
+        dir.display()
+    );
+    for m in missing {
+        out.push_str(&format!("\nMissing on disk, left out: {m}"));
+    }
+    Ok(out)
 }
 
 fn open_db() -> Result<Db, Box<dyn std::error::Error>> {
@@ -860,6 +933,30 @@ mod tests {
         assert_eq!(
             parse_command(["trib", "restore", "-h"]),
             Ok(Command::Help(RESTORE_USAGE))
+        );
+    }
+
+    #[test]
+    fn parse_export_obsidian() {
+        assert_eq!(
+            parse_command(["trib", "export", "obsidian", "eng", "out"]),
+            Ok(Command::ExportObsidian {
+                space: "eng".into(),
+                dir: "out".into()
+            })
+        );
+        for args in [
+            vec!["trib", "export"],
+            vec!["trib", "export", "obsidian", "eng"],
+            vec!["trib", "export", "obsidian", "eng", "out", "more"],
+            vec!["trib", "export", "obsidian", "--flag", "out"],
+            vec!["trib", "export", "markdown", "eng", "out"],
+        ] {
+            assert_eq!(parse_command(args), Err(()));
+        }
+        assert_eq!(
+            parse_command(["trib", "export", "obsidian", "--help"]),
+            Ok(Command::Help(EXPORT_USAGE))
         );
     }
 

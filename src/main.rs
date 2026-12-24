@@ -2,6 +2,7 @@ mod api;
 mod assets;
 mod cli;
 mod domain;
+mod export;
 mod import;
 mod mcp;
 mod store;

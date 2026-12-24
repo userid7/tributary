@@ -55,6 +55,7 @@ src/
     notify.rs          [exists] PUT/DELETE /api/spaces/{key}/pages/{id}/watch, GET /api/me/watches, GET /api/me/notifications, GET /api/me/notifications/count, POST /api/me/notifications/read. Thin handlers calling domain::notify; session or Bearer.
     comments.rs        [exists] GET/POST /api/spaces/{key}/pages/{id}/comments, PATCH/DELETE /api/spaces/{key}/pages/{id}/comments/{cid}. Thin handlers calling domain::comments.
     search.rs          [exists] GET /api/search?q=&space=&limit=&offset= (adds suggestion, partial, comments), GET /api/switch?q=. Thin handlers calling domain::search.
+    export.rs          [exists] GET /api/spaces/{key}/export.zip: calls `domain::export::export_space` in a write transaction (it audits), then streams `export::write_zip` from `spawn_blocking` through a `BodyWriter` that hands 64 KB chunks to an `http_body_util` channel body.
     attachments.rs     [exists] POST/GET /api/spaces/{key}/pages/{id}/attachments, DELETE .../attachments/{aid}, POST .../attachments/{aid}/restore, and GET /files/{sha256}/{filename} (mounted outside `/api`). Upload streams the raw body into `FsBlobs` through `spawn_blocking` writes while hashing, stops at `AppState.max_upload_bytes` (413); serving opens the blob after `domain::attachments::visible_file` and streams it in 64 KB chunks through an `http_body_util` channel body. `attachment_json` is shared with the page JSON.
     audit.rs           [exists] GET /api/admin/audit, GET /api/spaces/{key}/audit. Read-only; parse query, call domain::audit, serialise (falls back to `detail.title` when a page was purged).
     users.rs           [exists] GET/POST /api/admin/users, GET /api/admin/users/{username}, POST .../reset-password, .../deactivate, .../reactivate, PUT .../site-admin. Site admins only (also `POST .../sign-in-link`). Also `GET /api/people` (the people picker's search, any signed-in user).
@@ -74,6 +75,9 @@ src/
     read_tests.rs      [tests only] oneshot tests for the 7 read tools: happy paths, visibility, deleted pages/spaces, invalid inputs
   cli/
     mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate, trib backup, trib restore, trib import obsidian | jira | taiga
+  export/
+    mod.rs             [exists] `write_zip` and `write_dir`: turn a `SpaceExport` into a stream or a folder, reading attachment blobs from `FsBlobs`; missing blobs are reported, not fatal. Sync std I/O, run inside `spawn_blocking`.
+    zip.rs             [exists] a streaming stored-only zip writer with a hand-written CRC32 (no crate), data descriptors, no Zip64.
   import/
     csv.rs             [exists] Small RFC 4180 reader (quoted fields, embedded newlines, BOM) for the Jira export; no crate.
     jira_wiki.rs       [exists] Pure Jira wiki markup to Markdown converter (headings, emphasis, code, quotes, lists, links, tables); unknown markup stays as text.
@@ -84,6 +88,7 @@ src/
   domain/
     mod.rs             [exists] Error, Result, ids (PageId, SpaceId, UserId, GroupId); Ctx planned
     attachments.rs     [exists] prepare_upload (editor, runs before the body is read), attach (editor; clean filename, mime from the extension, row, audit `attachment.uploaded`), list_attachments (viewer; `trashed` is editor), list_attachments_by_page (MCP), delete_attachment and restore_attachment (editor, audited), visible_file (one SQL visibility query; a bad hash is `NotFound`), `file_url`, `file_path`, `is_inline`, `is_sha256_hex`. It handles hashes and sizes only: it never sees file bytes.
+    export.rs          [exists] `export_space`: permission (space admin, site admin or the CLI), the vault file list (paths, front matter, rewritten links; attachments as `Content::Blob(sha)`) and the `space.exported` audit. Pure: no disk, no bytes of files.
     audit.rs           [exists] list_audit (AuditScope::All for site admins, AuditScope::Space via require_role(Admin); action/prefix, actor, space, time range, opaque cursor `a1_...`), parse_time
     auth.rs            [exists] create_user, check_username, login (lockout, audit), authenticate, logout. argon2 and sha2 are fine here; they do no I/O.
     groups.rs          [exists] create_group (site admins only, unique name ignoring case, audited as group.created), list_groups, group_detail, rename_group (group.renamed), delete_group (soft delete, group.deleted), add_member (group.member_added), remove_member (group.member_removed).

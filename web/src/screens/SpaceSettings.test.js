@@ -462,3 +462,44 @@ describe('Space delete', () => {
     expect(location.pathname).toBe('/')
   })
 })
+
+describe('Space export', () => {
+  beforeEach(() => visit('/s/eng/settings'))
+
+  it('shows space admins the Export space section with a download link to the export route', async () => {
+    server({ role: 'admin' })
+    render(App)
+    expect(await screen.findByRole('heading', { name: 'Export space' })).toBeTruthy()
+    expect(
+      screen.getByText('A zip of every page and ticket as Markdown, with attachments. It opens as an Obsidian vault.'),
+    ).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Download zip' })
+    expect(link.getAttribute('href')).toBe('/api/spaces/eng/export.zip')
+    // The router skips links with `download`, so the browser saves the file instead of opening a screen.
+    expect(link.hasAttribute('download')).toBe(true)
+  })
+
+  it('hides the section from viewers and editors', async () => {
+    for (const role of ['viewer', 'editor']) {
+      server({ role })
+      const r = render(App)
+      await screen.findByRole('heading', { name: 'Space settings' })
+      expect(screen.queryByRole('heading', { name: 'Export space' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Download zip' })).toBeNull()
+      r.unmount()
+    }
+  })
+
+  it('leaves the click to the browser: the router does not cancel it', async () => {
+    server({ role: 'admin' })
+    render(App)
+    const link = await screen.findByRole('link', { name: 'Download zip' })
+    // The router listens on window first; this one runs after it and sees whether it cancelled the click.
+    let cancelled = null
+    const spy = (e) => (cancelled = e.defaultPrevented)
+    window.addEventListener('click', spy)
+    await fireEvent.click(link)
+    window.removeEventListener('click', spy)
+    expect(cancelled).toBe(false)
+  })
+})

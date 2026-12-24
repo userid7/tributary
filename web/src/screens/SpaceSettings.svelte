@@ -1,4 +1,5 @@
 <script>
+  import ExportSpace from '../parts/ExportSpace.svelte'
   import Header from '../parts/Header.svelte'
   import SpaceDetails from '../parts/SpaceDetails.svelte'
   import Button from '../ui/Button.svelte'
@@ -152,6 +153,7 @@ import { bar } from '../app/strings/bar.js'
         <SpaceDetails {space} canEdit={isAdmin} onsave={saveDetails} />
       {/key}
       {#if isAdmin}
+        <ExportSpace spaceKey={space.key} />
         <section class="danger" aria-labelledby="delete-space-heading">
           <h2 id="delete-space-heading" class="danger-heading">{dg.heading}</h2>
           <p class="danger-note">{dg.note}</p>

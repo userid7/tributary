@@ -18,6 +18,7 @@
   import PrimitivesShowcase from './showcase/PrimitivesShowcase.svelte'
   import AdminShowcase from './showcase/AdminShowcase.svelte'
   import SpaceSettingsShowcase from './showcase/SpaceSettingsShowcase.svelte'
+  import ExportSpaceShowcase from './showcase/ExportSpaceShowcase.svelte'
   import GroupsShowcase from './showcase/GroupsShowcase.svelte'
   import AuditShowcase from './showcase/AuditShowcase.svelte'
   import PagesShowcase from './showcase/PagesShowcase.svelte'
@@ -236,6 +237,7 @@
   <PrimitivesShowcase />
   <AdminShowcase />
   <SpaceSettingsShowcase />
+  <ExportSpaceShowcase />
   <GroupsShowcase />
   <AuditShowcase />
   <PagesShowcase />

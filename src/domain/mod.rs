@@ -7,6 +7,7 @@ pub mod audit;
 pub mod auth;
 pub mod comments;
 pub mod diff;
+pub mod export;
 pub mod groups;
 pub mod notify;
 pub mod pages;
