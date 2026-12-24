@@ -4,6 +4,8 @@
   import Button from '../ui/Button.svelte'
   import Popover from '../ui/Popover.svelte'
   import EpicFilter from './EpicFilter.svelte'
+  import FilterSheet from './FilterSheet.svelte'
+  import { narrow } from '../app/viewport.svelte.js'
   import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
   import { filters as t, list as c } from '../app/strings/ticketList.js'
 
@@ -39,7 +41,7 @@
   let sortOptions = $derived(sorts.map((value) => ({ value, label: t.sorts[value] })))
 </script>
 
-<form class="filters" role="search" aria-label={t.label} onsubmit={(e) => e.preventDefault()}>
+{#snippet controls()}
   <Select label={t.category} options={categoryOptions} value={filters.category ?? 'open'} onchange={pick('category')} />
   <Select label={t.status} options={statusOptions} value={filters.status ?? ''} onchange={pick('status')} />
   <Select label={t.assignee} options={assigneeOptions} value={assignee} onchange={pickAssignee} />
@@ -63,8 +65,16 @@
       </ul>
     </Popover>
   {/if}
-  {#if onclear}<Button variant="ghost" onclick={onclear}>{c.clearFilters}</Button>{/if}
-</form>
+{/snippet}
+
+{#if narrow.on}
+  <FilterSheet {filters} label={t.label} {onclear}>{@render controls()}</FilterSheet>
+{:else}
+  <form class="filters" role="search" aria-label={t.label} onsubmit={(e) => e.preventDefault()}>
+    {@render controls()}
+    {#if onclear}<Button variant="ghost" onclick={onclear}>{c.clearFilters}</Button>{/if}
+  </form>
+{/if}
 
 <style>
   .filters {

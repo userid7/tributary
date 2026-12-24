@@ -802,6 +802,10 @@ Tributary is a single-page app, so every data view needs its own loading state. 
 - Mermaid diagrams scale down to the column width and can be opened full size.
 - **Dialog focus:** a dialog opens with focus on its first field, or on its first action when it has no field (Cancel in a confirm dialog, never the destructive button), and never on Close. Escape closes it and focus returns to what opened it.
 
+**Phones and tablets show content first (UX round: mobile).** Under 800 px, the width where the header folds into Menu (§5.2), controls that crowd the first screen fold too:
+- **Filters.** The ticket list's and the board's filter rows become one secondary **Filters** button. When any filter narrows the list it carries a small `--action` count chip (the default "Open tickets" and the sort do not count); screen readers get "Filters, 2 on" and the chip is `aria-hidden`. The button opens a sheet (the standard dialog, with the controls scrolling between its title and its buttons when they are taller than the screen) holding the same controls stacked at full width, a ghost **Clear all** (disabled while nothing is on; it resets and the sheet stays open) and a primary **Done**. Focus lands on the first control and returns to the Filters button on close. At 360 x 740 the first screen shows the breadcrumbs, the heading with Create ticket, the view tabs, the Filters button and at least three ticket rows. Desktop keeps the row.
+- **Page actions.** The page view shows **Edit page** and one **More** menu (the standard menu): Watch, Attach file, History, Move to, New page, Move to trash (destructive, last), in that order; viewers get Watch and History in the menu and no Edit. Desktop keeps every button in the title row.
+
 ## 8. Voice and copy
 
 Precise, plain, helpful. Write like a careful colleague, not a marketing page.

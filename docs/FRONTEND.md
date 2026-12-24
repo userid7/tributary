@@ -601,3 +601,8 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Backlog:** `BacklogView` drops epics from its rows.
 - **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
 - **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).
+
+### Built (UX round: mobile)
+
+- **Narrow flag.** `app/viewport.svelte.js` exports `narrow` (`{ on }`), true under 800 px, the same width where the header folds into Menu. Parts that fold on phones read it; tests set `narrow.on` directly (no matchMedia in jsdom). `HeaderMenu` keeps its own copy of the same query.
+- **Filters sheet.** `TicketFilters` and `BoardFilters` keep their controls in one snippet and render it either in the filter row (wide) or inside `parts/FilterSheet.svelte` (narrow): a "Filters" button with the active count (`countActive`: every key but the sort, and the default open category does not count), and a `ui/Dialog` sheet with Clear all and Done. The Dialog loads with `import()` on the first tap, so TicketViews pays only for the small button part. Strings: `app/strings/filterSheet.js`. The controls scroll inside the sheet (`max-height` of 85 dvh minus the `--sheet-chrome` token), so `ui/Dialog` is unchanged. Test: `parts/FilterSheet.test.js`. Showcase: `dev/showcase/MobileShowcase.svelte`.
