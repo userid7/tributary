@@ -23,15 +23,12 @@ It ships as one binary that runs in under 100 MB of RAM.
 ### Non-goals for phase 1
 
 - Live co-editing (Google Docs style)
-- Inline comments on selected text
 - Page-level restrictions
 - Slack or webhook notifications
 - Email notifications (owner decision 2026-12-19: a later phase; the digest design in §11 is kept for then)
 - OAuth for MCP
-- PDF export
-- Page templates
 
-Tickets moved out of this list into M4 (owner, 2026-12-20): see §17.
+Tickets moved out of this list into M4 (owner, 2026-12-20): see §17. Inline comments on selected text, PDF export (as a print stylesheet) and page templates moved out too (owner, 2026-12-25): see "Writing extras" at the end of this file.
 - A hosted cloud version
 - A plugin system (MCP is the extension point)
 - Canvas editing, databases, Dataview or Bases queries (imported `.canvas` and `dataview` blocks are kept as files and code)
@@ -1046,3 +1043,30 @@ Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `rea
 - **My tickets** on Home and at `/tickets`.
 - **Space settings → Tickets**: on or off, prefix, statuses, custom fields.
 - Speed: the board and the list meet the page view budget (50 ms p95) for a space with 5,000 tickets.
+
+## Writing extras: templates, comments on selected text, taking a page out (growth round, owner 2026-12-25)
+
+Three features that were non-goals for phase 1 (§1). Migration `0015_templates_inline_comments.sql` adds `pages.template INTEGER NOT NULL DEFAULT 0`, `comments.anchor TEXT` (JSON), `comments.resolved_at INTEGER` and `comments.resolved_by INTEGER REFERENCES users(id)`.
+
+### Page templates
+
+- **A template is a page with `template = 1`.** Any editor or space admin marks or unmarks a page: `PUT /api/spaces/{key}/pages/{id}/template` with `{"template": true|false}` answers `{page}` (`200`); a viewer gets `403`, a ticket `422` ("Only pages can be templates."). It writes no new version (like a move), audits `page.template_set` or `page.template_cleared`, and bumps the tree cache. The page JSON carries `template`, and so does each tree node (`GET /api/spaces/{key}/tree`), so the tree shows a small "Template" label. Template pages stay in the tree, search and history like any page.
+- **The list:** `GET /api/spaces/{key}/templates` (viewer and above) answers `{templates: [{name, builtin, id, markdown}]}`: this space's template pages first (by title, `id` set, `builtin: false`), then the built-ins (`id: null`, `builtin: true`). `markdown` is the stored text, placeholders not yet filled. A template page that is in the trash is not listed.
+- **Built-ins** are defined in the server (`src/domain/templates.rs`): "Meeting notes", "Decision record" and "How-to guide". Short Markdown with headings and a task list, written in the voice of DESIGN §8.
+- **Placeholders:** `{{date}}`, `{{title}}`, `{{author}}`. They are replaced when the page is created, never in the template itself: `{{date}}` is `YYYY-MM-DD`, `{{title}}` the new page's title, `{{author}}` the creator's display name. Unknown `{{...}}` text is left alone. One function (`templates::fill`) does it for the web and for MCP.
+- **Web:** New page offers "Start from" (Blank by default). Picking a template fills the editor with its Markdown; nothing is saved until the person saves. The web app sends its local date: `POST /api/spaces/{key}/pages` takes an optional `template_date` (`YYYY-MM-DD`, else `422`); when it is present the server fills the placeholders in `markdown` with that date. Without it nothing is replaced, so a plain page can contain `{{date}}` as text.
+- **MCP:** `create_page` gains an optional `template` (a template page's title in that space, matched ignoring case, or a built-in name). The template text is the start of the page, filled with today's date in UTC (an agent has no local date), the title and the key owner's display name. `markdown` becomes optional: given with a template, it is added after the template text. A name that matches neither is an error that lists the names.
+
+### Comments on selected text
+
+- **Anchor.** A top-level comment may carry `anchor` `{quote, prefix, suffix}`: the selected plain text (whitespace runs collapsed to one space, 1 to 500 characters) and up to 32 characters of plain text before and after it. Prefix and suffix pick the right occurrence when the quote appears more than once. Replies have no anchor (`anchor` with `parent_id` is `422`). A quote or context over the limits is `422` ("Select at most 500 characters to comment on."). The server does not check that the quote is on the page for the web (the page may have changed since the selection was drawn); MCP does (below).
+- **Plain text of a page** is its rendered text with whitespace runs collapsed to one space, blocks separated by a space, code blocks included for MCP matching. `markdown::plain_text` computes it.
+- **JSON.** Comments carry `anchor` (object or null) and `resolved_at` (unix seconds or null). `POST /api/spaces/{key}/pages/{id}/comments` takes `anchor` next to `markdown`. `PUT /api/spaces/{key}/pages/{id}/comments/{cid}/resolved` with `{"resolved": true|false}` resolves or reopens and answers `{comment}`.
+- **Who resolves:** editors and space admins, and the comment's author (also when they are a viewer). Anyone else `403`. Only a comment with an anchor can be resolved (`422` "Only comments on selected text can be resolved."). Resolving audits `comment.resolved` and `comment.reopened`; it sends no notification. Replies stay with their thread. Mentions and notifications for the comment are as for any comment.
+- **MCP:** `list_comments` returns `anchor` and `resolved` on each comment. `add_comment` accepts an optional `quote`: it must occur in the page's current plain text (matched after collapsing whitespace), else the tool fails with "That quote is not in the page text. Quote text as it reads on the page, without Markdown marks." The server then stores prefix and suffix from the first occurrence. `quote` with `parent_id` is an error.
+- **The page view** finds the quote again in the current text each time (prefix and suffix choose among several matches), marks it, and says "The text this comment was on has changed." when it is gone. Nothing is rewritten when a page is edited: the anchor keeps the text it had.
+
+### Taking a page out
+
+- **Markdown:** `GET /api/spaces/{key}/pages/{id}/markdown` (viewer and above) answers `text/markdown; charset=utf-8` with `Content-Disposition: attachment; filename="<title>.md"` (characters that are unsafe in a file name become `-`; a `filename*=UTF-8''` form carries non-ASCII titles). The body is the stored Markdown with front matter `title`, `space` (the key), `version`, `updated` (ISO 8601, UTC) and `url` (`TRIB_BASE_URL` plus the page path). A page that already starts with front matter gets these keys added at the top of its block instead of a second block. A ticket page is refused (`404`; tickets are out, see below).
+- **PDF:** there is no server-side PDF. The page view has "Print or save as PDF", which opens the browser's print dialog, and a print stylesheet (DESIGN §5.24a). Tickets: not built (the ticket screen has no overflow menu to hold the items).
