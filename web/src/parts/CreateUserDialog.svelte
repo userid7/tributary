@@ -23,6 +23,7 @@
   let busy = $state(false)
   let created = $state(null)
   let formEl = $state(null)
+  let resultEl = $state(null)
 
   $effect(() => {
     if (!open) {
@@ -65,6 +66,9 @@
     busy = false
     if (res.ok) {
       created = res.data
+      // The submit button that had focus is gone: land on Copy, like Make a sign-in link does.
+      await tick()
+      resultEl?.querySelector('button')?.focus()
       return
     }
     if (res.status === 422) {
@@ -88,12 +92,15 @@
 
 <Dialog bind:open title={t.title} closeLabel={t.close}>
   {#if created?.link}
+    <div class="result" bind:this={resultEl}>
     <p class="summary">{l.createdSummary(created.user.display_name, created.user.username)}</p>
     <SecretReveal label={l.label} value={created.link.url} copyLabel={l.copy} copiedLabel={l.copied} notice={l.notice} />
     <div class="actions">
       <Button variant="primary" onclick={close}>{t.done}</Button>
     </div>
+    </div>
   {:else if created}
+    <div class="result" bind:this={resultEl}>
     <p class="summary">{t.createdSummary(created.user.display_name, created.user.username)}</p>
     <SecretReveal
       label={t.tempPasswordLabel}
@@ -104,6 +111,7 @@
     />
     <div class="actions">
       <Button variant="primary" onclick={close}>{t.done}</Button>
+    </div>
     </div>
   {:else}
     <form class="form" bind:this={formEl} onsubmit={submit} novalidate>
@@ -146,6 +154,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
+  }
+
+  .result {
+    display: contents;
   }
 
   .summary {

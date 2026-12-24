@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { exactTime } from '../app/time.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -202,6 +203,7 @@ describe('Create user flow', () => {
     expect(await within(dialog).findByText('once-only-temp-password-xyz')).toBeTruthy()
     expect(within(dialog).getByText("Copy it now. You won't see this password again.")).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Copy password' })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Copy password' })))
 
     const post = globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)
     expect(JSON.parse(post[1].body)).toEqual({
@@ -250,6 +252,7 @@ describe('Create user with a sign-in link', () => {
     expect(await within(dialog).findByText('https://wiki.example.com/welcome/abc123')).toBeTruthy()
     expect(within(dialog).getByText(/The link works once and expires in 7 days\./)).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Copy link' })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Copy link' })))
     expect(within(dialog).queryByText('Temporary password')).toBeNull()
     const post = globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)
     expect(JSON.parse(post[1].body)).toEqual({
@@ -272,7 +275,7 @@ describe('Administration dates', () => {
     const table = await screen.findByRole('table', { name: 'Users' })
     const time = within(table).getAllByText(/ago$/)[0]
     expect(time.tagName).toBe('TIME')
-    expect(time.getAttribute('title')).toBe(new Date(1700000000 * 1000).toLocaleString('en'))
+    expect(time.getAttribute('title')).toBe(exactTime(1700000000))
     expect(table.textContent).not.toMatch(/\d+:\d+:\d+/)
   })
 
@@ -282,7 +285,7 @@ describe('Administration dates', () => {
     render(App)
     await screen.findByRole('heading', { name: 'Alice Admin' })
     expect(screen.getByText(/ago$/)).toBeTruthy()
-    expect(screen.getByText(new Date(1700000000 * 1000).toLocaleString('en'))).toBeTruthy()
+    expect(screen.getByText(exactTime(1700000000))).toBeTruthy()
   })
 })
 
