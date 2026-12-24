@@ -136,6 +136,23 @@ describe('Space settings', () => {
   })
 })
 
+describe('Space settings header', () => {
+  beforeEach(() => visit('/s/eng/settings'))
+
+  it('has the same header as every other screen: Administration shows for site admins only', async () => {
+    server({ role: 'admin' })
+    const r = render(App)
+    await screen.findByRole('heading', { name: 'Space settings' })
+    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull()
+    r.unmount()
+    server({ role: 'admin' })
+    session.user = { ...alice, is_site_admin: true }
+    render(App)
+    await screen.findByRole('heading', { name: 'Space settings' })
+    expect(screen.getByRole('link', { name: 'Administration' }).getAttribute('href')).toBe('/admin/users')
+  })
+})
+
 describe('Space members', () => {
   beforeEach(() => {
     clearToasts()
