@@ -1,0 +1,92 @@
+/* Print or save as PDF (DESIGN 5.24a): only the page title, a line with the version and date, and the content.
+   The page More menu sets the light theme while printing, so both themes print as light. The version line
+   (`.print-meta`) is added by PageActions during `beforeprint`, and links get `data-print-href` there. */
+.print-meta {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+
+  body {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  /* Header, sidebar and page tree, drawer, toasts and every status line. */
+  header.bar,
+  .space-shell > :not(main),
+  .toast,
+  [aria-live],
+  /* Breadcrumbs, actor line, attachments, comments and the right rail. */
+  article.page > :not(.title-row):not(.content):not(.print-meta),
+  .title-actions,
+  .rail-slot {
+    display: none !important;
+  }
+
+  .space-shell,
+  .main,
+  .page-layout,
+  article.page {
+    display: block;
+    padding: 0;
+    max-width: none;
+  }
+
+  .print-meta {
+    display: block;
+    margin: 0 0 var(--s-4);
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+  }
+
+  .content {
+    max-width: none;
+  }
+
+  .content a[data-print-href]::after {
+    content: ' (' attr(data-print-href) ')';
+    font-size: var(--t-small);
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .content pre,
+  .content pre code {
+    white-space: pre-wrap;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .content .code-block-bar,
+  .content .code-block-actions,
+  .content button,
+  .content .mermaid-block figcaption {
+    display: none;
+  }
+
+  .content img,
+  .content svg,
+  .content video,
+  .content table,
+  .content .mermaid-host {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .content pre,
+  .content img,
+  .content svg,
+  .content table,
+  .content blockquote {
+    break-inside: avoid;
+  }
+
+  .content mark.inline-mark {
+    background: none;
+    text-decoration: none;
+  }
+}
