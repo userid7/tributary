@@ -97,6 +97,19 @@ describe('Create ticket', { timeout: 90000 }, () => {
     expect(within(dialog).queryByLabelText('Description', { selector: 'textarea' })).toBeNull()
   })
 
+  it('puts Cancel and Create in the dialog footer, outside the scrolling body, and says to create the ticket first to attach files', async () => {
+    open('/s/eng/tickets')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    await editorSurface()
+    const create = within(dialog).getByRole('button', { name: 'Create ticket' })
+    expect(create.closest('.footer')).toBeTruthy()
+    expect(create.closest('.body')).toBeNull()
+    expect(create.getAttribute('form')).toBe(dialog.querySelector('form').id)
+    expect(within(dialog).getByText('Create the ticket first to attach files.')).toBeTruthy()
+    expect(within(dialog).queryByText(/Save the page first/)).toBeNull()
+  })
+
   it('asks "Discard this ticket?" when closing with a title typed, and keeps the text on Keep editing', async () => {
     open('/s/eng/tickets')
     await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))

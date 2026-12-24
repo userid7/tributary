@@ -193,8 +193,8 @@
   }
 </script>
 
-<Dialog bind:open title={heading} initialFocus={`#${uid}-title`} {onclose}>
-  <form class="form" onsubmit={submit} novalidate>
+<Dialog bind:open title={heading} initialFocus={`#${uid}-title`} {onclose} {footer}>
+  <form id={`${uid}-form`} class="form" onsubmit={submit} novalidate>
     {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
     {#if ds.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />{/if}
     {#if parent}
@@ -205,7 +205,7 @@
     <Input id={`${uid}-title`} label={t.name} autocomplete="off" bind:value={title} error={titleError} required oninput={() => ds.mark()} />
     {#if EditorPart}
       {#key restoreKey}
-        <EditorPart bind:this={editor} markdown={initial} labels={toolbar} {spaceKey} {mentions} onchange={editorChanged} />
+        <EditorPart bind:this={editor} markdown={initial} labels={toolbar} ticket {spaceKey} {mentions} onchange={editorChanged} />
       {/key}
     {:else if editorFailed}
       <Textarea label={t.text} hint={t.textHint} bind:value={markdown} rows={5} oninput={() => ds.mark()} />
@@ -261,16 +261,20 @@
         </div>
       </details>
     {/if}
-    <div class="actions">
-      {#if confirming}
-        <InlineConfirm message={t.discardMessage} confirmLabel={t.discard} cancelLabel={t.keepEditing} onConfirm={discard} onCancel={() => (confirming = false)} />
-      {:else}
-        <Button variant="ghost" onclick={requestClose}>{t.cancel}</Button>
-        <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
-      {/if}
-    </div>
   </form>
 </Dialog>
+
+<!-- In the dialog's footer, outside the scrolling body: nothing shows through or under it. The submit button belongs to the form by id. -->
+{#snippet footer()}
+  <div class="actions">
+    {#if confirming}
+      <InlineConfirm message={t.discardMessage} confirmLabel={t.discard} cancelLabel={t.keepEditing} onConfirm={discard} onCancel={() => (confirming = false)} />
+    {:else}
+      <Button variant="ghost" onclick={requestClose}>{t.cancel}</Button>
+      <Button type="submit" form={`${uid}-form`} variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>
+    {/if}
+  </div>
+{/snippet}
 
 <style>
   .form {
@@ -322,16 +326,11 @@
     padding-top: var(--s-2);
   }
 
-  /* Stays at the bottom of the dialog's scrolling body, so Create is always in view. */
   .actions {
-    position: sticky;
-    bottom: 0;
+    flex: 1;
     display: flex;
     justify-content: flex-end;
     gap: var(--s-2);
-    padding-top: var(--s-3);
-    border-top: 1px solid var(--line);
-    background: var(--surface);
   }
 
   .actions > :global(.strip) {
