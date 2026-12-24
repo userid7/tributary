@@ -37,6 +37,7 @@ describe('titleOf and titleParts', () => {
     expect(title('/s/eng/p/7-deploys/diff', { space, detail: 'Deploys' })).toBe('Compare versions · Deploys · Engineering · Tributary')
     expect(title('/s/eng/t/74', { space, detail: 'ENG-74 README for agents' })).toBe('ENG-74 README for agents · Tributary')
     expect(title('/s/eng/t/74', { space })).toBe('Ticket · Tributary')
+    expect(title('/s/eng/t/74/edit', { space, detail: 'README' })).toBe('Edit · README · Engineering · Tributary')
     expect(title('/s/eng/tickets', { space })).toBe('Tickets · Engineering · Tributary')
     expect(title('/s/eng/tickets/board', { space })).toBe('Board · Engineering · Tributary')
     expect(title('/s/eng/tickets/backlog', { space })).toBe('Backlog · Engineering · Tributary')

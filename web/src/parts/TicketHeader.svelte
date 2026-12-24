@@ -55,7 +55,7 @@
     <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
     {#if canEdit}
       <Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>
-      <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
+      <Button variant="primary" href={`${ticketPath(spaceKey, ticket.number)}/edit`}>{t.edit}</Button>
     {/if}
   </div>
 </div>

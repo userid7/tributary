@@ -23,8 +23,9 @@
   // `mentions` = { search(query) -> { ok, people }, spaceName } turns on the @ picker; people who
   // cannot see the space are listed under the editor until their @name is gone.
   // `spaceKey` turns on the [[ page picker (titles of that space's pages); it loads on the first `[[`.
+  // `ticket` swaps the word page for ticket in the attachment hints.
   // `onchange()` is called when the text changes (not for the cursor), so a screen can keep a draft.
-  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined, spaceKey = undefined, onchange = undefined } = $props()
+  let { markdown = '', labels, mermaidLabels = undefined, attach = undefined, mentions = undefined, spaceKey = undefined, ticket = false, onchange = undefined } = $props()
 
   const uid = $props.id()
   const pickerId = `mention-${uid}`
@@ -349,9 +350,9 @@
     <MentionWarning people={blindNow} spaceName={mentions?.spaceName ?? ''} context="save" />
   {/if}
   {#if attach}
-    <EditorAttachments {files} oninsert={insertInPage} agentMarker={marker} />
+    <EditorAttachments {files} {ticket} oninsert={insertInPage} agentMarker={marker} />
   {:else}
-    <p class="unsaved">{t.unsavedPageHint}</p>
+    <p class="unsaved">{ticket ? t.unsavedTicketHint : t.unsavedPageHint}</p>
   {/if}
 </div>
 

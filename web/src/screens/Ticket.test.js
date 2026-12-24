@@ -101,7 +101,7 @@ describe('Ticket view', () => {
     expect(screen.getAllByText('ENG-42').length).toBeGreaterThan(0)
     expect(screen.getByText('Steps to repeat')).toBeTruthy()
     await screen.findByRole('button', { name: 'Edit assignee' })
-    expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/s/eng/p/7-login-fails/edit')
+    expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/s/eng/t/42/edit')
     expect(screen.getByRole('link', { name: /^ENG-43/ }).getAttribute('href')).toBe('/s/eng/t/43')
     const activity = await screen.findByRole('region', { name: 'Activity' })
     await waitFor(() => expect(within(activity).getAllByRole('listitem')).toHaveLength(4))

@@ -23,6 +23,16 @@ export const edit = {
   editorFail: 'Reload the page to try again.',
 }
 
+// Ticket mode of the same screen (/s/:key/t/:n/edit): these words replace the page ones.
+export const editTicket = {
+  heading: 'Edit ticket',
+  save: 'Save ticket',
+  summaryHint: 'Shown in the ticket history.',
+  loading: 'Loading the ticket…',
+  deniedTitle: "You can't edit this ticket",
+  denied: 'Only editors and admins of this space can edit tickets.',
+}
+
 export const toolbar = {
   label: 'Formatting',
   editor: 'Page content',
