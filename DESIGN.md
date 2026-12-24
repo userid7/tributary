@@ -358,6 +358,7 @@ Edited by Hanan Abiyyi [key] · v14 · 2 hours ago
   - **Where it appears:** page actor line, History rows (with the side branch of §5.22), diff header actor lines, recent changes and search results (they use the actor line), comments and replies, inbox and Home unread rows, attachment rows when the uploader used a key, and the audit log Actor column. Every one is the same `AgentMarker` component.
 - **`v14`:** Red Hat Mono, links to that version once the history screen exists (until then plain text). The link is at least 24 px square (`--target-min`) and 44 px to a finger (an invisible `::after`, like the key mark). Version 1 reads "Created by" instead of "Edited by".
 - **Time:** relative ("2 hours ago"), with the exact time in a `title` attribute and `<time datetime>`.
+- **Exact time (polish round, review3 n14):** the `title` and hint text use the app's date words, never US numbers: "Dec 24, 2026, 1:40 PM" (month short, day, year, hour and minute, no seconds). Every caller (tooltips, Administration's last login hint) goes through `exactTime` in `app/time.js`.
 
 ### 5.4 Page tree
 
