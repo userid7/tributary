@@ -193,14 +193,102 @@ pub fn extract_highlights(marked: &str) -> HighlightedText {
     HighlightedText { text, ranges }
 }
 
-/// A snippet as plain text: `**`, `__`, backticks and link syntax (`[text](url)`, `![alt](url)`,
-/// `[[Title]]`) are removed and the link text stays. Markers are single characters that are never
-/// dropped, so highlight ranges computed afterwards still line up.
-/// shortcut: `__` is dropped even in `__init__`, and a link cut by the snippet window leaves its
-/// tail; upgrade by parsing the Markdown if either shows up in real snippets.
+/// A snippet as plain text (review2 n8): Markdown syntax is removed and the words stay. Per line:
+/// code fence lines, table separator rows and rules go; heading `#`, quote `>`, list bullets, task
+/// boxes and table pipes go. Inline: backticks, `**`, `__`, `~~`, a single `*` or `_` that opens or
+/// closes a word, `[text](url)` (the text stays), `![alt](url)` and `[[Title]]`. Whitespace runs
+/// shrink to one space. Markers are single characters that are never dropped, so highlight ranges
+/// computed afterwards still line up.
+/// shortcut: `__` is dropped even in `__init__`, a link cut by the snippet window leaves its tail,
+/// and the text of a code block is treated as prose; upgrade by parsing the Markdown if any of
+/// these shows up in real snippets.
 fn strip_markdown(marked: &str) -> String {
     let c: Vec<char> = marked.chars().collect();
     let mut drop = vec![false; c.len()];
+    let mut start = 0;
+    for line in c.split(|ch| *ch == '\n') {
+        strip_line(line, &mut drop[start..start + line.len()]);
+        start += line.len() + 1;
+    }
+    strip_inline(&c, &mut drop);
+    let mut out = String::with_capacity(marked.len());
+    for ch in c.iter().zip(&drop).filter(|(_, d)| !**d).map(|(ch, _)| *ch) {
+        let ch = if ch.is_whitespace() { ' ' } else { ch };
+        if ch != ' ' || !(out.is_empty() || out.ends_with(' ')) {
+            out.push(ch);
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+fn is_mark(ch: char) -> bool {
+    ch == MARK_START || ch == MARK_END
+}
+
+/// Marks the line-level syntax of one line for removal.
+fn strip_line(l: &[char], drop: &mut [bool]) {
+    let Some(first) = l.iter().position(|ch| !ch.is_whitespace()) else {
+        return;
+    };
+    let last = l.iter().rposition(|ch| !ch.is_whitespace()).unwrap_or(first);
+    let rest = &l[first..];
+    // A code fence, a table separator (`|---|:--:|`) or a rule (`---`): the whole line goes.
+    let fence = rest.starts_with(&['`', '`', '`']) || rest.starts_with(&['~', '~', '~']);
+    let rule = rest.contains(&'-') && rest.iter().all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'));
+    if fence || rule {
+        for (d, ch) in drop.iter_mut().zip(l) {
+            *d = !is_mark(*ch);
+        }
+        return;
+    }
+    // A table row: the pipes go, the cell text stays.
+    if l[first] == '|' || l[last] == '|' {
+        for (d, ch) in drop.iter_mut().zip(l) {
+            *d |= *ch == '|';
+        }
+        return;
+    }
+    let mut at = first;
+    while l.get(at) == Some(&'>') {
+        drop[at] = true;
+        at += 1;
+        while l.get(at) == Some(&' ') {
+            at += 1;
+        }
+    }
+    let hashes = l[at..].iter().take_while(|ch| **ch == '#').count();
+    if (1..=6).contains(&hashes) && l.get(at + hashes).is_none_or(|ch| ch.is_whitespace()) {
+        drop[at..at + hashes].fill(true);
+        return;
+    }
+    let digits = l[at..].iter().take_while(|ch| ch.is_ascii_digit()).count();
+    let marker = match l.get(at + digits) {
+        Some('-' | '*' | '+') if digits == 0 => 1,
+        Some('.' | ')') if digits > 0 => digits + 1,
+        _ => return,
+    };
+    if l.get(at + marker) != Some(&' ') {
+        return;
+    }
+    drop[at..at + marker].fill(true);
+    let boxed = at + marker + l[at + marker..].iter().take_while(|ch| **ch == ' ').count();
+    if let Some(['[', ' ' | 'x' | 'X', ']']) = l.get(boxed..boxed + 3) {
+        drop[boxed..boxed + 3].fill(true);
+    }
+}
+
+/// The nearest character on one side of `i` that is not a highlight marker.
+fn beside(c: &[char], i: usize, before: bool) -> Option<char> {
+    if before {
+        c[..i].iter().rev().copied().find(|ch| !is_mark(*ch))
+    } else {
+        c[i + 1..].iter().copied().find(|ch| !is_mark(*ch))
+    }
+}
+
+/// Marks inline syntax for removal: code ticks, emphasis, links, images and wiki link brackets.
+fn strip_inline(c: &[char], drop: &mut [bool]) {
     let mut i = 0;
     while i < c.len() {
         let ch = c[i];
@@ -222,21 +310,23 @@ fn strip_markdown(marked: &str) -> String {
             i = end;
             continue;
         }
-        let doubled = matches!(ch, '*' | '_' | '[' | ']') && c.get(i + 1) == Some(&ch);
-        if doubled {
+        if matches!(ch, '*' | '_' | '~' | '[' | ']') && c.get(i + 1) == Some(&ch) {
             drop[i] = true;
             drop[i + 1] = true;
             i += 2;
             continue;
         }
-        drop[i] = ch == '`';
+        if matches!(ch, '*' | '_') {
+            // A lone one that starts or ends a word is emphasis; `snake_case` and `2*3` stay.
+            let (prev, next) = (beside(c, i, true), beside(c, i, false));
+            let space = |x: Option<char>| x.is_none_or(char::is_whitespace);
+            let opens = space(prev) && !space(next);
+            let closes = !space(prev) && (space(next) || next.is_some_and(|x| x.is_ascii_punctuation()));
+            drop[i] |= opens || closes;
+        }
+        drop[i] |= ch == '`';
         i += 1;
     }
-    c.iter()
-        .zip(&drop)
-        .filter(|(_, d)| !**d)
-        .map(|(ch, _)| ch)
-        .collect()
 }
 
 /// `extract_highlights` for a page or comment snippet, as plain text.
@@ -314,7 +404,10 @@ fn ticket_hit(
         space_key: view.space.key,
         space_name: view.space.name,
         snippet: HighlightedText {
-            text: strip_markdown(&page.body).chars().take(160).collect(),
+            text: strip_markdown(&page.body.chars().take(1000).collect::<String>())
+                .chars()
+                .take(160)
+                .collect(),
             ranges: Vec::new(),
         },
         version: page.version,
@@ -1336,13 +1429,50 @@ mod tests {
         );
         let hl = snippet_highlights(&marked);
         assert_eq!(hl.text, "check this one 🚀 x");
+        assert_eq!(words(&hl), ["check", "this", "x"]);
+    }
+
+    fn words(hl: &HighlightedText) -> Vec<String> {
         let utf16: Vec<u16> = hl.text.encode_utf16().collect();
-        let got: Vec<String> = hl
-            .ranges
+        hl.ranges
             .iter()
             .map(|r| String::from_utf16(&utf16[r.start..r.end]).unwrap())
-            .collect();
-        assert_eq!(got, ["check", "this", "x"]);
+            .collect()
+    }
+
+    #[test]
+    fn snippets_drop_headings_tables_list_markers_and_fences() {
+        assert_eq!(
+            strip_markdown("## Problem\nThe login fails.\n## Steps\n1. Open it\n2) Click"),
+            "Problem The login fails. Steps Open it Click"
+        );
+        assert_eq!(
+            strip_markdown("| a | b |\n|---|:--:|\n| 1 | 2 |"),
+            "a b 1 2"
+        );
+        assert_eq!(
+            strip_markdown("- [x] done\n- [ ] todo\n  * plain\n+ [X] again"),
+            "done todo plain again"
+        );
+        assert_eq!(
+            strip_markdown("```mermaid\nflowchart LR\n```\n---\n> quoted **text**"),
+            "flowchart LR quoted text"
+        );
+        // Emphasis marks go; `snake_case`, `2*3` and `a - b` stay.
+        assert_eq!(
+            strip_markdown("*one* _two_ ~~gone~~ snake_case 2*3 a - b # not a heading"),
+            "one two gone snake_case 2*3 a - b # not a heading"
+        );
+    }
+
+    #[test]
+    fn highlights_survive_the_removal_of_block_syntax() {
+        let marked = format!(
+            "## {MARK_START}Problem{MARK_END}\n| {MARK_START}login{MARK_END} | b |\n- [ ] *{MARK_START}fix{MARK_END}* it"
+        );
+        let hl = snippet_highlights(&marked);
+        assert_eq!(hl.text, "Problem login b fix it");
+        assert_eq!(words(&hl), ["Problem", "login", "fix"]);
     }
 
     #[test]
