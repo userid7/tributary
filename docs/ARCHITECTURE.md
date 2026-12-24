@@ -98,7 +98,7 @@ src/
     perms.rs           [planned] can(ctx, action, space) -> Result<()>
     comments.rs        [exists] list_comments, list_comments_by_id (threaded, oldest first; deleted parents with live replies keep `{deleted: true}` without body or author; batch mention lookup across comments), create_comment (viewer+, one-level reply check, 64 KB cap, page Markdown renderer, auto-watch + `Event::CommentAdded` with mentions and `mentions_without_access`), edit_comment (author only), delete_comment (author or space admin), all writes audited with `space_id` and `via`
     notify.rs          [exists] watch_page, unwatch_page, watched_pages, `auto_watch` (create, edit and comment call it), `resolve_mentions`, `Event` (`PageSaved` and `CommentAdded` pass `@mention` recipients in `FanOut::direct` with `NoticeKind::Mention`) and `notify` (the who-gets-what rule: event to watcher `NoticeKind` plus `direct`, then one `tx.fan_out`), list_notifications (keyset cursor `n1_...`, 1 to 100), unread_count, mark_read (ids or all; others' ids ignored). Writes rows, never sends email.
-    diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O
+    diff.rs            [exists] two strings in, word and line diff ops out (`similar`, 200 ms), no I/O; `merge3(base, theirs, mine)` three-way line merge for save conflicts (None when edits overlap)
     markdown/          [exists] pure functions over &str, no I/O
       mod.rs           wiki_links(), headings(), mentions(), has_raw_html(), shared comrak options; re-exports the interface below
       mentions.rs      mentions(md): extract deduplicated lowercase candidate `@username` tokens outside code, front matter, `$$`/`%%` blocks, wiki links, images and link URLs

@@ -376,6 +376,8 @@ pub struct ConflictView {
     pub theirs: Diff,
     /// What saving would change: the current version -> your text.
     pub yours: Diff,
+    /// Both sets of changes in one text, when they touch different parts of the page.
+    pub merged: Option<String>,
 }
 
 /// Editors and above, so it shows nothing `get_page` would not. `base_version` is the version
@@ -390,17 +392,33 @@ pub fn conflict_view(
 ) -> Result<ConflictView> {
     spaces::require_role(tx, actor, key, Role::Editor)?;
     let current = get_page(tx, actor, key, id)?;
-    let base = tx
-        .page_version(id, base_version)?
-        .map(|v| v.body)
-        .unwrap_or_default();
-    let theirs = diff::diff(&base, &current.page.body);
-    let yours = diff::diff(&current.page.body, &markdown::normalise(markdown));
+    let base = tx.page_version(id, base_version)?.map(|v| v.body);
+    let mine = markdown::normalise(markdown);
+    // No merge without the version the editor started from.
+    let merged = base
+        .as_deref()
+        .and_then(|b| diff::merge3(b, &current.page.body, &mine));
+    let theirs = diff::diff(base.as_deref().unwrap_or_default(), &current.page.body);
+    let yours = diff::diff(&current.page.body, &mine);
     Ok(ConflictView {
         current,
         theirs,
         yours,
+        merged,
     })
+}
+
+/// True when a rejected save from `base_version` could be combined with the newer version.
+pub fn conflict_merges(
+    tx: &mut dyn Tx,
+    actor: &User,
+    id: PageId,
+    base_version: u32,
+    markdown: &str,
+) -> Result<bool> {
+    let key = page_space_key(tx, actor, id, Role::Editor)?;
+    let view = conflict_view(tx, actor, &key, id, base_version, markdown)?;
+    Ok(view.merged.is_some())
 }
 
 /// Paginated version history of a page, newest first.
