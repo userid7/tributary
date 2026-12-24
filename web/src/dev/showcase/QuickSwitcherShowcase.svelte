@@ -59,6 +59,19 @@
     },
   ]
 
+  const sampleTickets = [
+    {
+      id: 41,
+      space_key: 'eng',
+      space_name: 'Engineering',
+      title: 'Deploy fails on staging',
+      slug: 'deploy-fails-on-staging',
+      parent_path: [],
+      ticket: { key: 'ENG-80', number: 80, type: 'bug' },
+    },
+    sampleMatches[0],
+  ]
+
   let interactiveOpen = $state(false)
 
   async function mockFetch(q) {
@@ -118,6 +131,11 @@
     <div class="group">
       <h3>Results</h3>
       <QuickSwitcher inline initialQuery="deploy" initialStatus="ready" initialPages={sampleMatches} />
+    </div>
+
+    <div class="group">
+      <h3>Results with a ticket (icon and key before the title)</h3>
+      <QuickSwitcher inline initialQuery="ENG-80" initialStatus="ready" initialPages={sampleTickets} />
     </div>
 
     <div class="group">
