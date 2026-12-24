@@ -100,11 +100,11 @@ describe('BoardColumn', () => {
 })
 
 describe('TicketsNav', () => {
-  it('links List, Board, Backlog and Epics and marks the current one', () => {
+  it('links List, Board, Backlog, Epics and Reports and marks the current one', () => {
     render(TicketsNav, { spaceKey: 'eng', current: 'backlog' })
     const links = screen.getAllByRole('link')
     expect(links.map((a) => [a.textContent.trim(), a.getAttribute('href')])).toEqual([
-      ['List', '/s/eng/tickets'], ['Board', '/s/eng/tickets/board'], ['Backlog', '/s/eng/tickets/backlog'], ['Epics', '/s/eng/tickets/epics'],
+      ['List', '/s/eng/tickets'], ['Board', '/s/eng/tickets/board'], ['Backlog', '/s/eng/tickets/backlog'], ['Epics', '/s/eng/tickets/epics'], ['Reports', '/s/eng/tickets/reports'],
     ])
     expect(screen.getByRole('link', { name: 'Backlog' }).getAttribute('aria-current')).toBe('page')
   })
