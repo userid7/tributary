@@ -118,7 +118,10 @@ pub struct ReadPageOutput {
     author: String,
     via: Option<String>,
     updated_at: i64,
+    /// The ticket screen for a ticket, the page otherwise.
     url: String,
+    /// The ticket key such as `ENG-42` when the page is a ticket, else null.
+    ticket_key: Option<String>,
     backlinks: Vec<PageRefItem>,
     /// The work fields, when the page is a ticket.
     ticket: Option<super::tickets::TicketFields>,
@@ -274,6 +277,14 @@ impl Wiki {
     }
 }
 
+fn ticket_ref(t: &tickets::TicketView) -> tickets::TicketRef {
+    tickets::TicketRef {
+        key: t.key.clone(),
+        number: t.row.number,
+        kind: t.row.kind,
+    }
+}
+
 #[tool_router(router = read_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
@@ -352,7 +363,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Read a page's current Markdown, headings, version, author, via label, backlinks and web URL. Pass one of page_id, ticket (a key such as ENG-42; the ticket fields come back too), or both space and title, and optionally section (a heading anchor from headings) to read only that section. Use the returned version as base_version when calling update_page or edit_section.",
+        description = "Read a page's current Markdown, headings, version, author, via label, backlinks and web URL (for a ticket, the ticket screen URL and its ticket_key). Pass one of page_id, ticket (a key such as ENG-42; the ticket fields come back too), or both space and title, and optionally section (a heading anchor from headings) to read only that section. Use the returned version as base_version when calling update_page or edit_section.",
         annotations(read_only_hint = true)
     )]
     async fn read_page(
@@ -361,45 +372,47 @@ impl Wiki {
         Parameters(params): Parameters<ReadPageParams>,
     ) -> Result<Json<ReadPageOutput>, ErrorData> {
         let (user, _client) = self.acting(&context).await?;
-        let (view, ticket) = match (params.ticket, params.page_id, params.space, params.title) {
-            (Some(key), None, None, None) => self
-                .db
-                .read(move |tx| {
-                    let t = tickets::get_ticket_by_key(tx, &user, &key)?;
-                    let fields = TicketFields::of(&t);
-                    Ok((t.page, Some(fields)))
-                })
-                .await
-                .map_err(tool_error)?,
-            (None, Some(id), None, None) => self
-                .db
-                .read(move |tx| {
-                    let page = pages::get_page_by_id(tx, &user, PageId(id))?;
-                    let fields =
-                        tickets::ticket_of_page(tx, &user, &page)?.map(|t| TicketFields::of(&t));
-                    Ok((page, fields))
-                })
-                .await
-                .map_err(tool_error)?,
-            (None, None, Some(space), Some(title)) => self
-                .db
-                .read(move |tx| {
-                    let page = pages::get_page_by_title(tx, &user, &space, &title)?;
-                    Ok((page, None))
-                })
-                .await
-                .map_err(tool_error)?,
-            (Some(_), ..) | (_, Some(_), ..) => {
-                return Err(tool_error(Error::Invalid(
-                    "Pass one of ticket, page_id, or space and title.",
-                )));
-            }
-            _ => {
-                return Err(tool_error(Error::Invalid(
-                    "Pass either page_id, ticket, or both space and title.",
-                )));
-            }
-        };
+        let (view, ticket, ticket_ref) =
+            match (params.ticket, params.page_id, params.space, params.title) {
+                (Some(key), None, None, None) => self
+                    .db
+                    .read(move |tx| {
+                        let t = tickets::get_ticket_by_key(tx, &user, &key)?;
+                        let fields = TicketFields::of(&t);
+                        let tref = ticket_ref(&t);
+                        Ok((t.page, Some(fields), Some(tref)))
+                    })
+                    .await
+                    .map_err(tool_error)?,
+                (None, Some(id), None, None) => self
+                    .db
+                    .read(move |tx| {
+                        let page = pages::get_page_by_id(tx, &user, PageId(id))?;
+                        let t = tickets::ticket_of_page(tx, &user, &page)?;
+                        let fields = t.as_ref().map(TicketFields::of);
+                        Ok((page, fields, t.as_ref().map(ticket_ref)))
+                    })
+                    .await
+                    .map_err(tool_error)?,
+                (None, None, Some(space), Some(title)) => self
+                    .db
+                    .read(move |tx| {
+                        let page = pages::get_page_by_title(tx, &user, &space, &title)?;
+                        Ok((page, None, None))
+                    })
+                    .await
+                    .map_err(tool_error)?,
+                (Some(_), ..) | (_, Some(_), ..) => {
+                    return Err(tool_error(Error::Invalid(
+                        "Pass one of ticket, page_id, or space and title.",
+                    )));
+                }
+                _ => {
+                    return Err(tool_error(Error::Invalid(
+                        "Pass either page_id, ticket, or both space and title.",
+                    )));
+                }
+            };
         let markdown = match params.section.as_deref() {
             Some(anchor) => sections::read_section(&view.page.body, anchor).map_err(tool_error)?,
             None => view.page.body,
@@ -413,10 +426,11 @@ impl Wiki {
                 anchor: h.anchor,
             })
             .collect();
-        let url = format!(
-            "{}{}",
-            self.base_url,
-            pages::page_path(&view.space_key, view.page.id, &view.page.slug)
+        let url = self.link(
+            &view.space_key,
+            view.page.id,
+            &view.page.slug,
+            ticket_ref.as_ref(),
         );
         Ok(Json(ReadPageOutput {
             id: view.page.id.0,
@@ -431,6 +445,7 @@ impl Wiki {
             via: view.page.updated_via,
             updated_at: view.page.updated_at,
             url,
+            ticket_key: ticket_ref.map(|t| t.key),
             backlinks: view.linked_from.into_iter().map(ref_item).collect(),
             ticket,
         }))

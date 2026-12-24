@@ -255,8 +255,19 @@ async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
     let by_key = call(&f, "read_page", json!({ "ticket": "ENG-1" })).await;
     assert_eq!(by_key["result"]["structuredContent"]["id"], id);
     assert_eq!(fields(&by_key)["status"], "Done");
+    // A ticket reads back the ticket screen URL and its key, like list_tickets (review3 r8).
+    assert_eq!(
+        by_key["result"]["structuredContent"]["url"],
+        "https://wiki.example.com/s/eng/t/1"
+    );
+    assert_eq!(by_key["result"]["structuredContent"]["ticket_key"], "ENG-1");
     let by_id = call(&f, "read_page", json!({ "page_id": id })).await;
     assert_eq!(fields(&by_id)["key"], "ENG-1");
+    assert_eq!(
+        by_id["result"]["structuredContent"]["url"],
+        "https://wiki.example.com/s/eng/t/1"
+    );
+    assert_eq!(by_id["result"]["structuredContent"]["ticket_key"], "ENG-1");
     let both = call(&f, "read_page", json!({ "ticket": "ENG-1", "page_id": id })).await;
     failure(&both);
 
@@ -272,6 +283,13 @@ async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
         .unwrap();
     let plain = call(&f, "read_page", json!({ "page_id": pid })).await;
     assert_eq!(fields(&plain), &Value::Null);
+    assert!(plain["result"]["structuredContent"]["ticket_key"].is_null());
+    assert!(
+        plain["result"]["structuredContent"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://wiki.example.com/s/eng/p/")
+    );
 
     // Lists: by space, by filters, and "mine" across spaces.
     call(

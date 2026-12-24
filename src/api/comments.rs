@@ -96,6 +96,7 @@ pub async fn create(
             Json(json!({
                 "comment": comment_json(&c),
                 "mentions_without_access": c.mentions_without_access,
+                "unknown_mentions": c.unknown_mentions,
             })),
         )
             .into_response(),
