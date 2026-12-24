@@ -339,6 +339,11 @@ pub fn router_with_files(
             "/spaces/{key}/sprints/{id}/burndown",
             get(tickets::sprint_burndown),
         )
+        .route(
+            "/spaces/{key}/reports/velocity",
+            get(tickets::velocity_report),
+        )
+        .route("/spaces/{key}/reports/flow", get(tickets::flow_report))
         .route("/tickets/mine", get(tickets::mine))
         .route("/spaces/{key}/trash", get(pages::trash))
         .route("/spaces/{key}/trash/{id}/restore", post(pages::restore))

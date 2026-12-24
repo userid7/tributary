@@ -1570,13 +1570,15 @@ pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Tic
 }
 
 mod fields;
+mod reports;
 pub(crate) mod sprints;
 pub use fields::{
     FieldRef, FieldValue, create_field, delete_field, list_fields, reorder_fields, update_field,
 };
+pub use reports::{flow, velocity};
 pub use sprints::{
-    Burndown, MoveTo, SprintPatch, SprintRef, SprintView, burndown, close_sprint, create_sprint,
-    list_sprints, start_sprint, update_sprint,
+    ACTIVE_SPRINT_RUNNING, Burndown, MoveTo, SprintPatch, SprintRef, SprintView, burndown,
+    close_sprint, create_sprint, default_sprint_dates, list_sprints, start_sprint, update_sprint,
 };
 
 #[cfg(test)]

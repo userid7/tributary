@@ -165,6 +165,15 @@ pub struct BurnTicket {
     pub events: Vec<BurnEvent>,
 }
 
+/// A live ticket as the cumulative flow reads it: when it was created, its status name now and
+/// its `status` changes (`BurnEvent` with `field` `status`), oldest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlowTicket {
+    pub created_at: i64,
+    pub status: String,
+    pub events: Vec<BurnEvent>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
     Text,
@@ -471,6 +480,9 @@ pub trait TicketStore {
     fn sprint_ticket_ids(&mut self, sprint: i64) -> Result<Vec<PageId>>;
     /// The tickets in the sprint now or once (by its `sprint` events).
     fn burndown_tickets(&mut self, space: SpaceId, sprint: &Sprint) -> Result<Vec<BurnTicket>>;
+    /// Every live (not trashed) ticket of the space with its status changes, for the cumulative
+    /// flow report.
+    fn flow_tickets(&mut self, space: SpaceId) -> Result<Vec<FlowTicket>>;
     /// Rewrites `old` to `new` in the `old` and `new` of the field's events of the space's
     /// tickets, so a renamed status or sprint reads the same in the whole history.
     fn rename_ticket_event_values(

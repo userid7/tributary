@@ -2,12 +2,12 @@
   import TicketSpaceGate from '../parts/TicketSpaceGate.svelte'
   import { route } from '../app/router.svelte.js'
 
-  // The board, backlog and sprint report: /s/:key/tickets/board, /backlog and /sprints/:id. One screen
+  // The board, backlog, sprint report and reports: /s/:key/tickets/board, /backlog, /sprints/:id and /reports. One screen
   // (every lazy chunk costs the shared first load a few bytes); the first load is only the gate, and the
   // three views are one chunk that opens once the space is known.
   let { params } = $props()
 
-  const HEADINGS = { board: 'Board', backlog: 'Backlog', sprints: 'Sprint report' }
+  const HEADINGS = { board: 'Board', backlog: 'Backlog', sprints: 'Sprint report', reports: 'Reports' }
   let which = $derived(route.path.split('/')[4])
   let sprintId = $derived(route.path.split('/')[5])
 </script>

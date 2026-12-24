@@ -13,7 +13,8 @@ use super::{Wiki, tool_error};
 use crate::api::now;
 use crate::domain::Error;
 use crate::domain::tickets::{
-    self, FieldRef, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
+    self, FieldRef, NewTicket, Patch, SprintRef, SprintView, StatusRef, TicketFilter, TicketPatch,
+    TicketView,
 };
 use crate::store::{Priority, TicketSummary, TicketType};
 
@@ -335,6 +336,21 @@ fn guide_the_agent(
     }
 }
 
+pub(super) fn sprint_row(v: SprintView) -> SprintRow {
+    SprintRow {
+        id: v.sprint.id,
+        name: v.sprint.name,
+        goal: v.sprint.goal,
+        starts_on: v.sprint.starts_on,
+        ends_on: v.sprint.ends_on,
+        state: v.sprint.state.as_str().into(),
+        tickets: v.totals.tickets,
+        done_tickets: v.totals.done_tickets,
+        points: v.totals.points,
+        done_points: v.totals.done_points,
+    }
+}
+
 impl Wiki {
     /// The ticket screen, `/s/<space>/t/<number>`; the page URL only redirects there.
     fn ticket_url(&self, space_key: &str, number: i64) -> String {
@@ -374,21 +390,7 @@ impl Wiki {
             .await
             .map_err(tool_error)?;
         Ok(Json(SprintList {
-            sprints: list
-                .into_iter()
-                .map(|v| SprintRow {
-                    id: v.sprint.id,
-                    name: v.sprint.name,
-                    goal: v.sprint.goal,
-                    starts_on: v.sprint.starts_on,
-                    ends_on: v.sprint.ends_on,
-                    state: v.sprint.state.as_str().into(),
-                    tickets: v.totals.tickets,
-                    done_tickets: v.totals.done_tickets,
-                    points: v.totals.points,
-                    done_points: v.totals.done_points,
-                })
-                .collect(),
+            sprints: list.into_iter().map(sprint_row).collect(),
         }))
     }
 

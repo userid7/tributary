@@ -15,6 +15,7 @@ pub async fn run(open: &impl Fn() -> Db) {
     rows_labels_events_lists_and_purge(open).await;
     custom_fields_values_and_filters(open).await;
     list_rows_carry_fields_epic_key_and_progress(open).await;
+    flow_tickets_are_live_tickets_with_their_status_changes(open).await;
 }
 
 async fn seed(db: &Db) -> (UserId, SpaceId) {
@@ -563,4 +564,63 @@ async fn list_rows_carry_fields_epic_key_and_progress(open: &impl Fn() -> Db) {
     })
     .await
     .expect("list rows");
+}
+
+async fn flow_tickets_are_live_tickets_with_their_status_changes(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    let flow = db
+        .write(move |tx| {
+            tx.set_tickets_enabled(space, true)?;
+            tx.set_ticket_prefix(space, "ENG")?;
+            let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+            let done = tx.add_ticket_status(space, "Done", StatusCategory::Done, 1)?;
+            let mut pages = Vec::new();
+            for (i, title) in ["Alpha", "Beta", "Gamma"].into_iter().enumerate() {
+                let mut w = write(space, user, title, "x");
+                w.now = 200 + i as i64;
+                let page = tx.save_page_kind(&w, PageKind::Ticket)?;
+                let n = tx.take_ticket_number(space)?;
+                tx.insert_ticket(&row(page.id, space, n, if i == 0 { done } else { todo }))?;
+                pages.push(page.id);
+            }
+            let event = |page: PageId, at: i64, field: &str, old: &str, new: &str| NewTicketEvent {
+                page_id: page,
+                at,
+                actor_id: Some(user),
+                actor_via: None,
+                field: field.into(),
+                old: Some(old.into()),
+                new: Some(new.into()),
+            };
+            tx.add_ticket_event(&event(pages[0], 300, "status", "To do", "Done"))?;
+            tx.add_ticket_event(&event(pages[0], 250, "status", "To do", "To do"))?;
+            // Other fields are not status changes, and a trashed ticket is not listed at all.
+            tx.add_ticket_event(&event(pages[0], 260, "priority", "low", "high"))?;
+            tx.add_ticket_event(&event(pages[2], 300, "status", "To do", "Done"))?;
+            tx.set_deleted(pages[2], Some(user), 400)?;
+            tx.flow_tickets(space)
+        })
+        .await
+        .expect("flow tickets");
+    assert_eq!(flow.len(), 2, "the trashed ticket is left out");
+    assert_eq!((flow[0].created_at, flow[0].status.as_str()), (200, "Done"));
+    let moves: Vec<_> = flow[0]
+        .events
+        .iter()
+        .map(|e| (e.at, e.old.as_deref(), e.new.as_deref()))
+        .collect();
+    assert_eq!(
+        moves,
+        [
+            (250, Some("To do"), Some("To do")),
+            (300, Some("To do"), Some("Done"))
+        ],
+        "status changes only, oldest first"
+    );
+    assert_eq!(
+        (flow[1].created_at, flow[1].status.as_str()),
+        (201, "To do")
+    );
+    assert!(flow[1].events.is_empty());
 }

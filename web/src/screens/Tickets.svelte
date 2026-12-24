@@ -12,7 +12,7 @@
     epics: () => import('./Epics.svelte'),
     board: () => import('./TicketViews.svelte'), // the board, the backlog and the sprint report share one screen
   }
-  const tail = (path) => ({ board: 'board', backlog: 'board', sprints: 'board', epics: 'epics' })[path.split('/')[4]] // the screens under /s/:key/tickets/: board, backlog, sprints, epics
+  const tail = (path) => ({ board: 'board', backlog: 'board', sprints: 'board', epics: 'epics', reports: 'board' })[path.split('/')[4]] // the screens under /s/:key/tickets/: board, backlog, sprints, epics, reports
   let which = $derived(route.path === '/tickets' ? 'mine' : /^\/s\/[^/]+\/t\//.test(route.path) ? 'view' : (tail(route.path) ?? 'list'))
   let Screen = $state(null)
 

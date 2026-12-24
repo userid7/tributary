@@ -625,6 +625,22 @@ fn table() -> Vec<Row> {
             see,
         ),
         live(
+            "read the velocity report",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/reports/velocity",
+            None,
+            see,
+        ),
+        live(
+            "read the cumulative flow report",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/reports/flow?days=14",
+            None,
+            see,
+        ),
+        live(
             "create a sprint",
             "editor",
             "POST",
@@ -967,7 +983,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 79 * ACTORS.len());
+    assert_eq!(ran, 81 * ACTORS.len());
 }
 
 #[tokio::test]

@@ -1020,6 +1020,70 @@ pub async fn sprint_burndown(
     }
 }
 
+// ---- reports (SPEC 17.9) --------------------------------------------------------------------
+
+pub async fn velocity_report(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| tickets::velocity(tx, &user, &key))
+        .await
+    {
+        Ok(v) => Json(json!({
+            "unit": v.unit,
+            "sprints": v.sprints.iter().map(|r| json!({
+                "id": r.sprint.id,
+                "name": r.sprint.name,
+                "starts_on": r.sprint.starts_on,
+                "ends_on": r.sprint.ends_on,
+                "closed_at": r.sprint.closed_at,
+                "committed": r.committed,
+                "completed": r.completed,
+            })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct FlowQuery {
+    days: Option<String>,
+    /// The asker's own calendar day, `YYYY-MM-DD` (SPEC 17.9).
+    today: Option<String>,
+}
+
+pub async fn flow_report(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(key): Path<String>,
+    Query(q): Query<FlowQuery>,
+) -> Response {
+    let days = match q.days.as_deref().map(str::parse::<i64>).transpose() {
+        Ok(d) => d,
+        Err(_) => return error_response(bad("days is 14, 30 or 90.".into())),
+    };
+    match st
+        .db
+        .read(move |tx| tickets::flow(tx, &user, &key, days, now(), q.today.as_deref()))
+        .await
+    {
+        Ok(days) => Json(json!({
+            "days": days.iter().map(|d| json!({
+                "date": d.date,
+                "todo": d.todo,
+                "in_progress": d.in_progress,
+                "done": d.done,
+            })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MoveBody {

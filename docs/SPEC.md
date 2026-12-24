@@ -523,6 +523,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 | `update_ticket` | `ticket` (key), any of `type`, `status` (name), `assignee`, `priority`, `labels`, `due`, `points`, `sprint` (name), `fields` (`{field name: value}`, null clears), `epic`, `parent`, and `clear?` (a list of `assignee`, `due`, `points`, `sprint`, `epic`, `parent`) | same as `create_ticket` |
 | `list_tickets` | `space_key?` (left out: your assigned tickets in every space you can see), `status?`, `category?`, `assignee?`, `type?`, `label?`, `priority?`, `sprint?` (name, `active` or `backlog`), `epic?`, `parent?`, `q?`, `sort?`, `order?`, `limit?`, `cursor?` | `{tickets: [{key, page_id, title, type, status, category, assignee, priority, labels, due, points, epic_key, url}], next_cursor}` (`epic` also takes `none`; `url` is the ticket screen) |
 | `list_sprints` | `space_key` | `{sprints: [{id, name, goal, starts_on, ends_on, state, tickets, done_tickets, points, done_points}]}` |
+| `create_sprint` / `start_sprint` / `complete_sprint` / `restore_version` | see §17.9 | create, start and close a sprint, and restore an old version of a page or ticket (editor); each returns the sprint row or the saved version |
 | `list_ticket_fields` | `space_key` | `{statuses: [{name, category}], types, priorities, fields: [{name, kind, options}]}`: what `status`, `type`, `priority` and `fields` accept in this space (read-only, viewer and above) |
 | `list_people` | `space_key`, `query?` (start of a username or display name), `limit?` (1 to 20, default 8) | `{people: [{username, display_name, can_see_space}]}`: names to use as `assignee` (people who can see the space first) |
 
@@ -538,7 +539,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - Both run the same domain checks and store (editor role, file name rules, `attachment.uploaded` audit with the agent client), and the attachment keeps the key name as `uploaded_via`, so it shows the key mark.
 - To show the file in a page, the agent puts the returned `markdown` into the text with `edit_section` or `update_page`.
 
-**Not exposed:** delete of anything (attachments included), user and space admin.
+**Not exposed:** delete of anything (attachments included), restoring from the trash, user and space admin. (`restore_version` only saves an old text as a new version; it deletes nothing.)
 
 **Guide:** `SKILL.md` (repo root, embedded in the binary) is sent as the server's `instructions`, and served at `GET /SKILL.md`. It covers:
 - the content format (§7)
@@ -1046,3 +1047,20 @@ Built in M4 ticket 02: `create_ticket`, `update_ticket`, `list_tickets` and `rea
 - **My tickets** on Home and at `/tickets`.
 - **Space settings → Tickets**: on or off, prefix, statuses, custom fields.
 - Speed: the board and the list meet the page view budget (50 ms p95) for a space with 5,000 tickets.
+
+### 17.9 Reports and sprint tools (growth round, owner decision 2026-12-25)
+
+A team lead sees how the team is doing without leaving the space, and an agent can run a sprint and undo a bad edit. No migration: both reports are rebuilt from `ticket_events` and `pages` on every request, like the burndown (§17.1).
+
+- **Reports tab.** The ticket screens' tabs gain **Reports** at `/s/:key/tickets/reports`. Viewers see it. It shows two charts, each under a heading that states its question, one plain sentence that answers it, the chart, and the same numbers as a table under **Show the numbers**.
+- **Velocity.** The last 7 closed sprints (fewer if there are fewer), oldest first. For each: **committed**, the scope at the end of the sprint's start day (the same number as the burndown's `total`: tickets that were in the sprint then, created by then, with the points they had then), and **completed**, the scope of tickets in a done status when the sprint closed (read one second before the close, so tickets moved out to the backlog at the close do not count and tickets added mid-sprint that finished do). A ticket removed from the sprint mid-sprint stays in committed and is not in completed. Points count when any ticket of those sprints ever had points; otherwise the report counts tickets and says so (the unit is `points` or `count`, as in the burndown). `GET /api/spaces/{key}/reports/velocity` returns `{unit, sprints: [{id, name, starts_on, ends_on, closed_at, committed, completed}]}`.
+- **Cumulative flow.** For each of the last `days` days (14, 30 or 90; default 30; anything else is `400`), the number of live tickets per status category at the end of that day: `{date, todo, in_progress, done}`. A ticket counts from the day it was created; its category on a day is the category of the status it had then (from `status` events; a status name that no longer exists counts as to do). Trashed tickets are left out of every day. Days are the asker's own calendar days: the series ends on `today` (`YYYY-MM-DD`, the same rule as the burndown: within one day of the server's UTC date, otherwise `400`), and today is read as of now. Day boundaries inside the series are UTC, like the burndown. `GET /api/spaces/{key}/reports/flow?days=30&today=YYYY-MM-DD` returns `{days: [...]}`.
+- **Permissions:** both routes are viewer and above (§17.3, "See tickets, board, backlog, sprints, burndown"); a non-member gets 404.
+- **MCP sprint and restore tools** (an agent acts as its key's owner through the same domain functions as the web app; permissions are checked there):
+
+| Tool | Input | What it does |
+|---|---|---|
+| `create_sprint` | `space_key`, `name`, `start?`, `end?` (`YYYY-MM-DD`) | creates a planned sprint (editor). Dates default as in the web app: `start` today (server UTC date), `end` two weeks after `start` |
+| `start_sprint` | `space_key`, `sprint` (name or id) | starts a planned sprint (editor). Refuses when another sprint is active and names it; an unknown sprint lists the valid names |
+| `complete_sprint` | `space_key`, `sprint`, `move_open_to` (`backlog` or the name of a planned sprint) | closes the active sprint (editor); its tickets not in a done status move to the backlog or that sprint. Returns the closed sprint |
+| `restore_version` | `page_id` or `ticket` (a key), `version` | saves the text of an old version as a new version on top (editor), exactly as the web **Restore** does; the new version carries the key mark. A viewer is refused; an unknown version says to call `page_history` |

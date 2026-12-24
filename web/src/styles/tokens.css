@@ -36,6 +36,11 @@
   --del-ink: #8B1E1E;
   --del-line: #E8BCB9;
 
+  /* Charts: one hue, three ordered steps (DESIGN 5.25, Reports) */
+  --chart-low: #84B9F3;
+  --chart-mid: #2370CD;
+  --chart-high: #0F4A96;
+
   /* Elevation & modal backdrop */
   --shadow-float: 0 8px 24px rgb(23 27 33 / 0.10), 0 1px 2px rgb(23 27 33 / 0.06);
   --backdrop: rgb(23 27 33 / 0.35);
@@ -172,6 +177,11 @@
   --del-ink: #F2A7A7;
   --del-line: #632C2C;
 
+  /* Charts: one hue, three ordered steps (DESIGN 5.25, Reports) */
+  --chart-low: #1757AC;
+  --chart-mid: #519CED;
+  --chart-high: #9DC8F7;
+
   --shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
   --backdrop: rgb(0 0 0 / 0.6);
 }
@@ -208,6 +218,11 @@
     --del-bg: #3A1A1A;
     --del-ink: #F2A7A7;
     --del-line: #632C2C;
+
+    /* Charts: one hue, three ordered steps (DESIGN 5.25, Reports) */
+    --chart-low: #1757AC;
+    --chart-mid: #519CED;
+    --chart-high: #9DC8F7;
 
     --shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
     --backdrop: rgb(0 0 0 / 0.6);

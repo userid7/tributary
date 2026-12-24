@@ -366,6 +366,7 @@ fn statuses_can_be_created_renamed_recategorised_reordered_and_deleted() {
 mod board;
 mod fields;
 mod keys;
+mod reports;
 mod rows;
 mod sprints;
 mod trash;
