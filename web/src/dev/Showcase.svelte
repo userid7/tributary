@@ -33,6 +33,7 @@
   import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
   import SearchLinkingShowcase from './showcase/SearchLinkingShowcase.svelte'
+  import TicketRowsShowcase from './showcase/TicketRowsShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
@@ -249,6 +250,7 @@
   <MermaidEditorShowcase />
   <SearchShowcase />
   <SearchLinkingShowcase />
+  <TicketRowsShowcase />
   <HistoryShowcase />
   <TrashShowcase />
   <SpaceTrashShowcase />

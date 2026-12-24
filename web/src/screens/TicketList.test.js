@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { narrow } from '../app/viewport.svelte.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -70,8 +71,33 @@ describe('Ticket list', () => {
     expect(screen.getByRole('link', { name: 'Ticket 2' }).getAttribute('href')).toBe('/s/eng/t/2')
     expect(screen.getByText('Rina Putri')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'High priority' })).toBeTruthy()
+    expect(within(table).getByText('High')).toBeTruthy() // the word beside the glyph
     expect(screen.getAllByText('To do').length).toBeGreaterThan(0)
     expect(screen.getByRole('columnheader', { name: /Key/ }).getAttribute('aria-sort')).toBe('none')
+  })
+
+  it('under 800 px each ticket is one compact row: key, title, status, person and priority, no Points', async () => {
+    narrow.on = true
+    try {
+      open({ list: () => json(200, { tickets: [ticket(2, { assignee: { username: 'rina', display_name: 'Rina Putri' }, points: 3, priority: 'high' }), ticket(1)], next_cursor: null }) })
+      const list = await screen.findByRole('list', { name: 'Tickets' })
+      expect(screen.queryByRole('table')).toBeNull()
+      expect(screen.queryByRole('columnheader')).toBeNull()
+      expect(screen.queryByText('Points')).toBeNull()
+      const rows = within(list).getAllByRole('listitem')
+      expect(rows).toHaveLength(2)
+      const first = within(rows[0])
+      expect(first.getByText('ENG-2')).toBeTruthy()
+      expect(first.getByRole('link', { name: 'Ticket 2' }).getAttribute('href')).toBe('/s/eng/t/2')
+      expect(first.getByText('To do')).toBeTruthy()
+      expect(first.getByRole('img', { name: 'Rina Putri' })).toBeTruthy()
+      expect(first.getByRole('img', { name: 'High priority' })).toBeTruthy()
+      expect(first.getByText('High')).toBeTruthy()
+      expect(first.queryByText('3')).toBeNull() // points stay on the ticket
+      expect(within(rows[1]).getByRole('img', { name: 'Unassigned' })).toBeTruthy()
+    } finally {
+      narrow.on = false
+    }
   })
 
   it('a filter goes into the address and the request; a header click sorts and flips', async () => {
