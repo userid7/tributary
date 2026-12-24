@@ -73,7 +73,7 @@ src/
     tests.rs           [tests only] oneshot tests: initialize, tools/list, tools/call, 401s, host and origin, client_seen, SKILL.md
     read_tests.rs      [tests only] oneshot tests for the 7 read tools: happy paths, visibility, deleted pages/spaces, invalid inputs
   cli/
-    mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate, trib import obsidian | jira | taiga
+    mod.rs             [exists] Config, argument parsing, trib serve, trib user create | reset-password | deactivate, trib backup, trib restore, trib import obsidian | jira | taiga
   import/
     csv.rs             [exists] Small RFC 4180 reader (quoted fields, embedded newlines, BOM) for the Jira export; no crate.
     jira_wiki.rs       [exists] Pure Jira wiki markup to Markdown converter (headings, emphasis, code, quotes, lists, links, tables); unknown markup stays as text.
@@ -111,9 +111,11 @@ src/
     mod.rs             [exists] the port: Tx (PageStore + PeopleStore today), row types
     tickets.rs         [exists] the TicketStore port: settings and prefix, `take_ticket_number`, statuses, ticket rows (`TicketRow`, `TicketSummary`), labels, field events, `list_tickets(TicketQuery)`, rank neighbours and column renumbering, sprints and their totals, the burndown input (`burndown_tickets`), custom fields and their values, and `rename_ticket_event_values` (a renamed status or sprint keeps one name in the history). `PageStore::save_page_kind` writes a ticket page; ticket pages are left out of the tree, the tree cache and the unique title rule.
     notice.rs          [exists] the NoticeStore port: `NoticeKind` (ordered by precedence), `FanOut`, `InboxQuery`, `Notice`, watch and inbox methods
+    backup.rs          [exists] `backup` and `restore` for the CLI: the files folder by hard link or copy, the database through `sqlite/backup.rs`. `BackupError::Refused` is exit 2, `Failed` is exit 1. Restore stages the copy beside the live data and only then moves the old data to `before-restore-<stamp>/`.
     contract.rs        [exists] tests every adapter must pass
     sqlite/
       mod.rs           [exists] Db: 1 writer + 1 reader per core (2 to 8, an idle one is taken first), open(), open_in_memory(), migrate(), read()/write()
+      backup.rs        [exists] the SQL of backup and restore, on its own connection to the file: `vacuum_into`, `integrity_check`, `is_unused` (can the connection switch to exclusive locking: no server has the file open)
       migrate.rs       [exists] PRAGMA user_version, migrations/0001_initial.sql, migrations/0002_fts.sql
       pages.rs         [exists] PageStore impl (zstd level 3 version bodies, FTS5 search)
       people.rs        [exists] PeopleStore impl

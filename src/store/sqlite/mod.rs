@@ -1,3 +1,4 @@
+pub mod backup;
 mod files;
 mod groups;
 pub mod migrate;

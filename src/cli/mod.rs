@@ -30,6 +30,9 @@ pub enum Command {
         space: String,
         as_user: Option<String>,
     },
+    Backup {
+        dir: PathBuf,
+    },
     ImportTracker {
         tracker: Tracker,
         file: PathBuf,
@@ -106,7 +109,7 @@ where
     }
     if let Some(&first) = args.first()
         && !first.starts_with('-')
-        && !matches!(first, "serve" | "user" | "import")
+        && !matches!(first, "serve" | "user" | "import" | "backup" | "restore")
     {
         return Ok(Command::Unknown(first.to_string()));
     }
@@ -188,6 +191,12 @@ where
                 as_user,
             })
         }
+        ["backup", dir] if !dir.starts_with('-') => Ok(Command::Backup {
+            dir: PathBuf::from(dir),
+        }),
+        ["restore", dir] if !dir.starts_with('-') => Ok(Command::Restore {
+            dir: PathBuf::from(dir),
+        }),
         ["import", "jira", rest @ ..] => parse_tracker(Tracker::Jira, rest),
         ["import", "taiga", rest @ ..] => parse_tracker(Tracker::Taiga, rest),
         _ => Err(()),
@@ -235,6 +244,8 @@ usage: trib <command> [options]
 
 commands:
   serve                       run the server
+  backup                      copy the database and files into a new folder
+  restore                     put a backup back (stop the server first)
   user create                 make a user
   user reset-password         give a user a new temporary password or a sign-in link
   user deactivate             turn a user off
@@ -253,6 +264,21 @@ Runs migrations, then serves the wiki. Settings come from environment variables:
   TRIB_BASE_URL        public address; https:// makes the login cookie Secure
   TRIB_MAX_UPLOAD_MB   largest attachment (default 25)
   TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy";
+
+const BACKUP_USAGE: &str = "\
+usage: trib backup <dir>
+
+Copies the database and the files folder of TRIB_DATA_DIR into <dir>. It is safe while
+trib serve runs. <dir> must not exist yet, or be empty. Files are hard-linked where the
+file system allows it, so a backup on the same disk costs little space.
+Put the backup on another disk or machine to survive a disk failure.";
+
+const RESTORE_USAGE: &str = "\
+usage: trib restore <dir>
+
+Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve first: restore
+refuses while the server runs. The backup is checked before anything changes. The current
+database and files are moved to <data>/before-restore-<date>-<time>/, never deleted.";
 
 const USER_CREATE_USAGE: &str = "\
 usage: trib user create [--site-admin] [--display-name <name>] <username>
@@ -296,6 +322,8 @@ Imports tickets into a space where tickets are on.
 fn usage_for(words: &[&str]) -> &'static str {
     match words {
         ["serve", ..] => SERVE_USAGE,
+        ["backup", ..] => BACKUP_USAGE,
+        ["restore", ..] => RESTORE_USAGE,
         ["user", "create", ..] => USER_CREATE_USAGE,
         ["user", "reset-password", ..] => USER_RESET_USAGE,
         ["user", "deactivate", ..] => USER_DEACTIVATE_USAGE,
@@ -367,6 +395,8 @@ pub fn run() -> i32 {
                 1
             }
         },
+        Command::Backup { dir } => report_backup(&dir),
+        Command::Restore { dir } => report_restore(&dir),
         Command::ImportTracker {
             tracker,
             file,
@@ -421,6 +451,92 @@ fn read_password() -> Result<String, Box<dyn std::error::Error>> {
         return Err("passwords do not match".into());
     }
     Ok(first)
+}
+
+/// Prints the result and picks the exit code: 2 when the request was refused, 1 when it broke.
+fn finish<T>(result: Result<T, crate::store::backup::BackupError>, ok: impl FnOnce(T)) -> i32 {
+    use crate::store::backup::BackupError;
+    match result {
+        Ok(v) => {
+            ok(v);
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            if matches!(e, BackupError::Refused(_)) {
+                2
+            } else {
+                1
+            }
+        }
+    }
+}
+
+fn data_dir() -> Result<PathBuf, String> {
+    Config::from_env().map(|c| c.data_dir)
+}
+
+fn report_backup(dir: &std::path::Path) -> i32 {
+    let data = match data_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            return 1;
+        }
+    };
+    finish(crate::store::backup::backup(&data, dir), |s| {
+        println!(
+            "Backed up to {}: database {} KB, {} file{}{}.",
+            dir.display(),
+            s.db_bytes.div_ceil(1024),
+            s.files,
+            if s.files == 1 { "" } else { "s" },
+            if s.hard_linked && s.files > 0 {
+                " (hard-linked)"
+            } else {
+                ""
+            }
+        );
+        println!(
+            "To put it back: stop trib serve, then run `trib restore {}`.",
+            dir.display()
+        );
+    })
+}
+
+fn report_restore(dir: &std::path::Path) -> i32 {
+    let data = match data_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            return 1;
+        }
+    };
+    let now = api::now();
+    let stamp = format!(
+        "{}-{:02}{:02}{:02}",
+        crate::domain::tickets::sprints::date_from_days(now.div_euclid(86_400)).replace('-', ""),
+        now.rem_euclid(86_400) / 3600,
+        now.rem_euclid(3600) / 60,
+        now.rem_euclid(60)
+    );
+    finish(crate::store::backup::restore(&data, dir, &stamp), |s| {
+        println!(
+            "Restored {}: database {} KB, {} file{}.",
+            dir.display(),
+            s.db_bytes.div_ceil(1024),
+            s.files,
+            if s.files == 1 { "" } else { "s" }
+        );
+        match s.moved_to {
+            Some(p) => println!(
+                "The data that was here before is in {}. Delete it when you are sure.",
+                p.display()
+            ),
+            None => println!("There was no data here before."),
+        }
+        println!("Start trib serve again.");
+    })
 }
 
 fn open_db() -> Result<Db, Box<dyn std::error::Error>> {
@@ -718,6 +834,33 @@ mod tests {
         assert_eq!(parse_command(["trib", "bogus"]), unknown());
         assert_eq!(parse_command(["trib", "bogus", "--help"]), unknown());
         assert_eq!(parse_command(["trib", "bogus", "sub", "-h"]), unknown());
+    }
+
+    #[test]
+    fn parse_backup_and_restore() {
+        assert_eq!(
+            parse_command(["trib", "backup", "out"]),
+            Ok(Command::Backup { dir: "out".into() })
+        );
+        assert_eq!(
+            parse_command(["trib", "restore", "out"]),
+            Ok(Command::Restore { dir: "out".into() })
+        );
+        for args in [
+            vec!["trib", "backup"],
+            vec!["trib", "backup", "a", "b"],
+            vec!["trib", "restore", "--force"],
+        ] {
+            assert_eq!(parse_command(args), Err(()));
+        }
+        assert_eq!(
+            parse_command(["trib", "backup", "--help"]),
+            Ok(Command::Help(BACKUP_USAGE))
+        );
+        assert_eq!(
+            parse_command(["trib", "restore", "-h"]),
+            Ok(Command::Help(RESTORE_USAGE))
+        );
     }
 
     #[test]
