@@ -22,4 +22,7 @@ export const space = {
   recentHeading: (name) => `Recent changes in ${name}`,
   ticketsOff: 'Tickets are off in this space.',
   ticketsOn: 'Turn on tickets',
+  ticketsOnDone: (prefix) => `Tickets are on. The first key is ${prefix}-1.`,
+  openTickets: 'Open tickets',
+  ticketsOnFail: 'Tickets are still off. Check your connection and try again.',
 }

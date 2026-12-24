@@ -1,5 +1,9 @@
 <script>
   import Button from '../ui/Button.svelte'
+  import { api } from '../app/api.js'
+  import { go } from '../app/router.svelte.js'
+  import { markTicketsOn } from '../app/spaceTree.svelte.js'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { roles, space as t } from '../app/strings/spaces.js'
 
   // The generated overview (DESIGN 5.22). Recent changes load after the first paint, in their own chunk.
@@ -8,6 +12,28 @@
   let isAdmin = $derived(space.role === 'admin')
   let enc = $derived(encodeURIComponent(space.key))
   const recent = import('./SpaceRecent.svelte')
+
+  let turnedOn = $state(false)
+  let turning = $state(false)
+  let failed = $state(false)
+
+  // The same call as the switch in Space settings, Tickets; the toast says what the first key will be.
+  async function turnOn() {
+    turning = true
+    failed = false
+    const res = await api.put(`/api/spaces/${enc}/tickets/settings`, { enabled: true })
+    turning = false
+    if (!res.ok) {
+      failed = true
+      return
+    }
+    turnedOn = true
+    markTicketsOn(space.key)
+    pushToast({
+      message: t.ticketsOnDone(res.data.prefix ?? space.key.toUpperCase()),
+      action: { label: t.openTickets, onclick: () => go(`/s/${enc}/tickets`) },
+    })
+  }
 </script>
 
 <div class="home">
@@ -22,10 +48,11 @@
     <p class="description" data-empty={space.description ? undefined : 'true'}>
       {space.description || t.noDescription}
     </p>
-    {#if isAdmin && space.tickets_enabled === false}
+    {#if isAdmin && space.tickets_enabled === false && !turnedOn}
       <div class="tickets-off">
         <p class="tickets-off-text">{t.ticketsOff}</p>
-        <Button variant="secondary" href={`/s/${enc}/settings/tickets`}>{t.ticketsOn}</Button>
+        <Button variant="secondary" loading={turning} onclick={turnOn}>{t.ticketsOn}</Button>
+        {#if failed}<p class="tickets-off-text" role="alert">{t.ticketsOnFail}</p>{/if}
       </div>
     {/if}
   </header>

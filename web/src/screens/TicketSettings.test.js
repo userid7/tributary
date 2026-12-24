@@ -118,6 +118,24 @@ describe('Space settings: Tickets', () => {
     expect(sw.getAttribute('aria-checked')).toBe('true')
   })
 
+  it('shows the prefix the server chose as the field value once tickets are on', async () => {
+    open({
+      enabled: false,
+      prefix: null,
+      handler: (url, method, body) => {
+        if (method === 'PUT' && body?.enabled) {
+          state.enabled = true
+          state.prefix = 'ENG'
+        }
+      },
+    })
+    const field = await screen.findByLabelText('Ticket prefix')
+    expect(field.value).toBe('')
+    await fireEvent.click(await screen.findByRole('switch', { name: 'Tickets in this space' }))
+    await screen.findByRole('list', { name: 'Statuses' })
+    expect(screen.getByLabelText('Ticket prefix').value).toBe('ENG')
+  })
+
   it('shows the switch back off with a message when saving it fails', async () => {
     open({ enabled: false, prefix: null, handler: (url, method) => (method === 'PUT' ? json(500, { code: 'storage', message: 'x' }) : undefined) })
     const sw = await screen.findByRole('switch')

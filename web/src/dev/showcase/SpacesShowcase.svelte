@@ -37,7 +37,7 @@
   </div>
 
   <div class="group">
-    <h3>SpaceHome, admin, tickets off (Space settings in the header row, Turn on tickets)</h3>
+    <h3>SpaceHome, admin, tickets off (Space settings in the header row, Turn on tickets: in this showcase there is no server, so pressing it shows the failure line)</h3>
     <SpaceHome space={{ ...described, role: 'admin', tickets_enabled: false }} />
   </div>
 
