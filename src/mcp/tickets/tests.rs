@@ -35,6 +35,146 @@ fn fields(v: &Value) -> &Value {
 }
 
 #[tokio::test]
+async fn errors_say_what_to_do_next() {
+    let f = world(Role::Editor).await;
+    // list_tickets with an unknown status lists the valid ones, like create_ticket.
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "status": "Nope" }),
+    )
+    .await;
+    assert!(
+        failure(&bad).contains("Use one of: To do, In progress, In review, Done"),
+        "{bad}"
+    );
+    // An unknown person points to list_people, in create, update and list.
+    let bad = call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "T", "assignee": "nobody" }),
+    )
+    .await;
+    assert!(
+        failure(&bad)
+            .contains("There is no such person. Call list_people to see who is in the space."),
+        "{bad}"
+    );
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "assignee": "nobody" }),
+    )
+    .await;
+    assert!(failure(&bad).contains("Call list_people"), "{bad}");
+
+    // A parameter of the wrong type names the parameter and the type it needs.
+    let bad = call(&f, "read_page", json!({ "page_id": "abc" })).await;
+    assert_eq!(
+        failure(&bad),
+        "The page_id parameter must be an integer, not a string. Fix it and call read_page again."
+    );
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "limit": 2.5 }),
+    )
+    .await;
+    assert!(
+        failure(&bad).starts_with("The limit parameter must be an integer, not a number."),
+        "{bad}"
+    );
+    let bad = call(&f, "search", json!({ "query": ["a"] })).await;
+    assert!(
+        failure(&bad).starts_with("The query parameter must be a string, not a list."),
+        "{bad}"
+    );
+    // A null for an optional parameter is fine, and the right types still work.
+    let ok = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "limit": null, "q": "x" }),
+    )
+    .await;
+    assert_eq!(ok["result"]["isError"], false, "{ok}");
+}
+
+#[tokio::test]
+async fn an_agent_searches_and_lists_changes_with_ticket_keys() {
+    let f = world(Role::Editor).await;
+    f.db.write(|tx| {
+        let b = tx.user_by_name("bob")?.unwrap();
+        let new = tickets::NewTicket {
+            title: "Login fails".into(),
+            markdown: "Users cannot sign in".into(),
+            ..tickets::NewTicket::default()
+        };
+        tickets::create_ticket(tx, &b, "eng", new, &Client::web(None), 10)?;
+        crate::domain::pages::create_page(
+            tx,
+            &b,
+            "eng",
+            None,
+            "Login notes",
+            "How login works",
+            "",
+            &Client::web(None),
+            11,
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let res = call(&f, "search", json!({ "query": "login" })).await;
+    let hits = res["result"]["structuredContent"]["results"]
+        .as_array()
+        .unwrap();
+    let hit = |title: &str| hits.iter().find(|h| h["title"] == title).unwrap();
+    assert_eq!(hit("Login fails")["ticket_key"], "ENG-1", "{res}");
+    assert_eq!(
+        hit("Login fails")["url"],
+        "https://wiki.example.com/s/eng/t/1"
+    );
+    assert_eq!(hit("Login notes")["ticket_key"], Value::Null);
+    let page_url = hit("Login notes")["url"].as_str().unwrap();
+    assert!(
+        page_url.starts_with("https://wiki.example.com/s/eng/p/"),
+        "{page_url}"
+    );
+
+    let res = call(&f, "recent_changes", json!({ "space": "eng" })).await;
+    let changes = res["result"]["structuredContent"]["changes"]
+        .as_array()
+        .unwrap();
+    let change = |title: &str| {
+        changes
+            .iter()
+            .find(|c| c["page"]["title"] == title)
+            .unwrap()
+    };
+    assert_eq!(change("Login fails")["ticket_key"], "ENG-1", "{res}");
+    assert_eq!(
+        change("Login fails")["url"],
+        "https://wiki.example.com/s/eng/t/1"
+    );
+    assert_eq!(change("Login notes")["ticket_key"], Value::Null);
+    assert!(
+        change("Login notes")["url"]
+            .as_str()
+            .unwrap()
+            .contains("/p/")
+    );
+
+    // list_tickets rows link to the ticket screen too.
+    let res = call(&f, "list_tickets", json!({ "space_key": "eng" })).await;
+    assert_eq!(
+        res["result"]["structuredContent"]["tickets"][0]["url"],
+        "https://wiki.example.com/s/eng/t/1"
+    );
+}
+
+#[tokio::test]
 async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
     let f = world(Role::Editor).await;
 
@@ -52,10 +192,8 @@ async fn an_agent_creates_updates_reads_and_lists_tickets_by_name() {
     assert_eq!(fields(&made)["status"], "In progress");
     assert_eq!(fields(&made)["labels"], json!(["auth"]));
     let id = out["page_id"].as_i64().unwrap();
-    assert_eq!(
-        out["url"],
-        format!("https://wiki.example.com/s/eng/p/{id}-login-fails")
-    );
+    // The ticket screen, not the page path (which only redirects there).
+    assert_eq!(out["url"], "https://wiki.example.com/s/eng/t/1");
 
     // Update by key: status by name, clear a field, and the key mark lands in the history.
     let upd = call(

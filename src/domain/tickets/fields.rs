@@ -307,9 +307,7 @@ pub(super) fn check_value(
         FieldKind::User if !strict => raw.to_lowercase(),
         FieldKind::User => {
             let id = resolve_assignee(tx, actor, space, raw)?;
-            tx.user(id)?
-                .ok_or(bad("There is no such person."))?
-                .username
+            tx.user(id)?.ok_or(bad(super::NO_SUCH_PERSON))?.username
         }
     }))
 }

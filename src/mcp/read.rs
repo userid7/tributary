@@ -24,8 +24,6 @@ pub struct SearchParams {
     /// Maximum number of hits to return (1 to 50, default 10).
     #[schemars(with = "Option<i64>")]
     limit: Option<u32>,
-    /// Set true to skip spelling correction and search the words exactly as given.
-    exact: Option<bool>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -35,16 +33,18 @@ pub struct SearchHitItem {
     title: String,
     snippet: String,
     updated_at: i64,
+    /// The ticket key such as `ENG-42` when the hit is a ticket, else null.
+    ticket_key: Option<String>,
+    /// Link for people: the ticket screen for a ticket, the page otherwise.
+    url: String,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SearchOutput {
     results: Vec<SearchHitItem>,
     has_more: bool,
-    /// Set when no page had the words as typed and these results are for this corrected spelling.
-    corrected_query: Option<String>,
-    /// The query as given, set together with `corrected_query`.
-    original_query: Option<String>,
+    /// Set only when nothing matched the words as typed and a close spelling would match: search again with it. The query is never rewritten.
+    suggestion: Option<String>,
     /// True when no page has every word and these are pages with most of them.
     partial: bool,
 }
@@ -164,6 +164,10 @@ pub struct RecentChangeItem {
     via: Option<String>,
     summary: String,
     time: i64,
+    /// The ticket key such as `ENG-42` when the page is a ticket, else null.
+    ticket_key: Option<String>,
+    /// Link for people: the ticket screen for a ticket, the page otherwise.
+    url: String,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -253,10 +257,27 @@ fn build_level(
         .collect()
 }
 
+impl Wiki {
+    /// Link for people: the ticket screen for a ticket, the page otherwise.
+    fn link(
+        &self,
+        space_key: &str,
+        id: PageId,
+        slug: &str,
+        ticket: Option<&tickets::TicketRef>,
+    ) -> String {
+        let path = match ticket {
+            Some(t) => tickets::ticket_path(space_key, t.number),
+            None => pages::page_path(space_key, id, slug),
+        };
+        format!("{}{path}", self.base_url)
+    }
+}
+
 #[tool_router(router = read_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Search pages you can see by title and body text. Call this before create_page to check whether a page on the topic already exists, or to find page ids when you do not know the space or exact title. Returns plain-text snippets without markers. When no page has the words as typed, it retries with corrected spelling (corrected_query, original_query set) and then with pages that have most of the words (partial true).",
+        description = "Search pages you can see by title and body text. Call this before create_page to check whether a page on the topic already exists, or to find page ids when you do not know the space or exact title. Returns plain-text snippets without markers. Each hit has ticket_key (null for a page) and url (the ticket screen for a ticket). When no page has every word it returns pages that have most of them (partial true); when nothing matches at all it may set suggestion to a close spelling that would, and you can search again with it.",
         annotations(read_only_hint = true)
     )]
     async fn search(
@@ -276,7 +297,7 @@ impl Wiki {
                     params.space.as_deref(),
                     Some(limit),
                     None,
-                    params.exact.unwrap_or(false),
+                    true,
                 )
             })
             .await
@@ -287,6 +308,8 @@ impl Wiki {
                 .into_iter()
                 .map(|r| SearchHitItem {
                     id: r.id.0,
+                    url: self.link(&r.space_key, r.id, &r.slug, r.ticket.as_ref()),
+                    ticket_key: r.ticket.map(|t| t.key),
                     space: r.space_key,
                     title: r.title,
                     snippet: r.snippet.text,
@@ -294,8 +317,7 @@ impl Wiki {
                 })
                 .collect(),
             has_more: page.has_more,
-            corrected_query: page.corrected_query,
-            original_query: page.original_query,
+            suggestion: page.suggestion,
             partial: page.partial,
         }))
     }
@@ -465,6 +487,13 @@ impl Wiki {
                 .changes
                 .into_iter()
                 .map(|c| RecentChangeItem {
+                    url: self.link(
+                        &c.space_key,
+                        c.page_id,
+                        &c.slug,
+                        page.tickets.get(&c.page_id),
+                    ),
+                    ticket_key: page.tickets.get(&c.page_id).map(|t| t.key.clone()),
                     page: RecentChangePage {
                         id: c.page_id.0,
                         space: c.space_key,

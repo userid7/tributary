@@ -26,7 +26,6 @@ export const search = {
   errorTitle: 'Search failed.',
   error: 'Search failed. Your query is kept, try again.',
   retry: 'Try again',
-  showingFor: 'Showing results for',
-  searchInstead: (q) => `Search for ${q} instead`,
+  searchInstead: (q) => `Search for ${q} instead?`,
   partial: 'No page has all these words. Showing pages with most of them.',
 }

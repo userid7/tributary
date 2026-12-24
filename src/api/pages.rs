@@ -12,6 +12,7 @@ use super::attachments::attachment_json;
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::pages::{self, ConflictView, PageView};
+use crate::domain::tickets::TicketRef;
 use crate::domain::{Error, PageId};
 use crate::store::{RecentChange, TrashEntry, VersionMeta};
 
@@ -462,7 +463,7 @@ pub struct RecentParams {
     cursor: Option<String>,
 }
 
-fn recent_change_json(c: &RecentChange) -> Value {
+fn recent_change_json(c: &RecentChange, ticket: Option<&TicketRef>) -> Value {
     json!({
         "page_id": c.page_id.0,
         "slug": c.slug,
@@ -474,6 +475,7 @@ fn recent_change_json(c: &RecentChange) -> Value {
         "via": c.via,
         "at": c.at,
         "summary": c.summary,
+        "ticket": super::search::ticket_json(ticket),
     })
 }
 
@@ -497,7 +499,7 @@ pub async fn recent(
         .await
     {
         Ok(page) => Json(json!({
-            "changes": page.changes.iter().map(recent_change_json).collect::<Vec<_>>(),
+            "changes": page.changes.iter().map(|c| recent_change_json(c, page.tickets.get(&c.page_id))).collect::<Vec<_>>(),
             "next_cursor": page.next_cursor,
         }))
         .into_response(),

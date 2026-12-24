@@ -32,6 +32,7 @@
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
   import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
   import SearchShowcase from './showcase/SearchShowcase.svelte'
+  import SearchLinkingShowcase from './showcase/SearchLinkingShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
@@ -247,6 +248,7 @@
   <ObsidianShowcase />
   <MermaidEditorShowcase />
   <SearchShowcase />
+  <SearchLinkingShowcase />
   <HistoryShowcase />
   <TrashShowcase />
   <SpaceTrashShowcase />

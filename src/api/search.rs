@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::auth::AuthUser;
 use super::{AppState, error_response};
 use crate::domain::search::{self, CommentSearchResult, HighlightRange, SearchResult};
+use crate::domain::tickets::TicketRef;
 use crate::store::TitleHit;
 
 #[derive(Deserialize)]
@@ -18,8 +19,6 @@ pub struct SearchParams {
     space: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
-    /// `exact=1` turns spelling correction off (the "search for what I typed" link).
-    exact: Option<String>,
 }
 
 fn ranges_json(ranges: &[HighlightRange]) -> Vec<Value> {
@@ -27,6 +26,14 @@ fn ranges_json(ranges: &[HighlightRange]) -> Vec<Value> {
         .iter()
         .map(|r| json!({ "start": r.start, "end": r.end }))
         .collect()
+}
+
+/// `{key, number, type}` of a ticket, null for a page.
+pub(super) fn ticket_json(t: Option<&TicketRef>) -> Value {
+    t.map_or(
+        Value::Null,
+        |t| json!({ "key": t.key, "number": t.number, "type": t.kind.as_str() }),
+    )
 }
 
 fn result_json(r: &SearchResult) -> Value {
@@ -47,6 +54,7 @@ fn result_json(r: &SearchResult) -> Value {
         "updated_by": r.updated_by,
         "updated_via": r.updated_via,
         "updated_at": r.updated_at,
+        "ticket": ticket_json(r.ticket.as_ref()),
     })
 }
 
@@ -72,10 +80,6 @@ pub async fn query(
     match st
         .db
         .read(move |tx| {
-            let exact = params
-                .exact
-                .as_deref()
-                .is_some_and(|v| !matches!(v, "" | "0" | "false"));
             search::search_with_comments(
                 tx,
                 &user,
@@ -83,7 +87,7 @@ pub async fn query(
                 params.space.as_deref(),
                 params.limit,
                 params.offset,
-                exact,
+                true,
             )
         })
         .await
@@ -91,8 +95,7 @@ pub async fn query(
         Ok(res) => Json(json!({
             "results": res.pages.results.iter().map(result_json).collect::<Vec<_>>(),
             "has_more": res.pages.has_more,
-            "corrected_query": res.pages.corrected_query,
-            "original_query": res.pages.original_query,
+            "suggestion": res.pages.suggestion,
             "partial": res.pages.partial,
             "comments": res.comments.iter().map(comment_result_json).collect::<Vec<_>>(),
         }))
@@ -249,35 +252,30 @@ mod tests {
             assert_eq!(res.status(), StatusCode::CREATED);
         }
 
-        // Normal hit: the new fields are present and empty.
+        // Normal hit: no suggestion.
         let ok = get_json(&app, &bob, "/api/search?q=deployment").await;
-        assert_eq!(ok["corrected_query"], Value::Null);
-        assert_eq!(ok["original_query"], Value::Null);
+        assert_eq!(ok["suggestion"], Value::Null);
         assert_eq!(ok["partial"], false);
 
-        // Typo: corrected results carry both texts; exact=1 turns it off.
+        // Typo: the words as typed are searched (nothing), the spelling is only offered.
         let fixed = get_json(&app, &bob, "/api/search?q=deploymnet").await;
-        assert_eq!(fixed["results"][0]["title"], "Deployment guide");
-        assert_eq!(fixed["corrected_query"], "deployment");
-        assert_eq!(fixed["original_query"], "deploymnet");
+        assert_eq!(fixed["results"], json!([]));
+        assert_eq!(fixed["suggestion"], "deployment");
         assert_eq!(fixed["partial"], false);
-        let exact = get_json(&app, &bob, "/api/search?q=deploymnet&exact=1").await;
-        assert_eq!(exact["results"], json!([]));
-        assert_eq!(exact["corrected_query"], Value::Null);
 
         // Missing words: pages with most of them, flagged partial.
         let part = get_json(&app, &bob, "/api/search?q=what+is+the+rollback+unicorn").await;
         assert_eq!(part["partial"], true);
         assert_eq!(part["results"][0]["title"], "Deployment guide");
-        assert_eq!(part["corrected_query"], Value::Null);
+        assert_eq!(part["suggestion"], Value::Null);
 
         // Bob cannot see hr: its word is never suggested, even for a near miss.
         let hidden = get_json(&app, &bob, "/api/search?q=zephyrquarz").await;
         assert_eq!(hidden["results"], json!([]));
-        assert_eq!(hidden["corrected_query"], Value::Null);
+        assert_eq!(hidden["suggestion"], Value::Null);
         assert_eq!(hidden["partial"], false);
         let seen = get_json(&app, &alice, "/api/search?q=zephyrquarz").await;
-        assert_eq!(seen["corrected_query"], "zephyrquartz");
+        assert_eq!(seen["suggestion"], "zephyrquartz");
     }
 
     #[tokio::test]

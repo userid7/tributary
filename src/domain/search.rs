@@ -1,7 +1,7 @@
 //! Full-text search across pages in visible spaces (SPEC sections 8 and 10).
 //! Sync and I/O free.
 
-use crate::domain::tickets;
+use crate::domain::tickets::{self, TicketRef};
 use crate::domain::{CommentId, PageId, Result};
 use crate::store::{CommentSearchQuery, RecentQuery, SearchQuery, TitleHit, TitleQuery, Tx, User};
 
@@ -42,16 +42,17 @@ pub struct SearchResult {
     pub updated_by: String,
     pub updated_via: Option<String>,
     pub updated_at: i64,
+    /// Set when the page is a ticket.
+    pub ticket: Option<TicketRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchPage {
     pub results: Vec<SearchResult>,
     pub has_more: bool,
-    /// Set when the words as typed had no hits and these results are for the spelling-corrected text.
-    pub corrected_query: Option<String>,
-    /// The query as typed, set together with `corrected_query`.
-    pub original_query: Option<String>,
+    /// Set only when nothing matched the words as typed (not even partly) and a close spelling
+    /// would. The results stay empty: the reader chooses to search for it.
+    pub suggestion: Option<String>,
     /// True when no page has every word and these are pages with most of them.
     pub partial: bool,
 }
@@ -77,8 +78,7 @@ impl SearchPage {
         Self {
             results: Vec::new(),
             has_more: false,
-            corrected_query: None,
-            original_query: None,
+            suggestion: None,
             partial: false,
         }
     }
@@ -195,14 +195,108 @@ pub fn extract_highlights(marked: &str) -> HighlightedText {
     HighlightedText { text, ranges }
 }
 
-/// A snippet as plain text: `**`, `__`, backticks and link syntax (`[text](url)`, `![alt](url)`,
-/// `[[Title]]`) are removed and the link text stays. Markers are single characters that are never
-/// dropped, so highlight ranges computed afterwards still line up.
-/// shortcut: `__` is dropped even in `__init__`, and a link cut by the snippet window leaves its
-/// tail; upgrade by parsing the Markdown if either shows up in real snippets.
+/// A snippet as plain text (review2 n8): Markdown syntax is removed and the words stay. Per line:
+/// code fence lines, table separator rows and rules go; heading `#`, quote `>`, list bullets, task
+/// boxes and table pipes go. Inline: backticks, `**`, `__`, `~~`, a single `*` or `_` that opens or
+/// closes a word, `[text](url)` (the text stays), `![alt](url)` and `[[Title]]`. Whitespace runs
+/// shrink to one space. Markers are single characters that are never dropped, so highlight ranges
+/// computed afterwards still line up.
+/// shortcut: `__` is dropped even in `__init__`, a link cut by the snippet window leaves its tail,
+/// and the text of a code block is treated as prose; upgrade by parsing the Markdown if any of
+/// these shows up in real snippets.
 fn strip_markdown(marked: &str) -> String {
     let c: Vec<char> = marked.chars().collect();
     let mut drop = vec![false; c.len()];
+    let mut start = 0;
+    for line in c.split(|ch| *ch == '\n') {
+        strip_line(line, &mut drop[start..start + line.len()]);
+        start += line.len() + 1;
+    }
+    strip_inline(&c, &mut drop);
+    let mut out = String::with_capacity(marked.len());
+    for ch in c.iter().zip(&drop).filter(|(_, d)| !**d).map(|(ch, _)| *ch) {
+        let ch = if ch.is_whitespace() { ' ' } else { ch };
+        if ch != ' ' || !(out.is_empty() || out.ends_with(' ')) {
+            out.push(ch);
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+fn is_mark(ch: char) -> bool {
+    ch == MARK_START || ch == MARK_END
+}
+
+/// Marks the line-level syntax of one line for removal.
+fn strip_line(l: &[char], drop: &mut [bool]) {
+    let Some(first) = l.iter().position(|ch| !ch.is_whitespace()) else {
+        return;
+    };
+    let last = l
+        .iter()
+        .rposition(|ch| !ch.is_whitespace())
+        .unwrap_or(first);
+    let rest = &l[first..];
+    // A code fence, a table separator (`|---|:--:|`) or a rule (`---`): the whole line goes.
+    let fence = rest.starts_with(&['`', '`', '`']) || rest.starts_with(&['~', '~', '~']);
+    let rule = rest.contains(&'-')
+        && rest
+            .iter()
+            .all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'));
+    if fence || rule {
+        for (d, ch) in drop.iter_mut().zip(l) {
+            *d = !is_mark(*ch);
+        }
+        return;
+    }
+    // A table row: the pipes go, the cell text stays.
+    if l[first] == '|' || l[last] == '|' {
+        for (d, ch) in drop.iter_mut().zip(l) {
+            *d |= *ch == '|';
+        }
+        return;
+    }
+    let mut at = first;
+    while l.get(at) == Some(&'>') {
+        drop[at] = true;
+        at += 1;
+        while l.get(at) == Some(&' ') {
+            at += 1;
+        }
+    }
+    let hashes = l[at..].iter().take_while(|ch| **ch == '#').count();
+    if (1..=6).contains(&hashes) && l.get(at + hashes).is_none_or(|ch| ch.is_whitespace()) {
+        drop[at..at + hashes].fill(true);
+        return;
+    }
+    let digits = l[at..].iter().take_while(|ch| ch.is_ascii_digit()).count();
+    let marker = match l.get(at + digits) {
+        Some('-' | '*' | '+') if digits == 0 => 1,
+        Some('.' | ')') if digits > 0 => digits + 1,
+        _ => return,
+    };
+    if l.get(at + marker) != Some(&' ') {
+        return;
+    }
+    drop[at..at + marker].fill(true);
+    let boxed = at + marker + l[at + marker..].iter().take_while(|ch| **ch == ' ').count();
+    if let Some(['[', ' ' | 'x' | 'X', ']']) = l.get(boxed..boxed + 3) {
+        drop[boxed..boxed + 3].fill(true);
+    }
+}
+
+/// The nearest character on one side of `i` that is not a highlight marker.
+fn beside(c: &[char], i: usize, before: bool) -> Option<char> {
+    if before {
+        c[..i].iter().rev().copied().find(|ch| !is_mark(*ch))
+    } else {
+        c[i + 1..].iter().copied().find(|ch| !is_mark(*ch))
+    }
+}
+
+/// Marks inline syntax for removal: code ticks, emphasis, links, images and wiki link brackets.
+fn strip_inline(c: &[char], drop: &mut [bool]) {
     let mut i = 0;
     while i < c.len() {
         let ch = c[i];
@@ -224,21 +318,24 @@ fn strip_markdown(marked: &str) -> String {
             i = end;
             continue;
         }
-        let doubled = matches!(ch, '*' | '_' | '[' | ']') && c.get(i + 1) == Some(&ch);
-        if doubled {
+        if matches!(ch, '*' | '_' | '~' | '[' | ']') && c.get(i + 1) == Some(&ch) {
             drop[i] = true;
             drop[i + 1] = true;
             i += 2;
             continue;
         }
-        drop[i] = ch == '`';
+        if matches!(ch, '*' | '_') {
+            // A lone one that starts or ends a word is emphasis; `snake_case` and `2*3` stay.
+            let (prev, next) = (beside(c, i, true), beside(c, i, false));
+            let space = |x: Option<char>| x.is_none_or(char::is_whitespace);
+            let opens = space(prev) && !space(next);
+            let closes =
+                !space(prev) && (space(next) || next.is_some_and(|x| x.is_ascii_punctuation()));
+            drop[i] |= opens || closes;
+        }
+        drop[i] |= ch == '`';
         i += 1;
     }
-    c.iter()
-        .zip(&drop)
-        .filter(|(_, d)| !**d)
-        .map(|(ch, _)| ch)
-        .collect()
 }
 
 /// `extract_highlights` for a page or comment snippet, as plain text.
@@ -248,7 +345,7 @@ fn snippet_highlights(marked: &str) -> HighlightedText {
 
 /// Searches live pages in spaces visible to `actor`. Title matches rank first.
 /// Deactivated users and empty/punctuation-only queries return no results.
-/// When no page has every word, falls back to a spelling correction, then to pages with most of the words.
+/// When no page has every word, falls back to pages with most of them; with nothing at all, to a spelling suggestion.
 #[cfg(test)]
 pub fn search(
     tx: &mut dyn Tx,
@@ -258,10 +355,10 @@ pub fn search(
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<SearchPage> {
-    search_with(tx, actor, query, space_key, limit, offset, false)
+    search_with(tx, actor, query, space_key, limit, offset, true)
 }
 
-/// `search` with `exact` set to skip spelling correction (the "search for what I typed" link).
+/// `search` with `suggest` false to skip the "did you mean" lookup. Search never rewrites the query.
 /// A query that is exactly a ticket key (`ENG-42`) puts that ticket first.
 pub fn search_with(
     tx: &mut dyn Tx,
@@ -270,9 +367,9 @@ pub fn search_with(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchPage> {
-    let mut page = search_pages(tx, actor, query, space_key, limit, offset, exact)?;
+    let mut page = search_pages(tx, actor, query, space_key, limit, offset, suggest)?;
     if offset.unwrap_or(0) == 0
         && let Some(hit) = ticket_hit(tx, actor, query, space_key)?
     {
@@ -281,6 +378,11 @@ pub fn search_with(
         let max = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
         page.has_more |= page.results.len() > max;
         page.results.truncate(max);
+    }
+    let ids: Vec<PageId> = page.results.iter().map(|r| r.id).collect();
+    let refs = tickets::ticket_refs(tx, &ids)?;
+    for r in &mut page.results {
+        r.ticket = refs.get(&r.id).cloned();
     }
     Ok(page)
 }
@@ -316,13 +418,17 @@ fn ticket_hit(
         space_key: view.space.key,
         space_name: view.space.name,
         snippet: HighlightedText {
-            text: strip_markdown(&page.body).chars().take(160).collect(),
+            text: strip_markdown(&page.body.chars().take(1000).collect::<String>())
+                .chars()
+                .take(160)
+                .collect(),
             ranges: Vec::new(),
         },
         version: page.version,
         updated_by,
         updated_via: page.updated_via,
         updated_at: page.updated_at,
+        ticket: None,
     }))
 }
 
@@ -333,7 +439,7 @@ fn search_pages(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchPage> {
     if actor.deactivated_at.is_some() {
         return Ok(SearchPage::empty());
@@ -351,16 +457,17 @@ fn search_pages(
         offset: offset.unwrap_or(0),
     };
 
-    let page = run(tx, &args, fts_expr, Vec::new())?;
+    let mut page = run(tx, &args, fts_expr, Vec::new())?;
     // Fallbacks run only for a first page with no hits, so a normal search costs nothing extra.
     if !page.results.is_empty() || args.offset > 0 {
         return Ok(page);
     }
-    if !exact && let Some(p) = spelling_fallback(tx, &args, query)? {
-        return Ok(p);
-    }
     if let Some(p) = partial_fallback(tx, &args, query)? {
         return Ok(p);
+    }
+    // Only when the typed words found nothing at all: offer a spelling, never apply it.
+    if suggest {
+        page.suggestion = spelling_suggestion(tx, &args, query)?;
     }
     Ok(page)
 }
@@ -374,10 +481,10 @@ pub fn search_with_comments(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchWithComments> {
     if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() {
-        let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
+        let pages = search_with(tx, actor, query, space_key, limit, offset, suggest)?;
         return Ok(SearchWithComments {
             pages,
             comments: Vec::new(),
@@ -403,7 +510,7 @@ pub fn search_with_comments(
         space_key: space_filter,
         limit: comment_limit,
     })?;
-    // A comment that has the words as typed counts as a hit: no "did you mean" then.
+    // A comment that has the words as typed counts as a hit: no suggestion then.
     let pages = search_with(
         tx,
         actor,
@@ -411,7 +518,7 @@ pub fn search_with_comments(
         space_key,
         limit,
         offset,
-        exact || !hits.is_empty(),
+        suggest && hits.is_empty(),
     )?;
     let comments = hits
         .into_iter()
@@ -470,6 +577,7 @@ fn run(
                 updated_by: h.updated_by_name,
                 updated_via: h.updated_via,
                 updated_at: h.updated_at,
+                ticket: None,
             }
         })
         .collect();
@@ -536,10 +644,10 @@ fn near_words(tx: &mut dyn Tx, word: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Fixes words that are in no page, then searches again. The corrected words are matched exactly
-/// (no prefix, no stem), so a hit proves the suggested word itself is in a page the reader can see:
-/// a word that only a hidden space has is never suggested.
-fn spelling_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<SearchPage>> {
+/// Fixes words that are in no page and checks the result with a search. The corrected words are
+/// matched exactly (no prefix, no stem), so a hit proves the suggested word itself is in a page the
+/// reader can see: a word that only a hidden space has is never suggested.
+fn spelling_suggestion(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<String>> {
     let terms = tokenize(query);
     // Per word: the word itself, or its close words when no page has it.
     let mut options: Vec<(Vec<String>, bool)> = Vec::with_capacity(terms.len());
@@ -581,17 +689,9 @@ fn spelling_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let mut page = run(tx, args, expr, Vec::new())?;
-        if !page.results.is_empty() {
-            page.corrected_query = Some(
-                words
-                    .iter()
-                    .map(|w| w.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-            page.original_query = Some(query.to_string());
-            return Ok(Some(page));
+        if !run(tx, args, expr, Vec::new())?.results.is_empty() {
+            let words: Vec<&str> = words.iter().map(|w| w.as_str()).collect();
+            return Ok(Some(words.join(" ")));
         }
     }
     Ok(None)
@@ -1204,7 +1304,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_hit_search_corrects_typos_and_exact_turns_it_off() {
+    fn zero_hit_search_suggests_a_spelling_and_never_applies_it() {
         block_on(async {
             let (db, _alice, bob) = forgiving_world().await;
             let b = bob.clone();
@@ -1212,49 +1312,98 @@ mod tests {
                 .read(move |tx| search(tx, &b, "deploymnet", None, None, None))
                 .await
                 .unwrap();
-            assert_eq!(page.results[0].title, "Deployment guide");
-            assert_eq!(page.corrected_query.as_deref(), Some("deployment"));
-            assert_eq!(page.original_query.as_deref(), Some("deploymnet"));
-            assert!(!page.partial);
+            assert!(page.results.is_empty() && !page.partial);
+            assert_eq!(page.suggestion.as_deref(), Some("deployment"));
 
-            // One typo among good words; a word that is fine stays as typed.
+            // Every word misspelt: both are fixed in the suggestion.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "monitring alertng", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty());
+            assert_eq!(page.suggestion.as_deref(), Some("monitoring alerting"));
+
+            // One good word still finds its pages (partly): shown as they are, nothing suggested.
             let b = bob.clone();
             let page = db
                 .read(move |tx| search(tx, &b, "monitring alerting", None, None, None))
                 .await
                 .unwrap();
+            assert!(page.partial && page.suggestion.is_none());
             assert_eq!(page.results[0].title, "Disk alerts");
-            assert_eq!(page.corrected_query.as_deref(), Some("monitoring alerting"));
 
-            let b = bob.clone();
-            let page = db
-                .read(move |tx| search_with(tx, &b, "deploymnet", None, None, None, true))
-                .await
-                .unwrap();
-            assert!(page.results.is_empty() && page.corrected_query.is_none());
-
-            // A normal hit is returned as is.
+            // Searching the suggestion finds the page, and has no suggestion of its own.
             let b = bob.clone();
             let page = db
                 .read(move |tx| search(tx, &b, "deployment", None, None, None))
                 .await
                 .unwrap();
-            assert!(page.corrected_query.is_none() && !page.partial);
+            assert_eq!(page.results[0].title, "Deployment guide");
+            assert!(page.suggestion.is_none() && !page.partial);
+
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search_with(tx, &b, "deploymnet", None, None, None, false))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty() && page.suggestion.is_none());
         });
     }
 
     #[test]
-    fn a_comment_hit_for_the_typed_words_stops_the_correction() {
+    fn real_words_keep_their_own_results_and_are_never_replaced() {
+        block_on(async {
+            let (db, alice, _bob) = forgiving_world().await;
+            let a = alice.clone();
+            db.write(move |tx| {
+                for (title, body) in [
+                    ("Review process", "Please read the notes before the review."),
+                    ("Release notes", "Please check the place where files go."),
+                ] {
+                    create_page(tx, &a, "eng", None, title, body, "", &Client::web(None), 30)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+            for q in ["please", "review", "please review", "please check"] {
+                let a = alice.clone();
+                let page = db
+                    .read(move |tx| search(tx, &a, q, None, None, None))
+                    .await
+                    .unwrap();
+                assert!(!page.results.is_empty(), "{q}");
+                assert!(page.suggestion.is_none(), "{q}");
+            }
+            // No page has both words: pages with one of them are shown as they are.
+            let a = alice.clone();
+            let page = db
+                .read(move |tx| search(tx, &a, "please rollback", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.partial && page.suggestion.is_none());
+        });
+    }
+
+    #[test]
+    fn a_comment_hit_for_the_typed_words_stops_the_suggestion() {
         block_on(async {
             let (db, _alice, bob) = forgiving_world().await;
             let b = bob.clone();
             let page = db
-                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, true))
                 .await
                 .unwrap();
-            assert_eq!(page.pages.corrected_query.as_deref(), Some("deployment"));
-            let id = page.pages.results[0].id;
+            assert_eq!(page.pages.suggestion.as_deref(), Some("deployment"));
             let b = bob.clone();
+            let id = db
+                .read(move |tx| {
+                    let eng = tx.space_id_by_key("eng")?.unwrap();
+                    Ok(tx.page_by_title(eng, "Deployment guide")?.unwrap().id)
+                })
+                .await
+                .unwrap();
             db.write(move |tx| {
                 crate::domain::comments::create_comment(
                     tx,
@@ -1272,11 +1421,11 @@ mod tests {
             .unwrap();
             let b = bob.clone();
             let page = db
-                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, true))
                 .await
                 .unwrap();
             assert_eq!(page.comments.len(), 1);
-            assert!(page.pages.corrected_query.is_none() && page.pages.original_query.is_none());
+            assert!(page.pages.suggestion.is_none());
         });
     }
 
@@ -1296,13 +1445,50 @@ mod tests {
         );
         let hl = snippet_highlights(&marked);
         assert_eq!(hl.text, "check this one 🚀 x");
+        assert_eq!(words(&hl), ["check", "this", "x"]);
+    }
+
+    fn words(hl: &HighlightedText) -> Vec<String> {
         let utf16: Vec<u16> = hl.text.encode_utf16().collect();
-        let got: Vec<String> = hl
-            .ranges
+        hl.ranges
             .iter()
             .map(|r| String::from_utf16(&utf16[r.start..r.end]).unwrap())
-            .collect();
-        assert_eq!(got, ["check", "this", "x"]);
+            .collect()
+    }
+
+    #[test]
+    fn snippets_drop_headings_tables_list_markers_and_fences() {
+        assert_eq!(
+            strip_markdown("## Problem\nThe login fails.\n## Steps\n1. Open it\n2) Click"),
+            "Problem The login fails. Steps Open it Click"
+        );
+        assert_eq!(
+            strip_markdown("| a | b |\n|---|:--:|\n| 1 | 2 |"),
+            "a b 1 2"
+        );
+        assert_eq!(
+            strip_markdown("- [x] done\n- [ ] todo\n  * plain\n+ [X] again"),
+            "done todo plain again"
+        );
+        assert_eq!(
+            strip_markdown("```mermaid\nflowchart LR\n```\n---\n> quoted **text**"),
+            "flowchart LR quoted text"
+        );
+        // Emphasis marks go; `snake_case`, `2*3` and `a - b` stay.
+        assert_eq!(
+            strip_markdown("*one* _two_ ~~gone~~ snake_case 2*3 a - b # not a heading"),
+            "one two gone snake_case 2*3 a - b # not a heading"
+        );
+    }
+
+    #[test]
+    fn highlights_survive_the_removal_of_block_syntax() {
+        let marked = format!(
+            "## {MARK_START}Problem{MARK_END}\n| {MARK_START}login{MARK_END} | b |\n- [ ] *{MARK_START}fix{MARK_END}* it"
+        );
+        let hl = snippet_highlights(&marked);
+        assert_eq!(hl.text, "Problem login b fix it");
+        assert_eq!(words(&hl), ["Problem", "login", "fix"]);
     }
 
     #[test]
@@ -1323,7 +1509,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert!(page.partial && page.corrected_query.is_none());
+            assert!(page.partial && page.suggestion.is_none());
             assert_eq!(page.results.len(), 2);
             // Only stopwords: nothing to search.
             let b = bob.clone();
@@ -1347,7 +1533,7 @@ mod tests {
                     .await
                     .unwrap();
                 assert!(page.results.is_empty(), "{q}");
-                assert!(page.corrected_query.is_none() && !page.partial, "{q}");
+                assert!(page.suggestion.is_none() && !page.partial, "{q}");
             }
             // Mixed with a visible word, the partial fallback still shows only visible pages.
             let b = bob.clone();
@@ -1357,12 +1543,12 @@ mod tests {
                 .unwrap();
             assert!(page.partial);
             assert!(page.results.iter().all(|r| r.space_key == "eng"));
-            // Alice can see hr, so the same typo is corrected for her.
+            // Alice can see hr, so the same typo is suggested to her.
             let page = db
                 .read(move |tx| search(tx, &alice, "zephyrquarz", None, None, None))
                 .await
                 .unwrap();
-            assert_eq!(page.corrected_query.as_deref(), Some("zephyrquartz"));
+            assert_eq!(page.suggestion.as_deref(), Some("zephyrquartz"));
         });
     }
 

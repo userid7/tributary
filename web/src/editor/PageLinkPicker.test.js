@@ -28,12 +28,16 @@ const typeAt = (editor, text) => editor.chain().focus('end').insertContent(text)
 
 describe('Editor [[ page picker', () => {
   let calls
+  let searchHits
   beforeEach(() => {
     clearTreeCache()
     calls = []
+    searchHits = []
     globalThis.fetch = vi.fn(async (url) => {
       calls.push(url)
-      return url === '/api/spaces/eng/tree' ? json(200, { pages: tree }) : json(404, { code: 'not_found', message: 'x' })
+      if (url === '/api/spaces/eng/tree') return json(200, { pages: tree })
+      if (String(url).startsWith('/api/search?q=')) return json(200, { results: searchHits, has_more: false, comments: [] })
+      return json(404, { code: 'not_found', message: 'x' })
     })
   })
 
@@ -109,5 +113,45 @@ describe('Editor [[ page picker', () => {
     typeAt(editor, '[[')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(calls).toEqual([])
+  })
+
+  // Review2 n6: tickets are offered after the pages and insert [[KEY]].
+  const hit = (id, title, number, type, extra = {}) => ({ id, slug: 'x', title, title_ranges: [], space: { key: 'eng', name: 'Eng' }, ticket: { key: `ENG-${number}`, number, type }, ...extra })
+
+  it('lists matching tickets after the pages, with type icon and key, and inserts [[KEY]]', async () => {
+    searchHits = [hit(30, 'Review the login flow', 7, 'bug'), { id: 31, title: 'A page', ticket: null }]
+    const { editor, surface } = await open()
+    typeAt(editor, '[[rev')
+    const list = await screen.findByRole('listbox', { name: toolbar.pageLinkList })
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2), { timeout: 3000 })
+    const rows = within(list).getAllByRole('option')
+    expect(rows[0].textContent).toContain('Review checklist')
+    expect(rows[1].textContent).toContain('ENG-7')
+    expect(rows[1].textContent).toContain('Review the login flow')
+    expect(within(rows[1]).getByRole('img', { name: 'Bug' })).toBeTruthy()
+    expect(within(list).getByText('Tickets')).toBeTruthy()
+    expect(calls.some((u) => String(u).startsWith('/api/search?q=rev&space=eng'))).toBe(true)
+    await fireEvent.keyDown(surface, { key: 'ArrowDown' })
+    await fireEvent.keyDown(surface, { key: 'Enter' })
+    await waitFor(() => expect(editor.getMarkdown().trim()).toBe('See [[ENG-7]]'))
+  })
+
+  it('finds a ticket by the key typed after [[ when no page matches', async () => {
+    searchHits = [hit(30, 'Fix login', 7, 'task')]
+    const { editor } = await open()
+    typeAt(editor, '[[ENG-7')
+    const row = await screen.findByRole('option', { name: /ENG-7/ }, { timeout: 3000 })
+    await fireEvent.click(row)
+    await waitFor(() => expect(editor.getMarkdown().trim()).toBe('See [[ENG-7]]'))
+  })
+
+  it('asks no ticket search for an empty query, and keeps the pages when the search fails', async () => {
+    const { editor } = await open()
+    typeAt(editor, '[[')
+    await screen.findByRole('listbox')
+    expect(calls.some((u) => String(u).startsWith('/api/search'))).toBe(false)
+    globalThis.fetch = vi.fn(async (url) => (url === '/api/spaces/eng/tree' ? json(200, { pages: tree }) : json(500, { code: 'internal', message: 'x' })))
+    typeAt(editor, 'run')
+    await waitFor(() => expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Runbooks']))
   })
 })

@@ -26,7 +26,8 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
-    Implementation, InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
+    Implementation, InitializeRequestParams, InitializeResult, JsonObject, ServerCapabilities,
+    ServerConfig, Tool,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
@@ -92,6 +93,12 @@ impl ServerHandler for Wiki {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let known = self.tool_router.has_route(&request.name);
+        if let Some(tool) = self.tool_router.get(&request.name)
+            && let Some(args) = &request.arguments
+            && let Some(message) = wrong_type(tool, args)
+        {
+            return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
+        }
         let ctx = ToolCallContext::new(self, request, context);
         match self.tool_router.call(ctx).await {
             Err(e)
@@ -202,6 +209,55 @@ fn client_label(name: &str, version: &str) -> String {
         "" => name,
         v => format!("{name} {v}"),
     }
+}
+
+/// A short message for the first argument whose JSON type the tool's schema does not allow, such as
+/// a string where `page_id` is an integer. (rmcp's own message names no parameter.)
+fn wrong_type(tool: &Tool, args: &JsonObject) -> Option<String> {
+    let props = tool.input_schema.get("properties")?.as_object()?;
+    args.iter().find_map(|(name, value)| {
+        let allowed = props.get(name)?.get("type")?;
+        let allowed: Vec<&str> = match allowed {
+            serde_json::Value::String(s) => vec![s.as_str()],
+            serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect(),
+            _ => return None,
+        };
+        let got = match value {
+            serde_json::Value::Null => "null",
+            serde_json::Value::Bool(_) => "boolean",
+            serde_json::Value::Number(n) if n.is_i64() || n.is_u64() => "integer",
+            serde_json::Value::Number(_) => "number",
+            serde_json::Value::String(_) => "string",
+            serde_json::Value::Array(_) => "array",
+            serde_json::Value::Object(_) => "object",
+        };
+        if allowed
+            .iter()
+            .any(|a| *a == got || (*a == "number" && got == "integer"))
+        {
+            return None;
+        }
+        let words = |t: &str| match t {
+            "integer" => "an integer",
+            "number" => "a number",
+            "string" => "a string",
+            "boolean" => "a boolean",
+            "array" => "a list",
+            "null" => "null",
+            _ => "an object",
+        };
+        let want: Vec<&str> = allowed
+            .iter()
+            .filter(|a| **a != "null")
+            .map(|a| words(a))
+            .collect();
+        Some(format!(
+            "The {name} parameter must be {}, not {}. Fix it and call {} again.",
+            want.join(" or "),
+            words(got),
+            tool.name
+        ))
+    })
 }
 
 /// Domain errors for a tool. `call_tool` turns them into `isError` results. The text is for the

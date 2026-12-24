@@ -1,16 +1,26 @@
 <script>
   import ActorLine from './ActorLine.svelte'
+  import TicketKey from './TicketKey.svelte'
+  import TicketTypeIcon from './TicketTypeIcon.svelte'
   import { session } from '../app/session.svelte.js'
   import { recent as t } from '../app/strings/recent.js'
 
   // One recent change row: page title link, muted space name, optional summary, and ActorLine (DESIGN 5.15).
+  // A ticket shows its type icon and key before the title and links to /s/<space>/t/<n> (review2 n7).
   let { change, showSpace = true } = $props()
 
-  let href = $derived(`/s/${encodeURIComponent(change.space_key)}/p/${change.page_id}-${change.slug}`)
+  let href = $derived(
+    change.ticket
+      ? `/s/${encodeURIComponent(change.space_key)}/t/${change.ticket.number}`
+      : `/s/${encodeURIComponent(change.space_key)}/p/${change.page_id}-${change.slug}`,
+  )
 </script>
 
 <div class="row">
   <div class="head">
+    {#if change.ticket}
+      <span class="ticket"><TicketTypeIcon type={change.ticket.type} /><TicketKey ticketKey={change.ticket.key} /></span>
+    {/if}
     <a class="title" {href}>{change.title}</a>
     {#if showSpace}
       <span class="space">{t.inSpace(change.space_name)}</span>
@@ -43,6 +53,12 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--s-2);
+  }
+
+  .ticket {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
   }
 
   .title {

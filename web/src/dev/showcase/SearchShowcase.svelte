@@ -51,7 +51,7 @@
 <section class="panel">
   <h2>Search</h2>
   <p class="note">
-    Header search bar and the search results view (DESIGN 5.2, 5.22, 6): empty, loading, results with mark highlights, no match, spelling corrected, partial match, and error. Sample content.
+    Header search bar and the search results view (DESIGN 5.2, 5.22, 6): empty, loading, results with mark highlights, no match, no match with a suggestion, partial match, and error. Sample content.
   </p>
 
   <div class="group">
@@ -88,16 +88,14 @@
   </div>
 
   <div class="group">
-    <h3>Spelling corrected (link searches the original words)</h3>
+    <h3>No match with a suggested spelling (the typed words stay, the link searches the suggestion)</h3>
     <SearchResults
       status="ready"
       query="deploymnet"
       spaces={sampleSpaces}
-      results={sampleResults}
-      correctedQuery="deployment"
-      originalQuery="deploymnet"
+      results={[]}
+      suggestion="deployment"
       onspacechange={noop}
-      onsearchoriginal={noop}
     />
   </div>
 

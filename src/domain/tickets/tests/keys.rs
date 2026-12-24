@@ -57,6 +57,62 @@ fn a_key_in_a_wiki_link_opens_the_ticket_for_anyone_who_can_see_it() {
 }
 
 #[test]
+fn search_and_recent_changes_mark_tickets_and_leave_pages_alone() {
+    block_on(async {
+        let w = enabled().await;
+        let (b, c) = (w.bob.clone(), w.carol.clone());
+        w.db.write(move |tx| {
+            create_ticket(tx, &c, "eng", new("Login fails"), &web(), 10)?;
+            pages::create_page(
+                tx,
+                &c,
+                "eng",
+                None,
+                "Login notes",
+                "How login works",
+                "",
+                &web(),
+                11,
+            )?;
+
+            // By words and by key: the ticket carries its key and type, the page carries nothing.
+            let hits = search::search(tx, &b, "login", None, None, None)?.results;
+            let ticket = hits.iter().find(|h| h.title == "Login fails").unwrap();
+            let t = ticket.ticket.as_ref().unwrap();
+            assert_eq!((t.key.as_str(), t.number), ("ENG-1", 1));
+            assert_eq!(t.kind.as_str(), "task");
+            assert!(
+                hits.iter()
+                    .find(|h| h.title == "Login notes")
+                    .unwrap()
+                    .ticket
+                    .is_none()
+            );
+            let by_key = search::search(tx, &b, "ENG-1", None, None, None)?.results;
+            assert_eq!(by_key[0].ticket.as_ref().unwrap().key, "ENG-1");
+
+            let recent = pages::recent_changes(tx, &b, None, None)?;
+            assert_eq!(recent.tickets.len(), 1);
+            let ticket_change = recent
+                .changes
+                .iter()
+                .find(|c| c.title == "Login fails")
+                .unwrap();
+            assert_eq!(recent.tickets[&ticket_change.page_id].key, "ENG-1");
+            let page_change = recent
+                .changes
+                .iter()
+                .find(|c| c.title == "Login notes")
+                .unwrap();
+            assert!(!recent.tickets.contains_key(&page_change.page_id));
+            Ok(())
+        })
+        .await
+        .unwrap();
+    });
+}
+
+#[test]
 fn a_query_that_is_exactly_a_key_finds_the_ticket_first() {
     block_on(async {
         let w = enabled().await;
