@@ -1,18 +1,22 @@
 <script>
+  import { onDestroy } from 'svelte'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import Loading from '../ui/Loading.svelte'
+  import DraftNotice from '../parts/DraftNotice.svelte'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
+  import { draftSession } from '../app/draftSession.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { invalidateTree } from '../app/spaceTree.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/bar.js'
   import { space as sp } from '../app/strings/spaces.js'
   import { pageView as pv, create as t } from '../app/strings/pages.js'
+  import { saveState as ss } from '../app/strings/drafts.js'
 
   let { params } = $props()
 
@@ -30,6 +34,14 @@
   let alert = $state(undefined)
   let FormAlert = $state(null)
   let busy = $state(false)
+  // The draft on this device and the leave guard (DESIGN 5.6). The editor starts from `initial`.
+  let ds = $state.raw(null)
+  let initial = $state('')
+  let restoreKey = $state(0)
+  let form = $state(null)
+  let prefill = '' // the title `?title=` put in, which is not typed text
+  let touched = false
+  let finished = false
 
   let base = $derived(`/s/${encodeURIComponent(params.key)}`)
   let canEdit = $derived(space?.role === 'admin' || space?.role === 'editor')
@@ -44,15 +56,52 @@
     }
     space = res.data.space
     const query = new URLSearchParams(location.search)
-    title = query.get('title') ?? ''
+    title = prefill = query.get('title') ?? ''
     const pid = query.get('parent')
     if (pid && space.role !== 'viewer') {
       const p = await api.get(`/api/spaces/${encodeURIComponent(key)}/pages/${encodeURIComponent(pid)}`)
       if (p.ok) parent = p.data.page
     }
     status = 'ready'
-    if (space.role !== 'viewer') loadEditor(key)
+    ds?.stop()
+    ds = null
+    touched = finished = false
+    initial = ''
+    if (space.role !== 'viewer') {
+      loadEditor(key)
+      ds = draftSession({
+        user: session.user?.username,
+        kind: 'newpage',
+        id: `${key}:${pid ?? 'root'}`,
+        isDirty,
+        snapshot: () => ({ text: editor.getMarkdown(), title }),
+        same: (d) => !d.text.trim() && d.title === prefill,
+      })
+    }
   }
+
+  // True while there is typed text: a title other than the prefilled one, or anything in the editor.
+  const isDirty = () => !finished && (title !== prefill || Boolean(touched && editor && editor.getMarkdown().trim()))
+
+  function change() {
+    touched = true
+    ds?.mark()
+  }
+
+  function restoreDraft() {
+    const draft = ds.restore()
+    title = draft.title ?? title
+    initial = draft.text
+    touched = true
+    restoreKey++
+  }
+
+  onDestroy(() => ds?.stop())
+
+  // A new page opens in its Title field.
+  $effect(() => {
+    form?.elements.namedItem('title')?.focus()
+  })
 
   // The editor, its labels and the @ picker's lookups. `?title=` prefills the title (a missing
   // [[link]] on a page leads here).
@@ -91,6 +140,8 @@
     })
     busy = false
     if (res.ok) {
+      finished = true
+      ds?.done()
       const p = res.data.page
       invalidateTree(params.key)
       go(`${base}/p/${p.id}-${p.slug}`)
@@ -129,13 +180,18 @@
   {:else if space.role === 'viewer'}
     <EmptyState title={t.deniedTitle} cause={t.denied} action={{ label: pv.backToSpace, href: base }} />
   {:else}
-    <form class="form" onsubmit={submit} novalidate>
+    <form class="form" bind:this={form} onsubmit={submit} novalidate>
       <h1 class="heading">{t.heading}</h1>
       {#if parent}<p class="under">{t.underParent(parent.title)}</p>{/if}
       {#if alert && FormAlert}<FormAlert title={alert.title} message={alert.message} />{/if}
-      <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} />
+      <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} oninput={() => ds?.mark()} />
+      {#if ds?.offered && editor}
+        <DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />
+      {/if}
       {#if EditorPart}
-        <EditorPart bind:this={editor} markdown="" labels={toolbar} spaceKey={params.key} {mentions} />
+        {#key restoreKey}
+          <EditorPart bind:this={editor} markdown={initial} labels={toolbar} spaceKey={params.key} {mentions} onchange={change} />
+        {/key}
       {:else if editorFailed}
         {#await import('../ui/ErrorState.svelte') then { default: ErrorState }}
           <ErrorState title={t.editorFailTitle} cause={t.editorFail} action={{ label: pv.retry, onclick: () => loadEditor(params.key) }} />
@@ -146,6 +202,7 @@
       <div class="actions">
         <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.busy : t.submit}</Button>
         <Button href={parent ? `${base}/p/${parent.id}-${parent.slug}` : base}>{t.cancel}</Button>
+        <p class="state" role="status">{ds && ds.state !== 'clean' ? ss[ds.state] : ''}</p>
       </div>
     </form>
   {/if}
@@ -190,7 +247,16 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--s-3);
+  }
+
+  .state {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
   }
 
   @media (max-width: 1023px) {
