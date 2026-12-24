@@ -37,6 +37,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 - Full-text search over pages and comments, plus a quick switcher (Ctrl+K) on every screen.
 - Every version kept: compare any two, restore any one.
 - Comments with replies, @mentions, watching, and an inbox that tells you what changed since you last looked.
+- Unsaved text is kept as a draft in your browser, and leaving with unsaved changes asks first.
 - Backlinks, recent changes and an audit log.
 - Import an Obsidian vault with its folders, links, embeds and attachments.
 
@@ -115,7 +116,7 @@ wiki.example.com {
 }
 ```
 
-Add people with `trib user create <username>` or from **Administration, Users**, which gives you a temporary password to hand over.
+Add people from **Administration, Users**: it gives you a one-time sign-in link to send them, and they choose their own password (the link works once and expires in 7 days). Someone who forgot their password gets a new link from their user page, or from `trib user reset-password <username> --link`. You can also make users with `trib user create <username>`.
 
 ### Connect an agent
 
