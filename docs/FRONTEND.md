@@ -55,6 +55,10 @@ web/
       session.svelte.js      current user
       theme.svelte.js        data-theme toggle, saved in localStorage
       shortcuts.js           "/" search, Ctrl+K quick switcher, Escape
+      drafts.js              drafts on this device: localStorage per user, kind and id (§11, UX round: drafts)
+      draftSession.svelte.js one editor's draft, save state and leave guard, for the screens
+      leave.js               the leave guard: "Leave without saving?" and the browser prompt
+      account.js             changePassword and saveProfile (kept out of the first load)
       strings/               UI text, one file per screen, ready for translation
     editor/
       extensions.js          Tiptap config: standard Markdown, obsidian.js and mermaidNodeView.js
@@ -425,7 +429,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Strings:** `strings/pages.js` gains `edit` and `toolbar`; `strings/audit.js` gains labels for `page.created` and `page.updated`.
 - **Showcase:** `dev/showcase/EditorShowcase.svelte` (toolbar default, pressed and disabled; the live editor with sample content, loaded lazily; saving button; save-failed and save-refused alerts).
 - **Comment box files:** `PageComments` passes `attach.onattached` up to Page, which adds the file to `page.attachments` and loads the Attachments panel, so a page that had no files shows it at once.
-- **Not done here:** Mermaid node (ticket 22), callout insert button, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), unsaved-changes warning on leaving, autosave.
+- **Not done here:** Mermaid node (ticket 22), callout insert button, a link popover (the link button uses `window.prompt`), table row and column buttons (Tab in the last cell adds a row), autosave to the server (typed text is kept as a draft on this device instead, see "Built (UX round: drafts)"; the leave warning is built).
 
 ### Built (`web/`, ticket 23: Obsidian Markdown in the editor)
 
@@ -601,3 +605,17 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Backlog:** `BacklogView` drops epics from its rows.
 - **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
 - **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).
+
+### Built (UX round: drafts)
+
+Review2 finding N1 (typed text lost without a warning) and n18 (New page did not focus Title). Decisions are in DESIGN §5.6 "Drafts and leaving".
+- **`app/drafts.js`:** `readDraft`, `writeDraft`, `clearDraft` and `createDrafts(user, kind, id, { delay, onwrite })`. Entries are `trib:draft:<username>:<kind>:<id>` holding `{ text, title?, baseVersion?, savedAt }`. Kinds and ids: `page` (page id; a ticket is a page, so editing a ticket's title and description is this kind), `newpage` (`<space key>:<parent id or root>`), `ticket` (`new:<space key>`, the create dialog), `comment` (`<page id>:new`, `<page id>:<parent comment id>`, `<page id>:edit-<comment id>`). `createDrafts` writes about 1 s after the last `queue(get)` and again on `pagehide` and `beforeunload`; `get()` answering null removes the draft, throwing changes nothing. Drafts older than 30 days are dropped when read. A storage that throws (full, blocked) gives null reads and `'failed'` writes and never breaks typing; the save state then stays "Unsaved changes".
+- **`app/draftSession.svelte.js`:** `draftSession({ user, kind, id, isDirty, snapshot, same })` joins a draft to the leave guard for one editor and gives the screen `state` (`clean`, `unsaved`, `drafted`), `offered` (a stored draft that differs from what the server has), and `mark()`, `restore()`, `discard()`, `clear()` (text saved, box stays in use), `done()` (saved, editor finished) and `stop()` (editor closed with unsaved text: one last write). `parts/DraftNotice.svelte` is the notice with Restore and Discard.
+- **Leave guard (`app/leave.js`):** `guardLeave(isDirty)` registers an editor and returns the function that takes it away; any dirty editor is enough. The first guard sets `hooks.ask` on the router and the `beforeunload` prompt; the last one to go removes both, so the router's entry-bundle cost is one hook object, one call in `go()` and one in the `popstate` listener (a few dozen bytes). `go()` asks before a move to another path (a hash or query change on the same path passes); `popstate` asks after the browser moved and, on Keep editing, puts the address back with `pushState`. The question is `parts/LeaveDialog.svelte` (a `ConfirmDialog`), imported and mounted by `askToLeave(proceed, stay)` only when asked; Cancel buttons with changes call `askToLeave` too. If the dialog cannot load, the move goes on (the draft keeps the text).
+- **Screens:** `EditPage` and `NewPage` restart the editor with `{#key restoreKey}` on Restore (their editor takes `markdown={initial}`); `Editor.svelte` gains `onchange()` (document changes only). A restored page draft keeps its `baseVersion`, so a page changed since goes through `ConflictPanel`. `CommentComposer` (prop `draftId`), `CommentItem` (prop `draftBase`) and `CreateTicketDialog` keep their own sessions; `CommentSection`, `CommentThread` and `PageComments` pass `draftBase` (the page id) down. Without it (the Showcase) there are no drafts and no guard.
+- **Strings:** `strings/drafts.js` (notice, save state, leave question), loaded with the editors.
+- **Budget:** `changePassword` and `saveProfile` moved from `session.svelte.js` to `app/account.js` (Profile and Choose a new password import it) so the first load, which holds `session.svelte.js`, has room for the router hook: Home was 36 bytes under 35 KB and Admin group detail 16 bytes under 40 KB before.
+- **Tests:** `app/drafts.test.js`, `app/leave.test.js` (router guard: navigate, popstate, URL restored on stay, browser prompt, registry), `screens/EditPageDrafts.test.js`, `screens/NewPageDrafts.test.js` (includes the Title focus), `parts/CommentDrafts.test.js`, `parts/CreateTicketDrafts.test.js`.
+- **Showcase:** `dev/showcase/DraftsShowcase.svelte` (notice at three ages, save state, the leave question).
+- **Not done:** drafts are not shared across devices or tabs, autosave to the server, an offline queue.
+
