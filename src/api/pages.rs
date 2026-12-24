@@ -96,6 +96,7 @@ fn conflict_response(c: &ConflictView) -> Response {
             "page": page_json(&c.current),
             "theirs": c.theirs,
             "yours": c.yours,
+            "merged": c.merged,
         })),
     )
         .into_response()
@@ -1026,6 +1027,7 @@ mod tests {
         let c = json_body(res).await;
         assert_eq!(c["code"], "conflict");
         assert_eq!(c["current"], 2);
+        assert!(c["merged"].is_null(), "same line edited twice cannot merge");
         assert_eq!(c["page"]["version"], 2);
         assert_eq!(c["page"]["updated_by"], "Ann");
         assert_eq!(c["page"]["markdown"], "one TWO three\n");
@@ -1078,6 +1080,99 @@ mod tests {
         let kept = json_body(kept).await;
         assert_eq!(kept["page"]["version"], 3);
         assert_eq!(kept["page"]["updated_by"], "Bob");
+    }
+
+    #[tokio::test]
+    async fn conflict_carries_merged_text_when_the_edits_do_not_overlap() {
+        let db = Db::open_in_memory().unwrap();
+        db.write(|tx| {
+            let a = crate::domain::auth::create_user(tx, "ann", "Ann", PW, false, 1)?;
+            let b = crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 1)?;
+            let eng = tx.create_space(&NewSpace {
+                key: "eng".into(),
+                name: "Engineering".into(),
+                created_at: 1,
+            })?;
+            tx.set_user_role(eng, a, Role::Editor)?;
+            tx.set_user_role(eng, b, Role::Editor)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let cfg = ApiConfig {
+            base_url: "https://wiki.example.com".into(),
+            trust_proxy: false,
+        };
+        let app = router(db, cfg).unwrap();
+        let (ann, bob) = (login(&app, "ann").await, login(&app, "bob").await);
+        let send = |method: &str, uri: &str, cookie: &str, body: Value| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "wiki.example.com")
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let made = json_body(
+            app.clone()
+                .oneshot(send(
+                    "POST",
+                    "/api/spaces/eng/pages",
+                    &ann,
+                    json!({ "title": "Plan", "markdown": "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n" }),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let url = format!("/api/spaces/eng/pages/{}", made["page"]["id"]);
+        // Ann appends a line; Bob, who started from version 1, edits the first paragraph.
+        let appended =
+            "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nAnn added this line.\n";
+        let ok = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &ann,
+                json!({ "markdown": appended, "base_version": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let mine = "First paragraph, edited.\n\nSecond paragraph.\n\nThird paragraph.\n";
+        let res = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &bob,
+                json!({ "markdown": mine, "base_version": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let c = json_body(res).await;
+        assert_eq!(
+            c["merged"],
+            "First paragraph, edited.\n\nSecond paragraph.\n\nThird paragraph.\n\nAnn added this line.\n"
+        );
+
+        // Saving the merged text on top of the current version works.
+        let saved = app
+            .clone()
+            .oneshot(send(
+                "PUT",
+                &url,
+                &bob,
+                json!({ "markdown": c["merged"], "base_version": c["current"] }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
     }
 
     #[tokio::test]
