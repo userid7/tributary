@@ -24,8 +24,6 @@ pub struct SearchParams {
     /// Maximum number of hits to return (1 to 50, default 10).
     #[schemars(with = "Option<i64>")]
     limit: Option<u32>,
-    /// Set true to skip spelling correction and search the words exactly as given.
-    exact: Option<bool>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -41,10 +39,8 @@ pub struct SearchHitItem {
 pub struct SearchOutput {
     results: Vec<SearchHitItem>,
     has_more: bool,
-    /// Set when no page had the words as typed and these results are for this corrected spelling.
-    corrected_query: Option<String>,
-    /// The query as given, set together with `corrected_query`.
-    original_query: Option<String>,
+    /// Set only when nothing matched the words as typed and a close spelling would match: search again with it. The query is never rewritten.
+    suggestion: Option<String>,
     /// True when no page has every word and these are pages with most of them.
     partial: bool,
 }
@@ -256,7 +252,7 @@ fn build_level(
 #[tool_router(router = read_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Search pages you can see by title and body text. Call this before create_page to check whether a page on the topic already exists, or to find page ids when you do not know the space or exact title. Returns plain-text snippets without markers. When no page has the words as typed, it retries with corrected spelling (corrected_query, original_query set) and then with pages that have most of the words (partial true).",
+        description = "Search pages you can see by title and body text. Call this before create_page to check whether a page on the topic already exists, or to find page ids when you do not know the space or exact title. Returns plain-text snippets without markers. When no page has every word it returns pages that have most of them (partial true); when nothing matches at all it may set suggestion to a close spelling that would, and you can search again with it.",
         annotations(read_only_hint = true)
     )]
     async fn search(
@@ -276,7 +272,7 @@ impl Wiki {
                     params.space.as_deref(),
                     Some(limit),
                     None,
-                    params.exact.unwrap_or(false),
+                    true,
                 )
             })
             .await
@@ -294,8 +290,7 @@ impl Wiki {
                 })
                 .collect(),
             has_more: page.has_more,
-            corrected_query: page.corrected_query,
-            original_query: page.original_query,
+            suggestion: page.suggestion,
             partial: page.partial,
         }))
     }

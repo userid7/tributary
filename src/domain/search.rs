@@ -48,10 +48,9 @@ pub struct SearchResult {
 pub struct SearchPage {
     pub results: Vec<SearchResult>,
     pub has_more: bool,
-    /// Set when the words as typed had no hits and these results are for the spelling-corrected text.
-    pub corrected_query: Option<String>,
-    /// The query as typed, set together with `corrected_query`.
-    pub original_query: Option<String>,
+    /// Set only when nothing matched the words as typed (not even partly) and a close spelling
+    /// would. The results stay empty: the reader chooses to search for it.
+    pub suggestion: Option<String>,
     /// True when no page has every word and these are pages with most of them.
     pub partial: bool,
 }
@@ -77,8 +76,7 @@ impl SearchPage {
         Self {
             results: Vec::new(),
             has_more: false,
-            corrected_query: None,
-            original_query: None,
+            suggestion: None,
             partial: false,
         }
     }
@@ -248,7 +246,7 @@ fn snippet_highlights(marked: &str) -> HighlightedText {
 
 /// Searches live pages in spaces visible to `actor`. Title matches rank first.
 /// Deactivated users and empty/punctuation-only queries return no results.
-/// When no page has every word, falls back to a spelling correction, then to pages with most of the words.
+/// When no page has every word, falls back to pages with most of them; with nothing at all, to a spelling suggestion.
 #[cfg(test)]
 pub fn search(
     tx: &mut dyn Tx,
@@ -258,10 +256,10 @@ pub fn search(
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<SearchPage> {
-    search_with(tx, actor, query, space_key, limit, offset, false)
+    search_with(tx, actor, query, space_key, limit, offset, true)
 }
 
-/// `search` with `exact` set to skip spelling correction (the "search for what I typed" link).
+/// `search` with `suggest` false to skip the "did you mean" lookup. Search never rewrites the query.
 /// A query that is exactly a ticket key (`ENG-42`) puts that ticket first.
 pub fn search_with(
     tx: &mut dyn Tx,
@@ -270,9 +268,9 @@ pub fn search_with(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchPage> {
-    let mut page = search_pages(tx, actor, query, space_key, limit, offset, exact)?;
+    let mut page = search_pages(tx, actor, query, space_key, limit, offset, suggest)?;
     if offset.unwrap_or(0) == 0
         && let Some(hit) = ticket_hit(tx, actor, query, space_key)?
     {
@@ -333,7 +331,7 @@ fn search_pages(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchPage> {
     if actor.deactivated_at.is_some() {
         return Ok(SearchPage::empty());
@@ -351,16 +349,17 @@ fn search_pages(
         offset: offset.unwrap_or(0),
     };
 
-    let page = run(tx, &args, fts_expr, Vec::new())?;
+    let mut page = run(tx, &args, fts_expr, Vec::new())?;
     // Fallbacks run only for a first page with no hits, so a normal search costs nothing extra.
     if !page.results.is_empty() || args.offset > 0 {
         return Ok(page);
     }
-    if !exact && let Some(p) = spelling_fallback(tx, &args, query)? {
-        return Ok(p);
-    }
     if let Some(p) = partial_fallback(tx, &args, query)? {
         return Ok(p);
+    }
+    // Only when the typed words found nothing at all: offer a spelling, never apply it.
+    if suggest {
+        page.suggestion = spelling_suggestion(tx, &args, query)?;
     }
     Ok(page)
 }
@@ -374,10 +373,10 @@ pub fn search_with_comments(
     space_key: Option<&str>,
     limit: Option<u32>,
     offset: Option<u32>,
-    exact: bool,
+    suggest: bool,
 ) -> Result<SearchWithComments> {
     if offset.unwrap_or(0) > 0 || actor.deactivated_at.is_some() {
-        let pages = search_with(tx, actor, query, space_key, limit, offset, exact)?;
+        let pages = search_with(tx, actor, query, space_key, limit, offset, suggest)?;
         return Ok(SearchWithComments {
             pages,
             comments: Vec::new(),
@@ -403,7 +402,7 @@ pub fn search_with_comments(
         space_key: space_filter,
         limit: comment_limit,
     })?;
-    // A comment that has the words as typed counts as a hit: no "did you mean" then.
+    // A comment that has the words as typed counts as a hit: no suggestion then.
     let pages = search_with(
         tx,
         actor,
@@ -411,7 +410,7 @@ pub fn search_with_comments(
         space_key,
         limit,
         offset,
-        exact || !hits.is_empty(),
+        suggest && hits.is_empty(),
     )?;
     let comments = hits
         .into_iter()
@@ -536,10 +535,10 @@ fn near_words(tx: &mut dyn Tx, word: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Fixes words that are in no page, then searches again. The corrected words are matched exactly
-/// (no prefix, no stem), so a hit proves the suggested word itself is in a page the reader can see:
-/// a word that only a hidden space has is never suggested.
-fn spelling_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<SearchPage>> {
+/// Fixes words that are in no page and checks the result with a search. The corrected words are
+/// matched exactly (no prefix, no stem), so a hit proves the suggested word itself is in a page the
+/// reader can see: a word that only a hidden space has is never suggested.
+fn spelling_suggestion(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option<String>> {
     let terms = tokenize(query);
     // Per word: the word itself, or its close words when no page has it.
     let mut options: Vec<(Vec<String>, bool)> = Vec::with_capacity(terms.len());
@@ -581,17 +580,9 @@ fn spelling_fallback(tx: &mut dyn Tx, args: &Args, query: &str) -> Result<Option
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let mut page = run(tx, args, expr, Vec::new())?;
-        if !page.results.is_empty() {
-            page.corrected_query = Some(
-                words
-                    .iter()
-                    .map(|w| w.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-            page.original_query = Some(query.to_string());
-            return Ok(Some(page));
+        if !run(tx, args, expr, Vec::new())?.results.is_empty() {
+            let words: Vec<&str> = words.iter().map(|w| w.as_str()).collect();
+            return Ok(Some(words.join(" ")));
         }
     }
     Ok(None)
@@ -1204,7 +1195,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_hit_search_corrects_typos_and_exact_turns_it_off() {
+    fn zero_hit_search_suggests_a_spelling_and_never_applies_it() {
         block_on(async {
             let (db, _alice, bob) = forgiving_world().await;
             let b = bob.clone();
@@ -1212,49 +1203,98 @@ mod tests {
                 .read(move |tx| search(tx, &b, "deploymnet", None, None, None))
                 .await
                 .unwrap();
-            assert_eq!(page.results[0].title, "Deployment guide");
-            assert_eq!(page.corrected_query.as_deref(), Some("deployment"));
-            assert_eq!(page.original_query.as_deref(), Some("deploymnet"));
-            assert!(!page.partial);
+            assert!(page.results.is_empty() && !page.partial);
+            assert_eq!(page.suggestion.as_deref(), Some("deployment"));
 
-            // One typo among good words; a word that is fine stays as typed.
+            // Every word misspelt: both are fixed in the suggestion.
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search(tx, &b, "monitring alertng", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty());
+            assert_eq!(page.suggestion.as_deref(), Some("monitoring alerting"));
+
+            // One good word still finds its pages (partly): shown as they are, nothing suggested.
             let b = bob.clone();
             let page = db
                 .read(move |tx| search(tx, &b, "monitring alerting", None, None, None))
                 .await
                 .unwrap();
+            assert!(page.partial && page.suggestion.is_none());
             assert_eq!(page.results[0].title, "Disk alerts");
-            assert_eq!(page.corrected_query.as_deref(), Some("monitoring alerting"));
 
-            let b = bob.clone();
-            let page = db
-                .read(move |tx| search_with(tx, &b, "deploymnet", None, None, None, true))
-                .await
-                .unwrap();
-            assert!(page.results.is_empty() && page.corrected_query.is_none());
-
-            // A normal hit is returned as is.
+            // Searching the suggestion finds the page, and has no suggestion of its own.
             let b = bob.clone();
             let page = db
                 .read(move |tx| search(tx, &b, "deployment", None, None, None))
                 .await
                 .unwrap();
-            assert!(page.corrected_query.is_none() && !page.partial);
+            assert_eq!(page.results[0].title, "Deployment guide");
+            assert!(page.suggestion.is_none() && !page.partial);
+
+            let b = bob.clone();
+            let page = db
+                .read(move |tx| search_with(tx, &b, "deploymnet", None, None, None, false))
+                .await
+                .unwrap();
+            assert!(page.results.is_empty() && page.suggestion.is_none());
         });
     }
 
     #[test]
-    fn a_comment_hit_for_the_typed_words_stops_the_correction() {
+    fn real_words_keep_their_own_results_and_are_never_replaced() {
+        block_on(async {
+            let (db, alice, _bob) = forgiving_world().await;
+            let a = alice.clone();
+            db.write(move |tx| {
+                for (title, body) in [
+                    ("Review process", "Please read the notes before the review."),
+                    ("Release notes", "Please check the place where files go."),
+                ] {
+                    create_page(tx, &a, "eng", None, title, body, "", &Client::web(None), 30)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+            for q in ["please", "review", "please review", "please check"] {
+                let a = alice.clone();
+                let page = db
+                    .read(move |tx| search(tx, &a, q, None, None, None))
+                    .await
+                    .unwrap();
+                assert!(!page.results.is_empty(), "{q}");
+                assert!(page.suggestion.is_none(), "{q}");
+            }
+            // No page has both words: pages with one of them are shown as they are.
+            let a = alice.clone();
+            let page = db
+                .read(move |tx| search(tx, &a, "please rollback", None, None, None))
+                .await
+                .unwrap();
+            assert!(page.partial && page.suggestion.is_none());
+        });
+    }
+
+    #[test]
+    fn a_comment_hit_for_the_typed_words_stops_the_suggestion() {
         block_on(async {
             let (db, _alice, bob) = forgiving_world().await;
             let b = bob.clone();
             let page = db
-                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, true))
                 .await
                 .unwrap();
-            assert_eq!(page.pages.corrected_query.as_deref(), Some("deployment"));
-            let id = page.pages.results[0].id;
+            assert_eq!(page.pages.suggestion.as_deref(), Some("deployment"));
             let b = bob.clone();
+            let id = db
+                .read(move |tx| {
+                    let eng = tx.space_id_by_key("eng")?.unwrap();
+                    Ok(tx.page_by_title(eng, "Deployment guide")?.unwrap().id)
+                })
+                .await
+                .unwrap();
             db.write(move |tx| {
                 crate::domain::comments::create_comment(
                     tx,
@@ -1272,11 +1312,11 @@ mod tests {
             .unwrap();
             let b = bob.clone();
             let page = db
-                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, false))
+                .read(move |tx| search_with_comments(tx, &b, "deploymnet", None, None, None, true))
                 .await
                 .unwrap();
             assert_eq!(page.comments.len(), 1);
-            assert!(page.pages.corrected_query.is_none() && page.pages.original_query.is_none());
+            assert!(page.pages.suggestion.is_none());
         });
     }
 
@@ -1323,7 +1363,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert!(page.partial && page.corrected_query.is_none());
+            assert!(page.partial && page.suggestion.is_none());
             assert_eq!(page.results.len(), 2);
             // Only stopwords: nothing to search.
             let b = bob.clone();
@@ -1347,7 +1387,7 @@ mod tests {
                     .await
                     .unwrap();
                 assert!(page.results.is_empty(), "{q}");
-                assert!(page.corrected_query.is_none() && !page.partial, "{q}");
+                assert!(page.suggestion.is_none() && !page.partial, "{q}");
             }
             // Mixed with a visible word, the partial fallback still shows only visible pages.
             let b = bob.clone();
@@ -1357,12 +1397,12 @@ mod tests {
                 .unwrap();
             assert!(page.partial);
             assert!(page.results.iter().all(|r| r.space_key == "eng"));
-            // Alice can see hr, so the same typo is corrected for her.
+            // Alice can see hr, so the same typo is suggested to her.
             let page = db
                 .read(move |tx| search(tx, &alice, "zephyrquarz", None, None, None))
                 .await
                 .unwrap();
-            assert_eq!(page.corrected_query.as_deref(), Some("zephyrquartz"));
+            assert_eq!(page.suggestion.as_deref(), Some("zephyrquartz"));
         });
     }
 

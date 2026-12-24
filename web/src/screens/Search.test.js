@@ -189,30 +189,38 @@ describe('Search screen (/search)', () => {
     updated_at: 1700000000,
   }
 
-  it('shows the corrected spelling and a link that searches the original words with exact=1', async () => {
+  it('keeps the words typed, shows the empty state and a link to the suggested spelling', async () => {
     visit('/search?q=deploymnet')
     as((url) => {
       if (url === '/api/spaces') return json(200, { spaces })
       if (url === '/api/search?q=deploymnet') {
-        return json(200, {
-          results: [hit],
-          has_more: false,
-          corrected_query: 'deployment',
-          original_query: 'deploymnet',
-          partial: false,
-        })
+        return json(200, { results: [], has_more: false, suggestion: 'deployment', partial: false })
       }
-      if (url === '/api/search?q=deploymnet&exact=1') {
-        return json(200, { results: [], has_more: false, corrected_query: null, original_query: null, partial: false })
+      if (url === '/api/search?q=deployment') {
+        return json(200, { results: [hit], has_more: false, suggestion: null, partial: false })
       }
     })
     render(App)
-    expect(await screen.findByText('deployment')).toBeTruthy()
-    expect(screen.getByText(/Showing results for/)).toBeTruthy()
-    await fireEvent.click(screen.getByRole('button', { name: 'Search for deploymnet instead' }))
     expect(await screen.findByText(/No pages match "deploymnet"/)).toBeTruthy()
-    expect(location.search).toContain('exact=1')
     expect(screen.queryByText(/Showing results for/)).toBeNull()
+    const link = screen.getByRole('link', { name: 'Search for deployment instead?' })
+    expect(link.getAttribute('href')).toBe('/search?q=deployment')
+    await fireEvent.click(link)
+    expect(await screen.findByText(hit.title)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Search for .* instead/ })).toBeNull()
+  })
+
+  it('shows no suggestion line when results exist or the server sent none', async () => {
+    visit('/search?q=please')
+    as((url) => {
+      if (url === '/api/spaces') return json(200, { spaces })
+      if (String(url).startsWith('/api/search')) {
+        return json(200, { results: [hit], has_more: false, suggestion: null, partial: false })
+      }
+    })
+    render(App)
+    expect(await screen.findByText(hit.title)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /instead/ })).toBeNull()
   })
 
   it('shows one line when the results are pages with most of the words', async () => {
@@ -220,7 +228,7 @@ describe('Search screen (/search)', () => {
     as((url) => {
       if (url === '/api/spaces') return json(200, { spaces })
       if (String(url).startsWith('/api/search')) {
-        return json(200, { results: [hit], has_more: false, corrected_query: null, original_query: null, partial: true })
+        return json(200, { results: [hit], has_more: false, suggestion: null, partial: true })
       }
     })
     render(App)

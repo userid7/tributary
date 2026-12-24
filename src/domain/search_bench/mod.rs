@@ -18,7 +18,7 @@ use corpus::{PageSpec, SPACES};
 use queries::QUERIES;
 
 /// Floors are counts out of `QUERIES.len()`, set to the results after ticket 05. Queries are scored on what the
-/// reader sees: `search` includes the spelling and partial-match fallbacks.
+/// reader sees: `search` includes the partial-match fallback, and a spelling suggestion is followed once.
 const FLOOR_TOP1: usize = 74;
 const FLOOR_TOP3: usize = 78;
 
@@ -115,10 +115,18 @@ fn search_bench_scores_stay_above_floor() {
         let mut misses = Vec::new();
         for (kind, q, expected) in QUERIES {
             let (actor, query) = (admin.clone(), (*q).to_string());
-            let res = db
+            let mut res = db
                 .read(move |tx| search(tx, &actor, &query, None, Some(10), None))
                 .await
                 .unwrap();
+            // A reader who gets a "Search for X instead?" line clicks it: score what that shows.
+            if let Some(suggested) = res.suggestion.take() {
+                let actor = admin.clone();
+                res = db
+                    .read(move |tx| search(tx, &actor, &suggested, None, Some(10), None))
+                    .await
+                    .unwrap();
+            }
             let titles: Vec<&str> = res.results.iter().map(|r| r.title.as_str()).collect();
             let rank = titles.iter().position(|t| t == expected);
             let (h1, h3) = (rank == Some(0), rank.is_some_and(|r| r < 3));

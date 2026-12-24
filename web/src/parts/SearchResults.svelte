@@ -1,6 +1,5 @@
 <script>
   import Select from '../ui/Select.svelte'
-  import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -19,15 +18,17 @@
     results = [],
     comments = [],
     hasMore = false,
-    correctedQuery = null,
-    originalQuery = null,
+    suggestion = null,
     partial = false,
     loadingDelay = 300,
-    onsearchoriginal = undefined,
     onspacechange = undefined,
     onclearspace = undefined,
     onretry = undefined,
   } = $props()
+
+  let suggestHref = $derived(
+    `/search?${new URLSearchParams({ q: suggestion ?? '', ...(space ? { space } : {}) })}`,
+  )
 
   let spaceOptions = $derived([
     { value: '', label: t.allSpaces },
@@ -52,14 +53,7 @@
     </div>
   </div>
 
-  {#if status === 'ready' && results.length > 0 && correctedQuery}
-    <p class="notice" role="status">
-      {t.showingFor} <strong>{correctedQuery}</strong>.
-      <Button variant="ghost" size="mini" onclick={onsearchoriginal}>
-        {t.searchInstead(originalQuery)}
-      </Button>
-    </p>
-  {:else if status === 'ready' && results.length > 0 && partial}
+  {#if status === 'ready' && results.length > 0 && partial}
     <p class="notice" role="status">{t.partial}</p>
   {/if}
 
@@ -79,6 +73,11 @@
       cause={space ? t.noMatchInSpace(query.trim()) : t.noMatch(query.trim())}
       action={space && onclearspace ? { label: t.searchAllSpaces, onclick: onclearspace } : undefined}
     />
+    {#if suggestion}
+      <p class="notice" role="status">
+        <a class="suggest" href={suggestHref}>{t.searchInstead(suggestion)}</a>
+      </p>
+    {/if}
   {:else}
     {#if results.length > 0}
       {#await Promise.all([resultPart, pagesStrings]) then [{ default: SearchResult }, { actor }]}
@@ -132,6 +131,10 @@
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
     color: var(--ink);
+  }
+
+  .suggest {
+    color: var(--action);
   }
 
   .filter {

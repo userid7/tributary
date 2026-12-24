@@ -471,7 +471,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, ticket 05 of M2: forgiving search)
 
-- `SearchResults` takes `correctedQuery`, `originalQuery`, `partial` and `onsearchoriginal` and shows one notice line (DESIGN 5.22). No new component: the line uses `Button` (ghost, mini). The Search screen keeps `exact` in the URL (`/search?q=&space=&exact=1`) and clears it when the reader types. Showcase has "Spelling corrected" and "Partial match".
+- `SearchResults` takes `suggestion` and `partial` (review2 m2): `partial` shows one notice line (DESIGN 5.22); `suggestion` adds one line with a plain link "Search for <suggestion> instead?" (`/search?q=...`, keeping the space) under the no-match empty state. The words typed are never replaced, and the old `exact=1` URL parameter is gone. No new component. Showcase has "No match with a suggested spelling" and "Partial match".
 
 ### Built (`web/`, ticket 28: search)
 
