@@ -5,6 +5,7 @@ mod comments;
 mod export;
 mod groups;
 mod notify;
+mod page_download;
 mod pages;
 mod saved_filters;
 mod search;
@@ -220,6 +221,7 @@ pub fn router_with_files(
         )
         .route("/admin/spaces/deleted", get(spaces::deleted))
         .route("/admin/spaces/{key}/restore", post(spaces::restore))
+        .route("/spaces/{key}/export.zip", get(export::space_zip))
         .route("/spaces/{key}/members", get(spaces::members))
         .route("/spaces/{key}/people", get(spaces::people))
         .route("/spaces/{key}/audit", get(audit::space_list))
@@ -278,7 +280,10 @@ pub fn router_with_files(
             "/spaces/{key}/pages/{id}/comments/{cid}/resolved",
             axum::routing::put(comments::resolve),
         )
-        .route("/spaces/{key}/pages/{id}/markdown", get(export::markdown))
+        .route(
+            "/spaces/{key}/pages/{id}/markdown",
+            get(page_download::markdown),
+        )
         .route(
             "/spaces/{key}/pages/{id}/attachments",
             get(attachments::list).post(attachments::upload),

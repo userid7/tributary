@@ -38,6 +38,12 @@ export const details = {
   readonly: 'Only space admins can change these details.',
 }
 
+export const exportSpace = {
+  heading: 'Export space',
+  note: 'A zip of every page and ticket as Markdown, with attachments. It opens as an Obsidian vault.',
+  action: 'Download zip',
+}
+
 export const danger = {
   heading: 'Delete space',
   note: 'The space disappears from Home, search and links for everyone. Its pages, roles and trash stay recoverable by a site admin, and the key stays reserved.',

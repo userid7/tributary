@@ -117,6 +117,14 @@ fn table() -> Vec<Row> {
             admin_only,
         ),
         live(
+            "export the space as a zip",
+            "admin",
+            "GET",
+            "/api/spaces/eng/export.zip",
+            None,
+            admin_only,
+        ),
+        live(
             "list members",
             "admin",
             "GET",
@@ -1078,7 +1086,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 90 * ACTORS.len());
+    assert_eq!(ran, 91 * ACTORS.len());
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod blobs;
 mod notice;
 mod tickets;

@@ -10,6 +10,7 @@ pub mod diff;
 pub mod export;
 pub mod groups;
 pub mod notify;
+pub mod page_download;
 pub mod pages;
 pub mod search;
 #[cfg(test)]
