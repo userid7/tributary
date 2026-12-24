@@ -25,6 +25,7 @@
   let TicketHead = $state(null)
   let Fields = $state(null)
   let Subtasks = $state(null)
+  let Links = $state(null)
   let Children = $state(null)
   let Activity = $state(null)
   let PageContent = $state(null)
@@ -68,6 +69,7 @@
     import('../parts/TicketHeader.svelte').then((m) => (TicketHead = m.default))
     import('../parts/TicketFields.svelte').then((m) => (Fields = m.default))
     import('../parts/TicketSubtasks.svelte').then((m) => (Subtasks = m.default))
+    import('../parts/TicketLinks.svelte').then((m) => (Links = m.default))
     if (ticket.type === 'epic') import('../parts/EpicChildren.svelte').then((m) => (Children = m.default))
     import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
     if (page.html.includes('<pre') || page.html.includes('class="mention"'))
@@ -103,6 +105,13 @@
       return { ok: true }
     }
     return { ok: false, message: res.status === 0 || res.status >= 500 ? (await import('../app/strings/ticketView.js')).fields.saveFailed : res.message }
+  }
+
+  // Links changed: show them at once, then read the ticket again for the activity line the change wrote.
+  async function linksChanged(links) {
+    ticket = { ...ticket, links }
+    const res = await api.get(`${api_}/tickets/${ticket.number}`)
+    if (res.ok) apply(res.data)
   }
 
   // `c` makes a ticket; Add sub-task makes one under this ticket.
@@ -194,6 +203,7 @@
             <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} canAdd={canEdit} onadd={() => openCreate({ key: ticket.key, title: page.title })} />
           {/if}
           {#if Children && ticket.type === 'epic'}<Children spaceKey={params.key} epicKey={ticket.key} />{/if}
+          {#if Links}<Links links={ticket.links} spaceKey={params.key} {ticket} {canEdit} onchange={linksChanged} />{/if}
           {#if AttachmentsPanel}
             <AttachmentsPanel
               spaceKey={params.key}

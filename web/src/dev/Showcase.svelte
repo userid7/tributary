@@ -35,6 +35,9 @@
   import SearchShowcase from './showcase/SearchShowcase.svelte'
   import SearchLinkingShowcase from './showcase/SearchLinkingShowcase.svelte'
   import TicketRowsShowcase from './showcase/TicketRowsShowcase.svelte'
+  import TicketLinksShowcase from './showcase/TicketLinksShowcase.svelte'
+  import TicketBulkShowcase from './showcase/TicketBulkShowcase.svelte'
+  import SavedFiltersShowcase from './showcase/SavedFiltersShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
   import SpaceTrashShowcase from './showcase/SpaceTrashShowcase.svelte'
@@ -253,6 +256,9 @@
   <SearchShowcase />
   <SearchLinkingShowcase />
   <TicketRowsShowcase />
+  <TicketLinksShowcase />
+  <TicketBulkShowcase />
+  <SavedFiltersShowcase />
   <HistoryShowcase />
   <TrashShowcase />
   <SpaceTrashShowcase />

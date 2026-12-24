@@ -1,6 +1,7 @@
 <script>
   import Avatar from '../ui/Avatar.svelte'
   import TicketKey from './TicketKey.svelte'
+  import BlockedMark from './BlockedMark.svelte'
   import StatusLozenge from './StatusLozenge.svelte'
   import PriorityIcon from './PriorityIcon.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
@@ -9,6 +10,7 @@
   import { ticketPath, naturalOrder } from '../app/tickets.js'
   import { narrow } from '../app/viewport.svelte.js'
   import { list as t } from '../app/strings/ticketList.js'
+  import { bulk as b } from '../app/strings/ticketBulk.js'
 
   // The ticket list as a data table (DESIGN 5.17, 5.25): 36 px rows, sortable headers with aria-sort.
   // rows: the summary rows of GET .../tickets. `sort` and `order` mark the sorted column; `onsort(key)`
@@ -16,7 +18,39 @@
   // list instead: one compact row per ticket, the whole row a link; Points, Updated and custom fields stay
   // on the ticket (DESIGN 5.25, phone list). `compact` forces either layout (the Showcase); it defaults to `narrow`.
   // `fields` are the custom fields shown as extra columns; each row carries its set values in `r.fields`.
-  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [], compact = undefined } = $props()
+  // Bulk edit (SPEC 17.6e): with `canEdit` and `onchanged` each row gets a checkbox and the table one in the header for
+  // the rows shown; the bar above loads with the first selection (`spaceKey` names the space it changes) and Escape
+  // clears the selection. `onchanged()` is called after the server changed tickets so the list loads again. Without
+  // them there are no boxes (My tickets, the sprint report).
+  let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [], compact = undefined, spaceKey = undefined, canEdit = false, onchanged = undefined } = $props()
+
+  let selected = $state([])
+  let Bar = $state(null)
+  let picked = $derived(rows.filter((r) => selected.includes(r.id)))
+  let boxes = $derived(canEdit && Boolean(onchanged))
+
+  // Rows that leave the list (a filter, a reload) leave the selection.
+  $effect(() => {
+    if (selected.some((id) => !rows.some((r) => r.id === id))) selected = picked.map((r) => r.id)
+  })
+
+  $effect(() => {
+    if (selected.length && !Bar) import('./TicketBulkBar.svelte').then((m) => (Bar = m.default))
+  })
+
+  function toggle(id) {
+    selected = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]
+  }
+  const toggleAll = (on) => (selected = on ? rows.map((r) => r.id) : [])
+
+  // An open menu takes the Escape first (it closes itself); the next one clears the selection.
+  function onkeydown(e) {
+    if (e.key === 'Escape' && selected.length && !document.querySelector('.bulk-bar [aria-expanded="true"]')) selected = []
+  }
+
+  const chosen = (r) => selected.includes(r.id)
+  let every = $derived(rows.length > 0 && rows.every(chosen))
+  let any = $derived(rows.some(chosen))
 
   const valueOf = (r, id) => r.fields?.find((f) => f.id === id)?.value
 
@@ -26,13 +60,20 @@
   const ariaSort = (c) => (sort === c ? (dir === 'asc' ? 'ascending' : 'descending') : onsort && SORTABLE.has(c) ? 'none' : undefined)
 </script>
 
+<svelte:window {onkeydown} />
+
+{#if Bar && picked.length}
+  <div class="bulk-bar"><Bar {spaceKey} rows={picked} onclear={() => (selected = [])} ondone={onchanged} /></div>
+{/if}
 {#if compact ?? narrow.on}
   <ul class="rows" aria-label={label}>
     {#each rows as r (r.id)}
       <li class="row">
         <div class="head">
+          {#if boxes}<label class="pick"><input type="checkbox" checked={chosen(r)} aria-label={b.selectRow(r.key)} onchange={() => toggle(r.id)} /></label>{/if}
           <TicketTypeIcon type={r.type} />
           <TicketKey ticketKey={r.key} />
+          {#if r.blocked_by?.length}<BlockedMark keys={r.blocked_by} />{/if}
         </div>
         <a class="row-title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>
         <div class="side">
@@ -54,6 +95,9 @@
   <table aria-label={label}>
     <thead>
       <tr>
+        {#if boxes}
+          <th scope="col" data-col="select"><label class="pick"><input type="checkbox" checked={every} indeterminate={any && !every} aria-label={b.selectAll} onchange={(e) => toggleAll(e.currentTarget.checked)} /></label></th>
+        {/if}
         {#each COLUMNS as c (c)}
           <th scope="col" data-col={c} aria-sort={ariaSort(c)}>
             {#if onsort && SORTABLE.has(c)}
@@ -77,9 +121,14 @@
     <tbody>
       {#each rows as r (r.id)}
         <tr>
+          {#if boxes}
+            <td data-col="select"><label class="pick"><input type="checkbox" checked={chosen(r)} aria-label={b.selectRow(r.key)} onchange={() => toggle(r.id)} /></label></td>
+          {/if}
           <td data-label={t.columns.key} data-col="key"><TicketKey ticketKey={r.key} /></td>
           <td data-label={t.columns.type} data-col="type"><TicketTypeIcon type={r.type} /></td>
-          <td data-label={t.columns.title} data-col="title"><a class="title" href={ticketPath(r.space_key, r.number)}>{r.title}</a></td>
+          <td data-label={t.columns.title} data-col="title"
+            ><a class="title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>{#if r.blocked_by?.length}<span class="mark"><BlockedMark keys={r.blocked_by} /></span>{/if}</td
+          >
           <td data-label={t.columns.status} data-col="status"><StatusLozenge name={r.status.name} category={r.status.category} /></td>
           <td data-label={t.columns.assignee} data-col="assignee">
             {#if r.assignee}
@@ -152,6 +201,10 @@
     overflow-wrap: anywhere;
   }
 
+  .mark {
+    margin-inline-start: var(--s-2);
+  }
+
   .title:hover {
     color: var(--action);
     text-decoration: underline;
@@ -192,6 +245,37 @@
 
   .muted {
     color: var(--ink-muted);
+  }
+
+  .pick {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--btn-h);
+    min-height: var(--btn-h);
+    cursor: pointer;
+  }
+
+  .pick input {
+    width: var(--s-4);
+    height: var(--s-4);
+    margin: 0;
+    accent-color: var(--action);
+    cursor: pointer;
+  }
+
+  .pick input:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    .pick {
+      min-width: var(--touch-target);
+      min-height: var(--touch-target);
+    }
   }
 
   .points {

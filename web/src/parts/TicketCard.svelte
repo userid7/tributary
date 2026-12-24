@@ -3,6 +3,7 @@
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
   import TicketKey from './TicketKey.svelte'
+  import BlockedMark from './BlockedMark.svelte'
   import PriorityIcon from './PriorityIcon.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import { drag } from '../app/dnd.js'
@@ -30,6 +31,7 @@
       {#if labels.length > 3}<li class="label">{t.moreLabels(labels.length - 3)}</li>{/if}
     </ul>
   {/if}
+  {#if ticket.blocked_by?.length}<BlockedMark keys={ticket.blocked_by} />{/if}
   <div class="meta">
     <TicketTypeIcon type={ticket.type} />
     <TicketKey ticketKey={ticket.key} />

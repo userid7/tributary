@@ -168,7 +168,7 @@
             <EmptyState title={t.emptyTitle} cause={canEdit ? t.emptyEditor : t.emptyViewer} action={canEdit ? { label: t.createTicket, variant: 'primary', onclick: openCreate } : undefined} />
           {/if}
         {:else if Table}
-          <Table {rows} sort={filters.sort ?? 'rank'} order={filters.order} onsort={(key) => change(nextSort(filters, key))} fields={fields.filter((f) => columns.includes(f.id))} />
+          <Table {rows} sort={filters.sort ?? 'rank'} order={filters.order} onsort={(key) => change(nextSort(filters, key))} fields={fields.filter((f) => columns.includes(f.id))} spaceKey={params.key} {canEdit} onchanged={() => loadList(params.key, filters)} />
           {#if moreFailed}<p class="more-error" role="alert">{t.moreFailed}</p>{/if}
           {#if nextCursor}
             <div class="more"><Button loading={moreBusy} onclick={loadMore}>{moreBusy ? t.loadingMore : t.loadMore}</Button></div>

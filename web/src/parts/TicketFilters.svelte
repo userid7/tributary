@@ -15,6 +15,10 @@
   let { spaceKey = undefined, epics = undefined, filters, statuses = [], fields = [], columns = [], oncolumns = undefined, onchange, onclear = undefined, sorts = Object.keys(t.sorts) } = $props()
 
   let columnsOpen = $state(false)
+  let Saved = $state(null) // Save filter and Saved filters load after the row (SPEC 17.6f)
+  $effect(() => {
+    if (spaceKey && !Saved) import('./SavedFilters.svelte').then((m) => (Saved = m.default))
+  })
   // `fields` are the custom fields of the space: each select gets a filter, and any can be a column.
   let selects = $derived(fields.filter((f) => f.kind === 'select'))
   const fieldOptions = (f) => [{ value: '', label: t.anyField }, ...f.options.map((o) => ({ value: o, label: o }))]
@@ -65,6 +69,7 @@
       </ul>
     </Popover>
   {/if}
+  {#if Saved}<Saved {spaceKey} {filters} {onchange} />{/if}
 {/snippet}
 
 {#if narrow.on}
