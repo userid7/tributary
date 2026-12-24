@@ -14,6 +14,7 @@ use crate::domain::PageId;
 use crate::domain::pages::{self, PageView};
 use crate::domain::sections::{self, SectionOp};
 use crate::domain::spaces::Role;
+use crate::domain::templates;
 use crate::store::{Tx, User};
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -21,8 +22,12 @@ pub struct CreatePage {
     /// Space key, from `list_spaces`.
     space: String,
     title: String,
-    /// The page body in Markdown. `[[Page title]]` links to another page.
-    markdown: String,
+    /// The page body in Markdown. `[[Page title]]` links to another page. Optional with `template`: it is then added after the template text.
+    #[serde(default)]
+    markdown: Option<String>,
+    /// Start from a template: the title of a template page in this space, or a built-in (`Meeting notes`, `Decision record`, `How-to guide`). `{{date}}` (today, UTC), `{{title}}` and `{{author}}` are filled in.
+    #[serde(default)]
+    template: Option<String>,
     /// Put the page under this page. Leave out for the top of the space.
     parent_id: Option<i64>,
     /// One line on why the page exists. Shown in history.
@@ -132,7 +137,7 @@ impl Wiki {
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Wiki {
     #[tool(
-        description = "Create a page. Search before creating: if the page exists, update it instead of making a duplicate. Needs the editor role in the space. The title must be unique in the space. Returns the page id, version 1 and the URL."
+        description = "Create a page. Search before creating: if the page exists, update it instead of making a duplicate. Needs the editor role in the space. The title must be unique in the space. Pass markdown, a template (a template page title in the space, or Meeting notes, Decision record, How-to guide), or both. Returns the page id, version 1 and the URL."
     )]
     async fn create_page(
         &self,
@@ -143,13 +148,32 @@ impl Wiki {
         let view = self
             .db
             .write(move |tx| {
+                let markdown = match (p.template.as_deref(), p.markdown.as_deref()) {
+                    (Some(name), extra) => {
+                        let t = templates::find_template(tx, &user, &p.space, name)?;
+                        let date = templates::date_of(now());
+                        let mut md =
+                            templates::fill(&t.markdown, p.title.trim(), &user.display_name, &date);
+                        if let Some(extra) = extra.filter(|m| !m.trim().is_empty()) {
+                            md.push('\n');
+                            md.push_str(extra);
+                        }
+                        md
+                    }
+                    (None, Some(md)) => md.to_string(),
+                    (None, None) => {
+                        return Err(Error::BadRequest(
+                            "Give markdown, a template, or both.".into(),
+                        ));
+                    }
+                };
                 pages::create_page(
                     tx,
                     &user,
                     &p.space,
                     p.parent_id.map(PageId),
                     &p.title,
-                    &p.markdown,
+                    &markdown,
                     p.summary.as_deref().unwrap_or_default(),
                     &client,
                     now(),

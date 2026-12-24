@@ -2,11 +2,13 @@ mod attachments;
 mod audit;
 mod auth;
 mod comments;
+mod export;
 mod groups;
 mod notify;
 mod pages;
 mod search;
 mod spaces;
+mod templates;
 mod tickets;
 mod tokens;
 mod users;
@@ -241,6 +243,8 @@ pub fn router_with_files(
         )
         .route("/admin/audit", get(audit::admin_list))
         .route("/spaces/{key}/tree", get(pages::tree))
+        .route("/spaces/{key}/templates", get(templates::list))
+        .route("/spaces/{key}/pages/{id}/template", put(templates::set))
         .route("/search", get(search::query))
         .route("/switch", get(search::switch))
         .route("/spaces/{key}/pages", post(pages::create))
@@ -267,6 +271,11 @@ pub fn router_with_files(
             "/spaces/{key}/pages/{id}/comments/{cid}",
             axum::routing::patch(comments::edit).delete(comments::delete),
         )
+        .route(
+            "/spaces/{key}/pages/{id}/comments/{cid}/resolved",
+            axum::routing::put(comments::resolve),
+        )
+        .route("/spaces/{key}/pages/{id}/markdown", get(export::markdown))
         .route(
             "/spaces/{key}/pages/{id}/attachments",
             get(attachments::list).post(attachments::upload),
@@ -391,8 +400,11 @@ pub fn router_with_files(
 
 #[cfg(test)]
 mod people_test;
+
 #[cfg(test)]
 mod permissions_test;
+#[cfg(test)]
+mod writing_test;
 
 #[cfg(test)]
 mod tests {

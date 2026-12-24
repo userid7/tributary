@@ -1,4 +1,4 @@
-use crate::domain::{Error, PageId, SpaceId, UserId};
+use crate::domain::{CommentId, Error, PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
     AuditQuery, CommentSearchQuery, NewAttachment, NewAuditEvent, NewComment, NewGroup, NewSpace,
@@ -21,6 +21,8 @@ pub fn run(open: impl Fn() -> Db) {
         page_version_returns_each_saved_body(&open).await;
         list_versions_orders_newest_first_and_paginates(&open).await;
         set_deleted_hides_page_from_page_and_tree(&open).await;
+        template_flag_marks_lists_and_follows_the_page(&open).await;
+        comment_anchor_and_resolved_state_round_trip(&open).await;
         title_lookup_ancestors_and_links(&open).await;
         move_page_updates_parent_and_keeps_positions_dense(&open).await;
         users_login_state_and_sessions(&open).await;
@@ -421,6 +423,143 @@ async fn set_deleted_hides_page_from_page_and_tree(open: &impl Fn() -> Db) {
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].id, p1);
     assert_eq!(tree[0].title, "Keep");
+}
+
+async fn template_flag_marks_lists_and_follows_the_page(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed_user_and_space(&db).await;
+    let (b, a, gone) = db
+        .write(move |tx| {
+            let b = tx.save_page(&new_page(space, user, "beta", "B body"))?.id;
+            let a = tx.save_page(&new_page(space, user, "Alpha", "A body"))?.id;
+            let gone = tx.save_page(&new_page(space, user, "Gone", "G body"))?.id;
+            Ok((b, a, gone))
+        })
+        .await
+        .unwrap();
+
+    // Nothing is a template until marked; an unknown id is not found.
+    assert!(
+        db.read(move |tx| tx.template_pages(space))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !db.write(move |tx| tx.set_template(PageId(9999), true))
+            .await
+            .unwrap()
+    );
+    for id in [b, a, gone] {
+        assert!(db.write(move |tx| tx.set_template(id, true)).await.unwrap());
+    }
+    db.write(move |tx| tx.set_deleted(gone, Some(user), 300))
+        .await
+        .unwrap();
+
+    // Listed by title without regard to case, live pages only, with their bodies.
+    let list = db.read(move |tx| tx.template_pages(space)).await.unwrap();
+    assert_eq!(
+        list.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+        ["Alpha", "beta"]
+    );
+    assert_eq!(list[0].body, "A body");
+
+    // The page and the tree carry the flag, and it can be cleared.
+    assert!(
+        db.read(move |tx| tx.page(a))
+            .await
+            .unwrap()
+            .unwrap()
+            .template
+    );
+    let tree = db.read(move |tx| tx.tree(space)).await.unwrap();
+    assert!(tree.iter().all(|n| n.template));
+    assert!(db.write(move |tx| tx.set_template(a, false)).await.unwrap());
+    assert!(
+        !db.read(move |tx| tx.page(a))
+            .await
+            .unwrap()
+            .unwrap()
+            .template
+    );
+    assert_eq!(
+        db.read(move |tx| tx.template_pages(space))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+async fn comment_anchor_and_resolved_state_round_trip(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed_user_and_space(&db).await;
+    let page = db
+        .write(move |tx| Ok(tx.save_page(&new_page(space, user, "Runbook", "steps"))?.id))
+        .await
+        .unwrap();
+    let anchor = r#"{"quote":"steps","prefix":"","suffix":""}"#;
+    let (anchored, plain) = db
+        .write(move |tx| {
+            let mk = |anchor: Option<String>, now| NewComment {
+                page_id: page,
+                parent_id: None,
+                author_id: user,
+                via: None,
+                body: "why".into(),
+                anchor,
+                now,
+            };
+            Ok((
+                tx.add_comment(&mk(Some(anchor.into()), 200))?,
+                tx.add_comment(&mk(None, 210))?,
+            ))
+        })
+        .await
+        .unwrap();
+
+    let list = db.read(move |tx| tx.comments(page)).await.unwrap();
+    assert_eq!(list[0].anchor.as_deref(), Some(anchor));
+    assert_eq!((list[0].resolved_at, list[0].resolved_by), (None, None));
+    assert_eq!(list[1].anchor, None);
+
+    // Resolve stores who and when; reopening clears both; a missing or deleted comment answers false.
+    assert!(
+        db.write(move |tx| tx.set_comment_resolved(anchored, Some((user, 300))))
+            .await
+            .unwrap()
+    );
+    let one = db
+        .read(move |tx| tx.comment(anchored))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((one.resolved_at, one.resolved_by), (Some(300), Some(user)));
+    assert!(
+        db.write(move |tx| tx.set_comment_resolved(anchored, None))
+            .await
+            .unwrap()
+    );
+    let one = db
+        .read(move |tx| tx.comment(anchored))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((one.resolved_at, one.resolved_by), (None, None));
+    assert!(
+        !db.write(move |tx| tx.set_comment_resolved(CommentId(9999), None))
+            .await
+            .unwrap()
+    );
+    db.write(move |tx| tx.delete_comment(plain, 400))
+        .await
+        .unwrap();
+    assert!(
+        !db.write(move |tx| tx.set_comment_resolved(plain, Some((user, 500))))
+            .await
+            .unwrap()
+    );
 }
 
 async fn users_login_state_and_sessions(open: &impl Fn() -> Db) {
@@ -3439,6 +3578,7 @@ async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
                 author_id: alice,
                 via: Some("Claude Code".into()),
                 body: "first deploy note".into(),
+                anchor: None,
                 now: 200,
             })?;
             let c2 = tx.add_comment(&NewComment {
@@ -3447,6 +3587,7 @@ async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
                 author_id: bob,
                 via: None,
                 body: "reply deploy check".into(),
+                anchor: None,
                 now: 210,
             })?;
             let c3 = tx.add_comment(&NewComment {
@@ -3455,6 +3596,7 @@ async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
                 author_id: alice,
                 via: None,
                 body: "comment on deleted deploy page".into(),
+                anchor: None,
                 now: 220,
             })?;
             tx.set_deleted(gone_page, Some(alice), 225)?;
@@ -3464,6 +3606,7 @@ async fn comments_crud_soft_delete_and_search(open: &impl Fn() -> Db) {
                 author_id: alice,
                 via: None,
                 body: "private deploy payroll".into(),
+                anchor: None,
                 now: 230,
             })?;
             Ok((bob, carol, hr_page, eng_page, gone_page, c1, c2, c3, hr_c))
@@ -3972,6 +4115,7 @@ async fn notifications_direct_recipients_and_precedence(open: &impl Fn() -> Db) 
                 author_id: alice,
                 via: None,
                 body: "hi".into(),
+                anchor: None,
                 now: 150,
             })?;
             Ok((dave, cid))
@@ -4437,6 +4581,7 @@ async fn notifications_carry_others_count_and_comment_snippet(open: &impl Fn() -
                 author_id: alice,
                 via: None,
                 body: long_body,
+                anchor: None,
                 now: 250,
             })?;
             tx.fan_out(&FanOut {

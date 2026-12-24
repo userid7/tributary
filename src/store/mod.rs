@@ -76,6 +76,8 @@ pub struct Page {
     pub updated_by: UserId,
     pub updated_via: Option<String>,
     pub updated_at: i64,
+    /// Offered under "Start from" on New page (migration 0015).
+    pub template: bool,
 }
 
 #[allow(dead_code)]
@@ -150,6 +152,15 @@ pub struct TreeNode {
     pub position: i64,
     pub slug: String,
     pub title: String,
+    pub template: bool,
+}
+
+/// A template page: what New page offers under "Start from".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplatePage {
+    pub id: PageId,
+    pub title: String,
+    pub body: String,
 }
 
 /// Minimal live-page reference used for backlinks and link lists.
@@ -416,6 +427,11 @@ pub trait PageStore {
         limit: u32,
     ) -> Result<Vec<VersionMeta>>;
     fn set_deleted(&mut self, id: PageId, by: Option<UserId>, at: i64) -> Result<()>;
+    /// Marks or unmarks a live page as a template. Writes no version. False when the page is missing,
+    /// deleted or a ticket.
+    fn set_template(&mut self, id: PageId, on: bool) -> Result<bool>;
+    /// Live template pages of a space, by title.
+    fn template_pages(&mut self, space: SpaceId) -> Result<Vec<TemplatePage>>;
     fn tree(&mut self, space: SpaceId) -> Result<Vec<TreeNode>>;
     /// A live page by exact title in one space.
     fn page_by_title(&mut self, space: SpaceId, title: &str) -> Result<Option<TreeNode>>;
@@ -791,6 +807,11 @@ pub struct Comment {
     pub created_at: i64,
     pub edited_at: Option<i64>,
     pub deleted_at: Option<i64>,
+    /// A comment on selected text: JSON `{quote, prefix, suffix}`, kept as the domain wrote it.
+    pub anchor: Option<String>,
+    /// Set when an anchored comment was resolved: when, and by whom.
+    pub resolved_at: Option<i64>,
+    pub resolved_by: Option<UserId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -800,6 +821,7 @@ pub struct NewComment {
     pub author_id: UserId,
     pub via: Option<String>,
     pub body: String,
+    pub anchor: Option<String>,
     pub now: i64,
 }
 
@@ -836,6 +858,12 @@ pub trait TalkStore {
     fn update_comment(&mut self, id: CommentId, body: &str, edited_at: i64) -> Result<bool>;
     /// Soft-deletes a live comment by setting `deleted_at`. Returns false when missing or deleted.
     fn delete_comment(&mut self, id: CommentId, deleted_at: i64) -> Result<bool>;
+    /// Marks a live comment resolved by `by` at `at` (`Some`), or open again (`None`). False when missing or deleted.
+    fn set_comment_resolved(
+        &mut self,
+        id: CommentId,
+        resolved: Option<(UserId, i64)>,
+    ) -> Result<bool>;
     /// Full-text search across live comments on live pages in live spaces visible to `q.user_id`.
     fn search_comments(&mut self, q: &CommentSearchQuery) -> Result<Vec<CommentSearchHit>>;
 }

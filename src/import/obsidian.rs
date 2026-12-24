@@ -1709,6 +1709,7 @@ mod tests {
                 position: 0,
                 slug: String::new(),
                 title: p.final_title.clone(),
+                template: false,
             })
             .collect();
         let mut rerun_plan = scan_vault(&fixture_vault()).expect("scan");

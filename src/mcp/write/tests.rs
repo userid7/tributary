@@ -507,3 +507,91 @@ async fn a_taken_title_names_the_page_that_has_it() {
         "{res}"
     );
 }
+
+#[tokio::test]
+async fn create_page_from_a_built_in_or_a_template_page_fills_the_placeholders() {
+    let (f, _) = editor().await;
+    let today = crate::domain::templates::date_of(crate::api::now());
+    let body_of = |id: i64| {
+        let db = f.db.clone();
+        async move {
+            db.read(move |tx| Ok(tx.page(PageId(id))?.unwrap().body))
+                .await
+                .unwrap()
+        }
+    };
+
+    // A built-in, matched ignoring case: title, author's display name and today's date go in.
+    let (_, res) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "Sprint 12 sync", "template": "meeting NOTES" }),
+    )
+    .await;
+    let id = res["result"]["structuredContent"]["page_id"]
+        .as_i64()
+        .unwrap();
+    let body = body_of(id).await;
+    assert!(body.contains("Meeting: Sprint 12 sync"), "{body}");
+    assert!(
+        body.contains(&format!("Date: {today}. Notes by Bob.")),
+        "{body}"
+    );
+    assert!(!body.contains("{{"), "{body}");
+
+    // A template page in the space wins, and `markdown` is added after its text.
+    let template =
+        f.db.write(|tx| {
+            let b = tx.user_by_name("bob")?.unwrap();
+            let v = pages::create_page(
+                tx,
+                &b,
+                "eng",
+                None,
+                "Weekly",
+                "Hi {{author}}, {{title}}",
+                "",
+                &Client::web(None),
+                6,
+            )?;
+            crate::domain::templates::set_template(
+                tx,
+                &b,
+                "eng",
+                v.page.id,
+                true,
+                &Client::web(None),
+                7,
+            )?;
+            Ok(())
+        })
+        .await;
+    template.unwrap();
+    let (_, res) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "Week 3", "template": "weekly", "markdown": "Extra line" }),
+    )
+    .await;
+    let id = res["result"]["structuredContent"]["page_id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(body_of(id).await, "Hi Bob, Week 3\n\nExtra line\n");
+
+    // Unknown names list the choices; no markdown and no template is an error.
+    let (_, res) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "X", "template": "nope" }),
+    )
+    .await;
+    let msg = failure(&res);
+    assert!(
+        msg.contains("no template called \"nope\"")
+            && msg.contains("Weekly")
+            && msg.contains("How-to guide"),
+        "{msg}"
+    );
+    let (_, res) = call(&f, "create_page", json!({ "space": "eng", "title": "Y" })).await;
+    assert_eq!(failure(&res), "Give markdown, a template, or both.");
+}

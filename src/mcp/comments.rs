@@ -28,6 +28,9 @@ pub struct AddCommentParams {
     markdown: String,
     /// Optional top-level comment id to reply to. Replies are one level deep.
     parent_id: Option<i64>,
+    /// Optional text from the page to comment on (a new top-level comment, not a reply). It must read the
+    /// same in the page's current text, without Markdown marks; otherwise the call fails and says so.
+    quote: Option<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -35,6 +38,16 @@ pub struct CommentAuthorItem {
     id: i64,
     username: String,
     display_name: String,
+}
+
+/// The text a comment is on.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AnchorItem {
+    quote: String,
+    /// Up to 32 characters of page text before the quote.
+    prefix: String,
+    /// Up to 32 characters of page text after the quote.
+    suffix: String,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -47,6 +60,10 @@ pub struct CommentItem {
     created_at: i64,
     edited_at: Option<i64>,
     deleted: bool,
+    /// Present on a comment made on selected text.
+    anchor: Option<AnchorItem>,
+    /// True once such a comment was resolved.
+    resolved: bool,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -59,6 +76,8 @@ pub struct CommentThreadItem {
     created_at: i64,
     edited_at: Option<i64>,
     deleted: bool,
+    anchor: Option<AnchorItem>,
+    resolved: bool,
     replies: Vec<CommentItem>,
 }
 
@@ -94,6 +113,12 @@ fn comment_item(c: CommentView) -> CommentItem {
         created_at: c.created_at,
         edited_at: c.edited_at,
         deleted: c.deleted,
+        anchor: c.anchor.map(|a| AnchorItem {
+            quote: a.quote,
+            prefix: a.prefix,
+            suffix: a.suffix,
+        }),
+        resolved: c.resolved_at.is_some(),
     }
 }
 
@@ -129,6 +154,8 @@ impl Wiki {
                         created_at: c.created_at,
                         edited_at: c.edited_at,
                         deleted: c.deleted,
+                        anchor: c.anchor,
+                        resolved: c.resolved,
                         replies: t.replies.into_iter().map(comment_item).collect(),
                     }
                 })
@@ -137,7 +164,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Add a comment or a one-level reply (parent_id) on a page you can see. Any space role including viewer can comment. Returns the new comment_id. An @name that nobody has still posts the comment and comes back in unknown_mentions with a note: call list_people for the right username. mentions_without_access lists real people who cannot see the space."
+        description = "Add a comment or a one-level reply (parent_id) on a page you can see. Any space role including viewer can comment. Give quote to put the comment on text from the page (a new top-level comment). Returns the new comment_id. An @name that nobody has still posts the comment and comes back in unknown_mentions with a note: call list_people for the right username. mentions_without_access lists real people who cannot see the space."
     )]
     async fn add_comment(
         &self,
@@ -150,13 +177,21 @@ impl Wiki {
             .write(move |tx| {
                 let page_id = PageId(params.page_id);
                 let key = pages::page_space_key(tx, &user, page_id, Role::Viewer)?;
-                comments::create_comment(
+                let anchor = match &params.quote {
+                    Some(q) => {
+                        let page = tx.page(page_id)?.ok_or(crate::domain::Error::NotFound)?;
+                        Some(comments::anchor_for_quote(&page.body, q)?)
+                    }
+                    None => None,
+                };
+                comments::create_comment_on(
                     tx,
                     &user,
                     &key,
                     page_id,
                     params.parent_id.map(CommentId),
                     &params.markdown,
+                    anchor,
                     &client,
                     now(),
                 )
@@ -393,5 +428,83 @@ mod tests {
             .unwrap();
         assert_eq!(alice_notices[0].kind, crate::store::NoticeKind::Mention);
         let _ = CommentId(reply_id);
+    }
+
+    #[tokio::test]
+    async fn add_comment_with_a_quote_anchors_it_and_list_comments_shows_anchor_and_resolved() {
+        let f = fixture().await;
+        let page =
+            f.db.write(|tx| {
+                let a = tx.user_by_name("alice")?.unwrap();
+                let p = create_page(
+                    tx,
+                    &a,
+                    "eng",
+                    None,
+                    "Plan",
+                    "Restart the **worker** before the migration.",
+                    "",
+                    &Client::web(None),
+                    5,
+                )?;
+                Ok(p.page.id)
+            })
+            .await
+            .unwrap();
+
+        // Quote text as the page reads, not as it is written in Markdown.
+        let (_, ok) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": page.0, "markdown": "Why first?", "quote": "the worker before" }),
+        )
+        .await;
+        let id = ok["result"]["structuredContent"]["comment_id"]
+            .as_i64()
+            .unwrap();
+        let (_, wrong) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": page.0, "markdown": "x", "quote": "the **worker**" }),
+        )
+        .await;
+        assert!(failure(&wrong).contains("not in the page text"), "{wrong}");
+        let (_, reply) = call(
+            &f,
+            "add_comment",
+            json!({ "page_id": page.0, "markdown": "x", "quote": "the worker", "parent_id": id }),
+        )
+        .await;
+        failure(&reply);
+
+        let (_, listed) = call(&f, "list_comments", json!({ "page_id": page.0 })).await;
+        let first = &listed["result"]["structuredContent"]["comments"][0];
+        assert_eq!(first["anchor"]["quote"], "the worker before");
+        assert_eq!(first["anchor"]["prefix"], "Restart ");
+        assert_eq!(first["anchor"]["suffix"], " the migration.");
+        assert_eq!(first["resolved"], false);
+
+        // A resolved comment says so (alice is a site admin).
+        f.db.write(move |tx| {
+            let a = tx.user_by_name("alice")?.unwrap();
+            crate::domain::comments::resolve_comment(
+                tx,
+                &a,
+                "eng",
+                page,
+                CommentId(id),
+                true,
+                &Client::web(None),
+                9,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let (_, listed) = call(&f, "list_comments", json!({ "page_id": page.0 })).await;
+        assert_eq!(
+            listed["result"]["structuredContent"]["comments"][0]["resolved"],
+            true
+        );
     }
 }
