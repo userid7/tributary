@@ -211,6 +211,7 @@ Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, siz
 | `EpicProgress`, `EpicList`, `EpicTickets` (with the loader `EpicChildren`) | built | Epics screen, an epic's ticket view | §5.25 |
 | `CustomFieldsManager` | built | space settings, Tickets tab | §5.25 |
 | `CustomFieldRows`, `CustomFieldInput` | built | ticket view, create dialog | §5.25 |
+| `FilterSheet` (the Filters button and its sheet under 800 px) | built (UX round: mobile) | ticket list, board | DESIGN §7 |
 
 ## 6. Rules
 
