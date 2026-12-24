@@ -1,5 +1,6 @@
 <script>
   import BacklogRow from './BacklogRow.svelte'
+  import QuickCreate from './QuickCreate.svelte'
   import Button from '../ui/Button.svelte'
   import Icon from '../ui/Icon.svelte'
   import { totalsOf, dateRange } from '../app/board.js'
@@ -11,6 +12,7 @@
   // sprint (the running one) and Edit. The whole box is a drop target (`data-drop` = the sprint id, or
   // "backlog"); `over` outlines it while something is dragged over. `targetsFor` gives the Move to menu's
   // places for each row (`targetsFor(ticket)` answers [{ id, label }]); `onmove(ticket, id)` reports a menu choice.
+  // Editors get the Create ticket row at the end when `onquick({ title, type })` is given (it answers { ok, message? }).
   let {
     sprint = null,
     tickets = [],
@@ -24,7 +26,7 @@
     onstart = undefined,
     oncomplete = undefined,
     onedit = undefined,
-    oncreate = undefined,
+    onquick = undefined,
     onmove = undefined,
   } = $props()
 
@@ -60,7 +62,6 @@
   {#if tickets.length === 0}
     <p class="empty">
       {#if sprint}{canEdit ? t.emptySprint : t.emptySprintViewer}{:else}{canEdit ? t.emptyBacklog : t.emptyBacklogViewer}{/if}
-      {#if !sprint && canEdit && oncreate}<Button size="mini" variant="primary" onclick={oncreate}>{t.createTicket}</Button>{/if}
     </p>
   {:else}
     <div class="rows">
@@ -69,6 +70,7 @@
       {/each}
     </div>
   {/if}
+  {#if canEdit && onquick}<div class="quick"><QuickCreate where={name} onsubmit={onquick} /></div>{/if}
 </section>
 
 <style>
@@ -154,6 +156,11 @@
     background: var(--chrome);
     color: var(--ink-muted);
     font-size: var(--t-small);
+  }
+
+  .quick {
+    padding: var(--s-1);
+    border-top: 1px solid var(--line);
   }
 
   .empty {

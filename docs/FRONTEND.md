@@ -601,3 +601,8 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Backlog:** `BacklogView` drops epics from its rows.
 - **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
 - **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).
+
+### Built (`web/`, UX round: tickets)
+
+- **Quick create (step 1):** `parts/QuickCreate.svelte` is the Create ticket row (`where`, `onsubmit({ title, type })` answering `{ ok, message? }`, bindable `open` and `title`). `SprintBox` shows it at the end of a box when it gets `onquick` and `canEdit`; `BoardColumn` at the bottom of a column the same way (`canMove`, `onquick`). `BacklogView` and `BoardView` own the create: `app/quickCreate.js` (`quickCreate(spaceKey, body)`, kept out of `app/tickets.js` so the first loads that import it do not grow) posts to the create route and answers a list row built from the response (`page.id`, `page.title`, the ticket fields). A backlog box sends `sprint_id` (none for the backlog); a board column sends `status_id` and the running sprint's id. The empty backlog box lost its own Create ticket button (the row and the header button cover it). Strings: `app/strings/quickCreate.js`. The type select uses `value` and `onchange`, like `CreateTicketDialog`, because `bind:value` on a native select did not update under jsdom.
+- **Tests:** `screens/QuickCreate.test.js` (create and stay open, backlog, Escape, blur, error keeps text, offline, viewer, board), `parts/QuickCreate.test.js` (type). **Showcase:** `dev/showcase/QuickCreateShowcase.svelte`.

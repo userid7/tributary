@@ -42,6 +42,7 @@
   import QuickSwitcherShowcase from './showcase/QuickSwitcherShowcase.svelte'
   import AgentMarkerShowcase from './showcase/AgentMarkerShowcase.svelte'
   import WatchShowcase from './showcase/WatchShowcase.svelte'
+  import QuickCreateShowcase from './showcase/QuickCreateShowcase.svelte'
   import InboxShowcase from './showcase/InboxShowcase.svelte'
   import WatchedPagesShowcase from './showcase/WatchedPagesShowcase.svelte'
   import AttachmentsShowcase from './showcase/AttachmentsShowcase.svelte'
@@ -252,6 +253,7 @@
   <QuickSwitcherShowcase />
   <AgentMarkerShowcase />
   <WatchShowcase />
+  <QuickCreateShowcase />
   <InboxShowcase />
   <WatchedPagesShowcase />
   <AttachmentsShowcase />
