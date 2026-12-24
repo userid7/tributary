@@ -498,7 +498,9 @@ Login and "Choose a new password". Owner picked **Option A, column** on the canv
 - Errors: server answers in the form alert (§5.10) above the fields; field errors under the field in `--del-ink` with a 2 px `--del-ink` border. Hover darkens the field border to `--ink-muted`.
 - "Choose a new password" has a minimal 48 px bar with the wordmark (not a link), the theme toggle and a ghost Log out.
 - No illustration, side panel or marketing line.
+- **Focus (polish round):** Login focuses the Username field when it opens, so typing starts at once.
 - **Welcome (sign-in link):** the same column as Login at `/welcome/<token>`, signed out. h1 "Welcome, <display name>", one line "Choose a password for your account. You will be signed in as soon as you save it.", the two password fields (the same rules and strength hint as Choose a new password) and a full-width "Save password and sign in"; success signs in and lands on Home. A link that is unknown, expired, already used or for a deactivated account all show the heading "This link can't be used" and one message, "This link has expired or was already used. Ask your admin for a new one.", with a "Go to log in" link; a network failure says so with "Try again". The page learns nothing else about the link or the account.
+- **Welcome shows the username (polish round, review3 r6):** under the greeting, before the intro line: "Your username is <username>. You will use it to log in next time." The first password field has focus when the page is ready. The used or expired link page is unchanged and still learns nothing.
 
 Built in tickets 10 and 11:
 - "Choose a new password" uses `AuthLayout` with `bar` (no in-column wordmark): the `Header` carries the wordmark, a ghost theme toggle and a ghost Log out. One line says why, two password fields (the second "New password again"), one primary "Save new password".

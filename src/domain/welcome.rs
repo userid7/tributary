@@ -108,10 +108,10 @@ fn live(tx: &mut dyn Tx, token: &str, now: i64) -> Result<Option<(i64, User)>> {
     Ok(user.map(|u| (link.id, u)))
 }
 
-/// The display name to welcome, or `None` for any link that cannot be used. The caller must not say
-/// which of unknown, used, expired or deactivated it was.
-pub fn peek(tx: &mut dyn Tx, token: &str, now: i64) -> Result<Option<String>> {
-    Ok(live(tx, token, now)?.map(|(_, u)| u.display_name))
+/// The display name and username to welcome, or `None` for any link that cannot be used. The caller
+/// must not say which of unknown, used, expired or deactivated it was.
+pub fn peek(tx: &mut dyn Tx, token: &str, now: i64) -> Result<Option<(String, String)>> {
+    Ok(live(tx, token, now)?.map(|(_, u)| (u.display_name, u.username)))
 }
 
 #[derive(Debug)]
@@ -215,8 +215,9 @@ mod tests {
 
             // Peeking changes nothing and names the person.
             let t = link.token.clone();
-            let name = db.read(move |tx| peek(tx, &t, 200)).await.unwrap();
-            assert_eq!(name.as_deref(), Some("Dana Whitfield"));
+            let who = db.read(move |tx| peek(tx, &t, 200)).await.unwrap();
+            assert_eq!(who.as_ref().map(|w| w.0.as_str()), Some("Dana Whitfield"));
+            assert_eq!(who.as_ref().map(|w| w.1.as_str()), Some("dana"));
 
             // A password that breaks the rule leaves the link usable.
             let t = link.token.clone();

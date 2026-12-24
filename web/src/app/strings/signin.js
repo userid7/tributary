@@ -4,6 +4,7 @@ export const welcome = {
   checking: 'Checking your link…',
   welcomeShort: 'Welcome',
   heading: (name) => `Welcome, ${name}`,
+  username: (username) => `Your username is ${username}. You will use it to log in next time.`,
   intro: 'Choose a password for your account. You will be signed in as soon as you save it.',
   submit: 'Save password and sign in',
   busy: 'Saving…',

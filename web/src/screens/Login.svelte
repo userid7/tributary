@@ -26,6 +26,9 @@
     return { title: t.networkTitle, message: t.network }
   }
 
+  // Typing your username right away works: focus starts on the first field.
+  $effect(() => form?.querySelector('input')?.focus())
+
   // Also covers opening /login while already logged in.
   $effect(() => {
     if (session.status === 'in') {

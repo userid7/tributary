@@ -917,7 +917,7 @@ mod tests {
                 }
             }))
             .unwrap();
-        assert_eq!(name.as_deref(), Some("Bob"));
+        assert_eq!(name.map(|w| w.0).as_deref(), Some("Bob"));
         let e = events
             .iter()
             .find(|e| e.event.action == "user.signin_link_created")

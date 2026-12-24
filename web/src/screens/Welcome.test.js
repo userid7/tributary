@@ -19,7 +19,7 @@ function visit(token = 'abc123') {
 }
 
 // A server: `/api/me` says nobody is signed in until the password is saved.
-function server({ peek = () => json(200, { display_name: 'Dana Whitfield' }), post = () => json(200, { user: dana }) } = {}) {
+function server({ peek = () => json(200, { display_name: 'Dana Whitfield', username: 'dana' }), post = () => json(200, { user: dana }) } = {}) {
   const state = { calls: [], signedIn: false }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     state.calls.push([init.method ?? 'GET', url, init.body ? JSON.parse(init.body) : undefined])
@@ -43,6 +43,8 @@ describe('Welcome (sign-in link)', () => {
     render(App)
     expect(await screen.findByRole('heading', { name: 'Welcome, Dana Whitfield' })).toBeTruthy()
     expect(s.calls.some(([, url]) => url === '/api/welcome/abc123')).toBe(true)
+    expect(screen.getByText('Your username is dana. You will use it to log in next time.')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('New password')))
     expect(document.title).toContain('Welcome')
     expect(document.title).not.toContain('abc123')
 
