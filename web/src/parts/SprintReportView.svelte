@@ -10,7 +10,7 @@
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { report as t } from '../app/strings/sprintReport.js'
-  import { spaceApi, fetchTickets, sortSprints } from '../app/board.js'
+  import { spaceApi, fetchTickets, sortSprints, localDay } from '../app/board.js'
 
   // The sprint report (SPEC 17.8): the sprint header, the burndown chart and the sprint's tickets.
   // `sprints` is shared with the screen's gate; an editor can still complete a running sprint here.
@@ -33,7 +33,10 @@
     if (!sprint.starts_on || !sprint.ends_on) return (burnStatus = 'nodates')
     if (sprint.state === 'planned') return (burnStatus = 'notstarted')
     burnStatus = 'loading'
-    const res = await api.get(`${spaceApi(spaceKey)}/sprints/${sprint.id}/burndown`)
+    // The server ends the series on the browser's own day; it refuses a day more than a day off its own (a wrong clock), then the plain call reads.
+    const url = `${spaceApi(spaceKey)}/sprints/${sprint.id}/burndown`
+    let res = await api.get(`${url}?today=${localDay()}`)
+    if (res.status === 400) res = await api.get(url)
     if (res.ok) {
       burn = res.data
       burnStatus = 'ready'

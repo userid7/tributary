@@ -445,7 +445,7 @@ fn the_burndown_follows_done_scope_added_mid_sprint_reopening_and_points() {
                 &web(),
                 at(3, 60),
             )?;
-            let bd = burndown(tx, &b, "eng", s, at(3, 5000))?;
+            let bd = burndown(tx, &b, "eng", s, at(3, 5000), None)?;
             assert_eq!(bd.unit, "points");
             assert_eq!(bd.total, 9.0);
             // End of day: 9, 6 (ENG-1 done), 8 (+2), 9 (ENG-1 back: +3, ENG-2 5 to 3: -2).
@@ -458,10 +458,10 @@ fn the_burndown_follows_done_scope_added_mid_sprint_reopening_and_points() {
             assert_eq!(bd.ideal.last().unwrap().0, "2026-01-09");
 
             // Later: today after the end date shows only the sprint's days.
-            let bd = burndown(tx, &b, "eng", s, at(30, 0))?;
+            let bd = burndown(tx, &b, "eng", s, at(30, 0), None)?;
             assert_eq!(bd.days.len(), 5);
             // Before the start: no actual days yet, the total still reads.
-            let bd = burndown(tx, &b, "eng", s, at(-1, 0))?;
+            let bd = burndown(tx, &b, "eng", s, at(-1, 0), None)?;
             assert!(bd.days.is_empty());
             Ok(())
         })
@@ -482,7 +482,7 @@ fn a_sprint_without_points_burns_down_by_count() {
             }
             start_sprint(tx, &c, "eng", s, &web(), at(0, 5))?;
             update_ticket(tx, &c, "eng", 1, status("Done"), &web(), at(1, 5))?;
-            let bd = burndown(tx, &b, "eng", s, at(2, 9))?;
+            let bd = burndown(tx, &b, "eng", s, at(2, 9), None)?;
             assert_eq!((bd.unit, bd.total), ("count", 3.0));
             assert_eq!(series(&bd), [3.0, 2.0, 2.0]);
             // A point appearing later switches the unit; the sprint has points now.
@@ -498,15 +498,15 @@ fn a_sprint_without_points_burns_down_by_count() {
                 &web(),
                 at(2, 1),
             )?;
-            assert_eq!(burndown(tx, &b, "eng", s, at(2, 9))?.unit, "points");
+            assert_eq!(burndown(tx, &b, "eng", s, at(2, 9), None)?.unit, "points");
             // An undated sprint has no burndown; another space's id is not found.
             let u = make_sprint(tx, &c, "U", None, None)?;
             assert!(matches!(
-                burndown(tx, &b, "eng", u, 1),
+                burndown(tx, &b, "eng", u, 1, None),
                 Err(Error::Invalid(_))
             ));
             assert!(matches!(
-                burndown(tx, &b, "eng", 9999, 1),
+                burndown(tx, &b, "eng", 9999, 1, None),
                 Err(Error::NotFound)
             ));
             Ok(())
@@ -525,8 +525,54 @@ fn a_closed_sprint_keeps_its_unfinished_work_in_the_report() {
             update_ticket(tx, &c, "eng", 1, status("Done"), &web(), at(1, 50))?;
             close_sprint(tx, &c, "eng", s, MoveTo::Backlog, &web(), at(2, 50))?;
             // ENG-2 left for the backlog at close, yet the report still shows it open.
-            let bd = burndown(tx, &b, "eng", s, at(9, 0))?;
+            let bd = burndown(tx, &b, "eng", s, at(9, 0), None)?;
             assert_eq!(series(&bd), [8.0, 5.0, 5.0], "days stop at the close day");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    });
+}
+
+#[test]
+fn the_burndown_ends_on_the_askers_today_when_it_is_within_a_day_of_the_server() {
+    block_on(async {
+        let (w, s) = sprint_with_two_tickets().await;
+        let (c, b) = (w.carol.clone(), w.bob.clone());
+        w.db.write(move |tx| {
+            // ENG-1 is done on day 1; ENG-2 shrinks from 5 to 2 points on day 3, an hour before "now".
+            update_ticket(tx, &c, "eng", 1, status("Done"), &web(), at(1, 50))?;
+            let shrink = TicketPatch {
+                points: Patch::Set(2.0),
+                ..TicketPatch::default()
+            };
+            update_ticket(tx, &c, "eng", 2, shrink, &web(), at(3, 60))?;
+            let now = at(3, 5000); // 2026-01-08, 01:23 in UTC
+            let mut on = |today: Option<&str>| burndown(tx, &b, "eng", s, now, today);
+
+            // No date: today is the server's UTC day, as before.
+            assert_eq!(series(&on(None)?), [8.0, 5.0, 5.0, 2.0]);
+            assert_eq!(series(&on(Some("2026-01-08"))?), [8.0, 5.0, 5.0, 2.0]);
+            // East of UTC the asker's day is already the 9th: one more day, with the state as it is now.
+            let east = on(Some("2026-01-09"))?;
+            assert_eq!(series(&east), [8.0, 5.0, 5.0, 2.0, 2.0]);
+            assert_eq!(east.days.last().unwrap().0, "2026-01-09");
+            // West of UTC it is still the 7th: the series stops there, and that day reads as of now.
+            let west = on(Some("2026-01-07"))?;
+            assert_eq!(series(&west), [8.0, 5.0, 2.0]);
+            assert_eq!(west.days.last().unwrap().0, "2026-01-07");
+            // More than a day away, or not a date: refused with a message that says why.
+            for far in ["2026-01-10", "2026-01-06"] {
+                let Err(Error::BadRequest(msg)) = on(Some(far)) else {
+                    panic!("{far} should be refused");
+                };
+                assert!(
+                    msg.contains("within one day") && msg.contains("2026-01-08"),
+                    "{msg}"
+                );
+            }
+            assert!(matches!(on(Some("tomorrow")), Err(Error::BadRequest(_))));
+            assert!(matches!(on(Some("2026-13-40")), Err(Error::BadRequest(_))));
             Ok(())
         })
         .await

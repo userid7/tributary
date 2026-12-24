@@ -373,13 +373,41 @@ pub struct Burndown {
 }
 
 /// Viewers and above. Rebuilt from `ticket_events` (SPEC section 17.1); `now` decides which days
-/// have happened. The sprint needs both dates.
-pub fn burndown(tx: &mut dyn Tx, actor: &User, key: &str, id: i64, now: i64) -> Result<Burndown> {
+/// have happened. The sprint needs both dates. `today` (`YYYY-MM-DD`) is the asker's own calendar
+/// day: the series ends on it, so a team east or west of UTC does not see yesterday. It must be
+/// within one day of the server's UTC date, otherwise the request is refused (400).
+pub fn burndown(
+    tx: &mut dyn Tx,
+    actor: &User,
+    key: &str,
+    id: i64,
+    now: i64,
+    today: Option<&str>,
+) -> Result<Burndown> {
     let v = spaces::require_role(tx, actor, key, Role::Viewer)?;
+    let server_day = now.div_euclid(86_400);
+    let day = match today {
+        None => server_day,
+        Some(raw) => {
+            let date = check_date(raw, DATE_MSG)
+                .map_err(|_| Error::BadRequest("today is a date like 2026-12-24.".into()))?;
+            let day = days_from_date(&date);
+            if (day - server_day).abs() > 1 {
+                return Err(Error::BadRequest(
+                    format!(
+                        "today must be within one day of the server's date, {}.",
+                        date_from_days(server_day)
+                    )
+                    .into(),
+                ));
+            }
+            day
+        }
+    };
     let s = sprint_in(tx, v.space.id, id)?;
     let tickets = tx.burndown_tickets(v.space.id, &s)?;
     let statuses = tx.ticket_statuses(v.space.id)?;
-    compute(&s, &tickets, &statuses, now)
+    compute(&s, &tickets, &statuses, now, day)
 }
 
 fn round1(x: f64) -> f64 {
@@ -392,6 +420,7 @@ fn compute(
     tickets: &[BurnTicket],
     statuses: &[TicketStatus],
     now: i64,
+    today: i64,
 ) -> Result<Burndown> {
     let (Some(starts), Some(ends)) = (&s.starts_on, &s.ends_on) else {
         return Err(Error::Invalid("Set the sprint dates first."));
@@ -453,13 +482,21 @@ fn compute(
     let cap = s.closed_at.map_or(i64::MAX, |c| c - 1);
     let end_of = |day: i64| ((day + 1) * 86_400 - 1).min(cap);
     let total = remaining(end_of(first));
-    let last_seen = [last, now.div_euclid(86_400)]
+    let last_seen = [last, today]
         .into_iter()
         .chain(s.closed_at.map(|c| c.div_euclid(86_400)))
         .min()
         .unwrap_or(last);
+    // The asker's today is read as of now, even when that day ended in UTC already (west of UTC).
     let days = (first..=last_seen)
-        .map(|d| (date_from_days(d), remaining(end_of(d))))
+        .map(|d| {
+            let at = if d == today {
+                end_of(d).max(now.min(cap))
+            } else {
+                end_of(d)
+            };
+            (date_from_days(d), remaining(at))
+        })
         .collect();
     let n = (last - first) as f64;
     let ideal = (first..=last)
