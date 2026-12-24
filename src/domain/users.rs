@@ -7,13 +7,15 @@ use serde_json::json;
 use crate::domain::auth::{self, Client};
 use crate::domain::{Error, Result, UserId};
 use crate::store::{
-    NewAuditEvent, NewUser, SpaceView, Tx, User, UserGroup, UserQuery, UserStatusFilter,
+    NewAuditEvent, NewUser, Person, SpaceView, Tx, User, UserGroup, UserQuery, UserStatusFilter,
     UserSummary,
 };
 
 pub const DISPLAY_NAME_MAX_CHARS: usize = 80;
 pub const DEFAULT_PAGE_SIZE: u32 = 50;
 pub const MAX_PAGE_SIZE: u32 = 100;
+pub const PEOPLE_DEFAULT_LIMIT: u32 = 10;
+pub const PEOPLE_MAX_LIMIT: u32 = 25;
 
 const CURSOR_PREFIX: &str = "u1_";
 const TEMP_PASSWORD_ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
@@ -103,6 +105,19 @@ fn parse_status(status: Option<&str>) -> Result<UserStatusFilter> {
             "Status filter must be active, deactivated, or all.",
         )),
     }
+}
+
+/// Any signed-in user (the session guard is the check). Active users whose username or display
+/// name contains `query`, for the people picker. A blank query lists the first few.
+pub fn search_people(
+    tx: &mut dyn Tx,
+    query: Option<&str>,
+    limit: Option<u32>,
+) -> Result<Vec<Person>> {
+    let limit = limit
+        .unwrap_or(PEOPLE_DEFAULT_LIMIT)
+        .clamp(1, PEOPLE_MAX_LIMIT);
+    tx.search_people(query, limit)
 }
 
 /// Site admins only. Lists users ordered by username with optional search, status filter and cursor.

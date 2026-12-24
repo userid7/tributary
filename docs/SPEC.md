@@ -385,6 +385,8 @@ Pages and comments are stored as Markdown. This exact set is supported, and agen
 
 Site admins also manage users, groups and API keys of others (revoke only).
 
+**People search:** any signed-in user can look up people by name for the people picker (`GET /api/people`, section 15). It answers only `username` and `display_name` of active users, so it reveals no more than an `@mention` picker or a group member list already does.
+
 **Who creates spaces:** site admins, in phase 1. The new space has no members until roles are given; site admins are admin everywhere anyway. Opening space creation to everyone is a later decision.
 
 **Site admin powers** (all audited): create users, set a temporary password, deactivate and reactivate users, grant and revoke site admin, create, rename and delete groups and their members, create spaces, list and restore deleted spaces, see the whole audit log. A site admin cannot remove their own site admin flag or deactivate themselves, so a site never loses its last admin by accident. A site must always keep at least one active site admin: deactivating or revoking the flag of the last active site admin (including via the CLI) is refused with "The site needs at least one active site admin." Revoking another user's site admin asks for confirmation first.
@@ -700,6 +702,8 @@ These are the screens `DESIGN.md` must cover. Nothing else goes in the navigatio
 13. Connect an agent (M2): a guided page under Profile, API keys. See §12 "Connect an agent".
 
 **Routes and JSON:** `/` Home, `/login`, `/s/{key}` a space (space home, and the empty space), `/admin/users` and `/admin/users/{username}` site admin users list and detail. Space keys never collide with other routes because they live under `/s/`. `GET /api/spaces` lists the spaces you have a role in, each with `key`, `name`, `description` and your `role`. `GET /api/spaces/{key}` is one of them plus `tickets_enabled` and `ticket_prefix` (§17), or 404 when you have no role. `POST /api/spaces` (`{key, name}`) is site admins only and answers `201`, or `422` with one message per rule: key length, key characters (lowercase letters, numbers, dashes), key taken (deleted spaces keep their key), blank name, name over 80 characters. The creator gets a direct `admin` role, and `space.created` is audited with the key and name.
+
+People picker (any signed-in user; `401` when unauthenticated): `GET /api/people?q=<text>&limit=<n>` answers `200` with `{people: [{username, display_name}]}`: active users whose `username` or `display_name` contains the text, ignoring case (ASCII), people whose name starts with the text first, then by `username`. `limit` defaults to 10 and is held between 1 and 25. A blank `q` lists the first people by `username`. Deactivated users never appear. Domain function `domain::users::search_people`, store method `search_people`.
 
 Site admin user endpoints answer `404` for non-admins and `401` when unauthenticated:
 - `GET /api/admin/users`: query params `q` (search by username or display name), `status` (`all`, `active`, `deactivated`), `cursor` (opaque cursor, ordered by `username`), `limit` (1 to 100, default 50). Returns `{users: [{id, username, display_name, email, is_site_admin, must_change_password, status, created_at, deactivated_at, last_login_at}], next_cursor}`. `last_login_at` comes from the latest `auth.login` audit event.

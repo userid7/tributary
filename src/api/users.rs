@@ -64,6 +64,34 @@ pub async fn list(
 }
 
 #[derive(Deserialize)]
+pub struct PeopleQuery {
+    q: Option<String>,
+    limit: Option<u32>,
+}
+
+/// The people picker's search. Any signed-in user.
+pub async fn people(
+    State(st): State<AppState>,
+    AuthUser(_): AuthUser,
+    Query(q): Query<PeopleQuery>,
+) -> Response {
+    match st
+        .db
+        .read(move |tx| users::search_people(tx, q.q.as_deref(), q.limit))
+        .await
+    {
+        Ok(v) => Json(json!({
+            "people": v.iter().map(|p| json!({
+                "username": p.username,
+                "display_name": p.display_name,
+            })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct CreateBody {
     username: String,
     display_name: String,

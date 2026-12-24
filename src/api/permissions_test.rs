@@ -85,6 +85,14 @@ fn table() -> Vec<Row> {
             see,
         ),
         live(
+            "search people for a picker",
+            "any user",
+            "GET",
+            "/api/people?q=a",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
             "list my spaces",
             "any user",
             "GET",

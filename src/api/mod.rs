@@ -339,6 +339,7 @@ pub fn router_with_files(
             "/spaces/{key}/trash/{id}",
             axum::routing::delete(pages::purge),
         )
+        .route("/people", get(users::people))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{username}", get(users::detail))
         .route(
@@ -377,6 +378,8 @@ pub fn router_with_files(
     }))
 }
 
+#[cfg(test)]
+mod people_test;
 #[cfg(test)]
 mod permissions_test;
 

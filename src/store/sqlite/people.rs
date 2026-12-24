@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::domain::{Error, Result, SpaceId, UserId};
 use crate::store::{
     ApiToken, AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore,
-    Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
+    Person, Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -111,6 +111,36 @@ impl PeopleStore for SqliteTx<'_> {
                 params![search, status, q.after_username, q.limit as i64],
                 read_user_summary,
             )
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn search_people(&mut self, query: Option<&str>, limit: u32) -> Result<Vec<Person>> {
+        let contains = query
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(like_pattern);
+        // "%text%" without its leading "%" is the "starts with" pattern.
+        let prefix = contains.as_deref().map(|c| c[1..].to_string());
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT u.username, u.display_name FROM users u
+                 WHERE u.deactivated_at IS NULL
+                   AND (?1 IS NULL OR u.username LIKE ?1 ESCAPE '\\' OR u.display_name LIKE ?1 ESCAPE '\\')
+                 ORDER BY (?2 IS NOT NULL AND (u.username LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\')) DESC,
+                          u.username ASC
+                 LIMIT ?3",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![contains, prefix, limit], |r| {
+                Ok(Person {
+                    username: r.get(0)?,
+                    display_name: r.get(1)?,
+                })
+            })
             .map_err(storage_err)?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
