@@ -113,18 +113,6 @@
     color: var(--ink-muted);
   }
 
-  /* A field too narrow for its whole placeholder shows none, never a cut one ("Search pag"); the icon and the
-     label still say what it is. 10rem leaves room for "Search pages", the icon and the shortcut hint. */
-  .search {
-    container-type: inline-size;
-  }
-
-  @container (max-width: 10rem) {
-    .control::placeholder {
-      color: transparent;
-    }
-  }
-
   .control:focus-visible {
     outline: none;
   }
