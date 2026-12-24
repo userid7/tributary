@@ -28,6 +28,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         12,
         include_str!("../../../migrations/0012_ticket_status_position.sql"),
     ),
+    (
+        13,
+        include_str!("../../../migrations/0013_welcome_links.sql"),
+    ),
 ];
 
 pub fn apply(conn: &mut Connection) -> Result<()> {

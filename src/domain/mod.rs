@@ -18,6 +18,7 @@ pub mod spaces;
 pub mod tickets;
 pub mod tokens;
 pub mod users;
+pub mod welcome;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserId(pub i64);

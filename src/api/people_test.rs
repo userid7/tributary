@@ -122,3 +122,209 @@ async fn people_search_serves_any_user_matches_anywhere_and_clamps_the_limit() {
     let (_, body, _) = send(&app, req("GET", "/api/people?q=carol", Some(&bob), None)).await;
     assert!(body["people"].as_array().unwrap().is_empty());
 }
+
+fn token_of(link: &Value) -> String {
+    let url = link["url"].as_str().unwrap();
+    url.strip_prefix("https://wiki.example.com/welcome/")
+        .expect("the link is built on the base url")
+        .to_string()
+}
+
+const GONE: &str = "This link has expired or was already used. Ask your admin for a new one.";
+
+#[tokio::test]
+async fn a_new_user_gets_a_link_and_chooses_a_password_once() {
+    let (app, db) = app().await;
+    let alice = login(&app, "alice").await;
+    let bob = login(&app, "bob").await;
+
+    // Only site admins create users, with or without a link.
+    let body =
+        json!({ "username": "dana", "display_name": "Dana Whitfield", "sign_in_link": true });
+    let (s, _, _) = send(
+        &app,
+        req("POST", "/api/admin/users", Some(&bob), Some(body.clone())),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, made, _) = send(
+        &app,
+        req("POST", "/api/admin/users", Some(&alice), Some(body)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert!(made.get("temporary_password").is_none());
+    assert_eq!(made["user"]["must_change_password"], true);
+    assert!(made["link"]["expires_at"].as_i64().unwrap() > now());
+    let token = token_of(&made["link"]);
+    let path = format!("/api/welcome/{token}");
+
+    // Public: no session needed to see the name.
+    let (s, peek, _) = send(&app, req("GET", &path, None, None)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(peek, json!({ "display_name": "Dana Whitfield" }));
+
+    // A cross-origin post is refused before the link is touched, and a short password is refused.
+    let mut evil = req("POST", &path, None, Some(json!({ "new_password": PW })));
+    evil.headers_mut()
+        .insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+    evil.headers_mut()
+        .insert("sec-fetch-site", "cross-site".parse().unwrap());
+    let (s, _, _) = send(&app, evil).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            &path,
+            None,
+            Some(json!({ "new_password": "short" })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The right password signs her in, and the cookie is the normal session cookie.
+    let chosen = "Dana chooses this one";
+    let (s, done, cookie) = send(
+        &app,
+        req("POST", &path, None, Some(json!({ "new_password": chosen }))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(done["user"]["username"], "dana");
+    assert_eq!(done["user"]["must_change_password"], false);
+    let cookie = cookie.expect("a session cookie");
+    let (s, me, _) = send(&app, req("GET", "/api/me", Some(&cookie), None)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(me["user"]["username"], "dana");
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            "/api/login",
+            None,
+            Some(json!({ "username": "dana", "password": chosen })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Used: same answer as a link that never existed.
+    for p in [path.clone(), "/api/welcome/not-a-real-token".to_string()] {
+        let (s, body, _) = send(&app, req("GET", &p, None, None)).await;
+        assert_eq!(
+            (s, body["message"].as_str().unwrap()),
+            (StatusCode::NOT_FOUND, GONE),
+            "{p}"
+        );
+        let (s, body, c) = send(
+            &app,
+            req("POST", &p, None, Some(json!({ "new_password": chosen }))),
+        )
+        .await;
+        assert_eq!(
+            (s, body["code"].as_str().unwrap()),
+            (StatusCode::NOT_FOUND, "link_invalid"),
+            "{p}"
+        );
+        assert!(c.is_none());
+    }
+
+    // The audit log says who made it and that it was used, and never holds the token.
+    let events = db.read(|tx| tx.audit_events(30)).await.unwrap();
+    for action in ["user.signin_link_created", "user.signin_link_used"] {
+        assert!(events.iter().any(|e| e.event.action == action), "{action}");
+    }
+    assert!(events.iter().all(|e| !e.event.detail.contains(&token)));
+}
+
+#[tokio::test]
+async fn an_admin_makes_a_link_for_someone_who_forgot_and_the_older_one_stops() {
+    let (app, db) = app().await;
+    let alice = login(&app, "alice").await;
+    let bob = login(&app, "bob").await;
+    let url = "/api/admin/users/bob/sign-in-link";
+
+    let (s, _, _) = send(&app, req("POST", url, None, None)).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = send(&app, req("POST", url, Some(&bob), None)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            "/api/admin/users/nobody/sign-in-link",
+            Some(&alice),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, first, _) = send(&app, req("POST", url, Some(&alice), None)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, second, _) = send(&app, req("POST", url, Some(&alice), None)).await;
+    let (old, new) = (token_of(&first["link"]), token_of(&second["link"]));
+    assert_ne!(old, new);
+    let (s, _, _) = send(&app, req("GET", &format!("/api/welcome/{old}"), None, None)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, peek, _) = send(&app, req("GET", &format!("/api/welcome/{new}"), None, None)).await;
+    assert_eq!(
+        (s, peek["display_name"].as_str().unwrap()),
+        (StatusCode::OK, "Bob Member")
+    );
+
+    // Using it ends bob's other sessions (his old cookie) and the old password stops working.
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            &format!("/api/welcome/{new}"),
+            None,
+            Some(json!({ "new_password": "bob picks a new one" })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = send(&app, req("GET", "/api/me", Some(&bob), None)).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            "/api/login",
+            None,
+            Some(json!({ "username": "bob", "password": PW })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // A deactivated person gets no link, and an unused one stops working at once.
+    let (_, third, _) = send(&app, req("POST", url, Some(&alice), None)).await;
+    let t = token_of(&third["link"]);
+    db.write(|tx| {
+        let id = tx.user_by_name("bob")?.unwrap().id;
+        tx.set_deactivated(id, Some(now()))
+    })
+    .await
+    .unwrap();
+    let (s, _, _) = send(&app, req("GET", &format!("/api/welcome/{t}"), None, None)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = send(
+        &app,
+        req(
+            "POST",
+            &format!("/api/welcome/{t}"),
+            None,
+            Some(json!({ "new_password": "bob picks again!" })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, body, _) = send(&app, req("POST", url, Some(&alice), None)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["message"].as_str().unwrap().contains("back on"));
+}

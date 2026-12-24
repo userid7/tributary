@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::auth::{AuthUser, ClientIp};
 use super::{AppState, error_response, now};
 use crate::domain::users;
+use crate::domain::welcome::{self, SignInLink};
 use crate::store::UserSummary;
 
 fn user_summary_json(u: &UserSummary) -> Value {
@@ -97,6 +98,13 @@ pub struct CreateBody {
     display_name: String,
     #[serde(default)]
     is_site_admin: bool,
+    /// Make a sign-in link instead of a temporary password.
+    #[serde(default)]
+    sign_in_link: bool,
+}
+
+fn link_json(base_url: &str, l: &SignInLink) -> Value {
+    json!({ "url": welcome::link_url(base_url, &l.token), "expires_at": l.expires_at })
 }
 
 pub async fn create(
@@ -106,6 +114,33 @@ pub async fn create(
     Json(body): Json<CreateBody>,
 ) -> Response {
     let _one_hash_at_a_time = st.hash_gate.acquire().await;
+    if body.sign_in_link {
+        let made = st
+            .db
+            .write(move |tx| {
+                welcome::create_user_with_link(
+                    tx,
+                    &actor,
+                    &body.username,
+                    &body.display_name,
+                    body.is_site_admin,
+                    &client,
+                    now(),
+                )
+            })
+            .await;
+        return match made {
+            Ok((user, link)) => (
+                StatusCode::CREATED,
+                Json(json!({
+                    "user": user_summary_json(&user),
+                    "link": link_json(&st.base_url, &link),
+                })),
+            )
+                .into_response(),
+            Err(e) => error_response(e),
+        };
+    }
     let made = st
         .db
         .write(move |tx| {
@@ -129,6 +164,29 @@ pub async fn create(
             })),
         )
             .into_response(),
+        Err(e) => error_response(e),
+    }
+}
+
+/// A new sign-in link for someone who forgot their password. Older links stop working.
+pub async fn sign_in_link(
+    State(st): State<AppState>,
+    AuthUser(actor): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(username): Path<String>,
+) -> Response {
+    let res = st
+        .db
+        .write(move |tx| {
+            welcome::make_link(tx, users::Actor::User(&actor), &username, &client, now())
+        })
+        .await;
+    match res {
+        Ok((user, link)) => Json(json!({
+            "user": user_summary_json(&user),
+            "link": link_json(&st.base_url, &link),
+        }))
+        .into_response(),
         Err(e) => error_response(e),
     }
 }

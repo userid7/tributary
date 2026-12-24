@@ -55,6 +55,8 @@ pub struct AppState {
     pub trust_proxy: bool,
     /// The session cookie carries `Secure` only when `TRIB_BASE_URL` is https.
     pub secure_cookie: bool,
+    /// `TRIB_BASE_URL` without a trailing slash: sign-in links are built on it.
+    pub base_url: String,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
     /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
@@ -177,6 +179,7 @@ pub fn router_with_files(
         db,
         trust_proxy: cfg.trust_proxy,
         secure_cookie: cfg.base_url.starts_with("https://"),
+        base_url: cfg.base_url.trim_end_matches('/').to_string(),
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
         blobs,
@@ -186,6 +189,10 @@ pub fn router_with_files(
         .route("/health", get(health))
         .route("/login", post(auth::login))
         .route("/logout", post(auth::logout))
+        .route(
+            "/welcome/{token}",
+            get(auth::welcome_peek).post(auth::welcome_use),
+        )
         .route("/me", get(auth::me).patch(auth::update_profile))
         .route("/me/password", post(auth::change_password))
         .route("/me/tokens", get(tokens::list).post(tokens::create))
@@ -345,6 +352,10 @@ pub fn router_with_files(
         .route(
             "/admin/users/{username}/reset-password",
             post(users::reset_password),
+        )
+        .route(
+            "/admin/users/{username}/sign-in-link",
+            post(users::sign_in_link),
         )
         .route(
             "/admin/users/{username}/deactivate",

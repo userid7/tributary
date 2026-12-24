@@ -77,7 +77,7 @@ fn decode_cursor(cursor: &str) -> Result<String> {
     String::from_utf8(bytes).map_err(|_| Error::Invalid("Invalid cursor."))
 }
 
-fn generate_temp_password() -> Result<String> {
+pub(crate) fn generate_temp_password() -> Result<String> {
     // 15 random bytes = 120 bits of entropy, mapped cleanly 5 bits per char (24 chars >= 12).
     let mut bytes = [0u8; 15];
     getrandom::fill(&mut bytes).map_err(|e| Error::Storage(e.to_string().into()))?;
@@ -163,6 +163,36 @@ pub fn create_user_as_admin(
     client: &Client,
     now: i64,
 ) -> Result<CreatedUser> {
+    let temporary_password = generate_temp_password()?;
+    let user = insert_user(
+        tx,
+        actor,
+        username,
+        display_name,
+        is_site_admin,
+        &temporary_password,
+        client,
+        now,
+    )?;
+    Ok(CreatedUser {
+        user,
+        temporary_password,
+    })
+}
+
+/// The checks and the row behind both ways of creating a user (a temporary password, or a
+/// sign-in link with a password nobody knows). The new user must change the password at first use.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn insert_user(
+    tx: &mut dyn Tx,
+    actor: &User,
+    username: &str,
+    display_name: &str,
+    is_site_admin: bool,
+    password: &str,
+    client: &Client,
+    now: i64,
+) -> Result<UserSummary> {
     if !actor.is_site_admin {
         return Err(Error::Forbidden);
     }
@@ -180,8 +210,7 @@ pub fn create_user_as_admin(
         ));
     }
 
-    let temporary_password = generate_temp_password()?;
-    let password_hash = auth::hash_password(&temporary_password)?;
+    let password_hash = auth::hash_password(password)?;
     let id = tx.create_user(&NewUser {
         username: username.into(),
         display_name: name.into(),
@@ -209,11 +238,7 @@ pub fn create_user_as_admin(
         ip: client.ip.clone(),
     })?;
 
-    let user = tx.user_summary_by_name(username)?.ok_or(Error::NotFound)?;
-    Ok(CreatedUser {
-        user,
-        temporary_password,
-    })
+    tx.user_summary_by_name(username)?.ok_or(Error::NotFound)
 }
 
 /// Site admins only. Returns profile fields plus the spaces (with role) and groups the user belongs to.
@@ -232,7 +257,7 @@ pub fn user_detail(tx: &mut dyn Tx, actor: &User, username: &str) -> Result<User
     })
 }
 
-fn check_actor(
+pub(crate) fn check_actor(
     actor: Actor<'_>,
     client: &Client,
 ) -> Result<(Option<UserId>, String, Option<String>)> {
@@ -252,7 +277,7 @@ fn check_actor(
     }
 }
 
-fn audit_user_action(
+pub(crate) fn audit_user_action(
     tx: &mut dyn Tx,
     actor_info: (Option<UserId>, String, Option<String>),
     target_id: UserId,

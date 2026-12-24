@@ -255,6 +255,16 @@ pub struct ApiToken {
     pub client_last_seen: Option<String>,
 }
 
+/// A one-time sign-in link. Only the sha256 of its token is stored (SPEC section 13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WelcomeLink {
+    pub id: i64,
+    pub user_id: UserId,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub used_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAuditEvent {
     pub at: i64,
@@ -585,6 +595,18 @@ pub trait PeopleStore {
     fn revoke_token(&mut self, id: i64, now: i64) -> Result<()>;
     fn touch_token(&mut self, id: i64, now: i64) -> Result<()>;
     fn set_token_client(&mut self, id: i64, client: &str) -> Result<()>;
+    /// Stores a sign-in link and deletes the user's other unused ones.
+    fn replace_welcome_link(
+        &mut self,
+        user: UserId,
+        hash: &[u8; 32],
+        now: i64,
+        expires_at: i64,
+    ) -> Result<()>;
+    /// Used and expired links included.
+    fn welcome_link(&mut self, hash: &[u8; 32]) -> Result<Option<WelcomeLink>>;
+    /// Marks the link used. False when it was already used.
+    fn use_welcome_link(&mut self, id: i64, now: i64) -> Result<bool>;
     /// Append-only (SPEC section 13, Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.

@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::{AppState, error_response};
 use crate::domain::Error;
 use crate::domain::auth::{self, Client, LoginOutcome, PasswordOutcome, SESSION_SECS};
-use crate::domain::tokens;
+use crate::domain::{tokens, welcome};
 use crate::store::sqlite::Db;
 use crate::store::{ApiToken, User};
 
@@ -221,6 +221,62 @@ pub async fn login(
             Json(json!({
                 "code": "deactivated",
                 "message": "This account is deactivated. Ask a site admin to turn it back on.",
+            })),
+        )
+            .into_response(),
+    }
+}
+
+/// The one answer for every link that cannot be used: unknown, used, expired or the person is
+/// deactivated. It says nothing about which.
+fn link_invalid() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({
+            "code": "link_invalid",
+            "message": "This link has expired or was already used. Ask your admin for a new one.",
+        })),
+    )
+        .into_response()
+}
+
+/// Public: whose sign-in link this is, so the page can say "Welcome, <name>".
+pub async fn welcome_peek(State(st): State<AppState>, Path(token): Path<String>) -> Response {
+    match st.db.read(move |tx| welcome::peek(tx, &token, now())).await {
+        Ok(Some(display_name)) => Json(json!({ "display_name": display_name })).into_response(),
+        Ok(None) => link_invalid(),
+        Err(e) => error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WelcomeBody {
+    new_password: String,
+}
+
+/// Public: choose a password with a sign-in link. Signs the person in like `login` does.
+pub async fn welcome_use(
+    State(st): State<AppState>,
+    ClientIp(client): ClientIp,
+    Path(token): Path<String>,
+    Json(body): Json<WelcomeBody>,
+) -> Response {
+    let _one_hash_at_a_time = st.hash_gate.acquire().await;
+    let outcome = st
+        .db
+        .write(move |tx| welcome::use_link(tx, &token, &body.new_password, &client, now()))
+        .await;
+    match outcome {
+        Err(e) => error_response(e),
+        Ok(None) => link_invalid(),
+        Ok(Some(w)) => (
+            [(
+                header::SET_COOKIE,
+                set_cookie(&w.session, SESSION_SECS, st.secure_cookie),
+            )],
+            Json(json!({
+                "user": user_json(&w.user),
+                "max_upload_bytes": st.max_upload_bytes,
             })),
         )
             .into_response(),
