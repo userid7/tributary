@@ -38,8 +38,9 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 - Every version kept: compare any two, restore any one.
 - Comments with replies, @mentions, watching, and an inbox that tells you what changed since you last looked.
 - Unsaved text is kept as a draft in your browser, and leaving with unsaved changes asks first.
+- Page templates (your own and three built-in ones), and comments on selected text that you can resolve.
 - Backlinks, recent changes and an audit log.
-- Import an Obsidian vault with its folders, links, embeds and attachments.
+- Import an Obsidian vault with its folders, links, embeds and attachments, and export a space back as one. Download a page as Markdown or print it to PDF.
 
 ### Tickets
 
@@ -47,13 +48,15 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 
 - Tickets per space with their own keys (`TRIB-42`), statuses you define, priorities, labels, due dates and story points.
 - A board with drag and drop (and a keyboard menu), a backlog, sprints with a burndown report, epics with progress, and sub-tasks.
+- Links between tickets (blocks, relates to, duplicates) with a Blocked marker on the board and list, bulk edit with undo, and saved filters.
+- Velocity and cumulative flow charts on a Reports tab.
 - Up to 20 custom fields per space (text, number, date, select, person), with filters and columns.
 - Assignment and status-change notifications, and "My tickets" across every space.
 - Import from Jira (CSV export) and Taiga (project export).
 
 ### Agents
 
-- An MCP server at `/mcp`, with tools to read, search, write and comment on pages and tickets. Deleting, restoring an old version and running sprints stay in the web app.
+- An MCP server at `/mcp`, with tools to read, search, write and comment on pages and tickets, link tickets, run sprints and restore an old version. Deleting stays in the web app.
 - Each person makes API keys for their agents in **Connect an agent**, which prints the setup line for Claude Code, Claude Desktop, Codex, Antigravity, T3 Code, Cursor and any other MCP client.
 - An agent's edits show its key's name next to the person who owns the key, so you always know who to ask.
 - A `SKILL.md` that teaches an agent how to use the wiki well.
@@ -140,7 +143,7 @@ Each import prints a report and is safe to run again: pages and tickets it alrea
 
 ### Back it up
 
-Stop the server and copy the whole data folder (`TRIB_DATA_DIR`). Keep the `tributary.db-wal` file with the database. A `trib backup` command that works while the server runs is coming with the first release (M5).
+`trib backup <folder>` copies the database and attachments while the server keeps running. To put a backup back, stop the server and run `trib restore <folder>`; it checks the backup first and moves the current data aside instead of deleting it. [docs/install.md](docs/install.md) shows how to run Tributary as a service on Linux or Windows, take a nightly backup that keeps seven copies, and upgrade.
 
 ## Configuration
 
@@ -165,7 +168,7 @@ The [spec](docs/SPEC.md), the [design system](DESIGN.md), the [architecture](doc
 
 ## Status
 
-Tributary is young and not yet at 1.0. The wiki, agents, comments, notifications and tickets are built (milestones M1 to M4) and the team building it uses it every day. Before the first release (M5): prebuilt binaries, a Docker image, `trib backup`, install docs, CI and a security review. Expect breaking changes until then, and keep backups.
+Tributary is young and not yet at 1.0. The wiki, agents, comments, notifications and tickets are built (milestones M1 to M4) and the team building it uses it every day. Before the first release (M5): prebuilt binaries, a Docker image, CI and a security review. Expect breaking changes until then, and keep backups.
 
 Not planned for now: live co-editing, page-level restrictions, email notifications (a later phase), a hosted version, and a plugin system (MCP is the extension point).
 
