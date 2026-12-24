@@ -370,7 +370,7 @@ Edited by Hanan Abiyyi [key] · v14 · 2 hours ago
 ### 5.5 Page view (focal point: the text)
 
 Top to bottom:
-1. Breadcrumbs (links, `--ink-muted`, `/` separators)
+1. Breadcrumbs (links, `--ink-muted`, `/` separators). The first crumb is the space's **name** ("Engineering"), not its key; the key shows only until the name arrives (TRIB-77). The `/` separators are drawn by CSS, not markup. Same on History, Diff and every ticket screen.
 2. Title row: the title on the left, actions on the right in this order: Watch (ghost, pressed state in `--action`), Attach file (ghost with the paperclip icon, editors and admins only, M3; it moves into ⋯ once the overflow menu exists), History (ghost), ⋯ (icon: Copy link, Move to…, Move to trash), **Edit page** (primary). Until the overflow menu arrives with copy/watch/history, **Move to**, **New page**, **Move to trash** (destructive, opening a confirm dialog that names how many child pages go with it), and **Edit page** sit in the title row for editors and admins only, with the dialogs loading lazily on click to keep the page view's first load under budget. After deleting, the browser goes to the parent page (or space home) and refreshes the tree cache.
 3. Actor line with the author's initials avatar
 4. Content

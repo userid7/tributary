@@ -53,7 +53,7 @@
   let crumbs = $derived(
     page
       ? [
-          { label: page.space_key, href: base },
+          { label: page.space_key, space: true, href: base },
           ...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })),
           { label: page.title },
         ]

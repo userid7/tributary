@@ -2,6 +2,7 @@
   import FilterSheet from '../../parts/FilterSheet.svelte'
   import PageActions from '../../parts/PageActions.svelte'
   import PageContent from '../../parts/PageContent.svelte'
+  import Breadcrumbs from '../../parts/Breadcrumbs.svelte'
   import Select from '../../ui/Select.svelte'
   import Switch from '../../ui/Switch.svelte'
   import { narrow } from '../../app/viewport.svelte.js'
@@ -47,6 +48,11 @@
     <PageContent html={tasks} ontoggle={async () => false} />
     <h3>Task boxes, a viewer (disabled)</h3>
     <PageContent html={tasks} />
+  </div>
+
+  <div class="group">
+    <h3>Breadcrumbs, the space by name (the key shows until the name loads)</h3>
+    <Breadcrumbs label="Breadcrumbs" items={[{ label: 'eng', space: true, href: '/s/eng' }, { label: 'Runbooks', href: '/s/eng/p/3-runbooks' }, { label: 'Deploys' }]} />
   </div>
 
 </section>

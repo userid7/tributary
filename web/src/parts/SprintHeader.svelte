@@ -13,7 +13,7 @@
   let { spaceKey, sprint = null, totals = null, canEdit = false, current, oncomplete = undefined, oncreate = undefined, reportHref = undefined } = $props()
 
   let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
-  let crumbs = $derived([{ label: spaceKey, href: base }, { label: t.tickets, href: `${base}/tickets` }, { label: current }])
+  let crumbs = $derived([{ label: spaceKey, space: true, href: base }, { label: t.tickets, href: `${base}/tickets` }, { label: current }])
   let left = $derived(sprint?.state === 'active' && sprint.ends_on ? daysLeft(sprint.ends_on) : null)
   let ended = $derived(left !== null && left < 0)
   let range = $derived(sprint ? dateRange(sprint.starts_on, sprint.ends_on) : null)
