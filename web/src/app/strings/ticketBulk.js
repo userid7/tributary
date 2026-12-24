@@ -1,0 +1,31 @@
+// Bulk edit in the ticket list (SPEC 17.6e, DESIGN 5.25). Loaded with the checkboxes and the bar, never first.
+const n = (count) => `${count} ${count === 1 ? 'ticket' : 'tickets'}`
+
+export const bulk = {
+  selectRow: (key) => `Select ${key}`,
+  selectAll: 'Select all tickets shown',
+  bar: 'Change the selected tickets',
+  selected: (count) => `${count} selected`,
+  status: 'Status',
+  assignee: 'Assignee',
+  sprint: 'Sprint',
+  priority: 'Priority',
+  trash: 'Move to trash',
+  confirmTrash: (count) => `Move ${n(count)} to the trash? You can restore them from the trash.`,
+  confirmTrashYes: 'Move to trash',
+  cancel: 'Cancel',
+  clear: 'Clear',
+  assignToMe: 'Assign to me',
+  you: 'you',
+  unassign: 'Unassign',
+  noSprint: 'No sprint',
+  loadFailed: 'Could not load the choices. Try again.',
+  failed: 'Could not change the tickets. Try again.',
+  undo: 'Undo',
+  undoFailed: 'Could not undo the change. Change the tickets by hand.',
+  moved: (count, status) => `Moved ${n(count)} to ${status}`,
+  assigned: (count, person) => (person ? `Assigned ${n(count)} to ${person}` : `Unassigned ${n(count)}`),
+  sprinted: (count, sprint) => (sprint ? `Put ${n(count)} in ${sprint}` : `Took ${n(count)} out of their sprint`),
+  prioritised: (count, priority) => `Set the priority of ${n(count)} to ${priority}`,
+  trashed: (count) => `Moved ${n(count)} to the trash`,
+}

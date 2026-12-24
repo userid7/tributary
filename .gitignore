@@ -6,3 +6,4 @@ node_modules/
 *.db-shm
 .scratch/*/briefs/*-out.md*
 /target-loadtest-data/
+docs/chrome-prof/

@@ -1,0 +1,152 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import TicketTable from './TicketTable.svelte'
+import { toasts, clearToasts } from '../ui/toast.svelte.js'
+import { session } from '../app/session.svelte.js'
+import { narrow } from '../app/viewport.svelte.js'
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const statuses = [
+  { id: 1, name: 'To do', category: 'todo' },
+  { id: 2, name: 'In review', category: 'in_progress' },
+]
+const row = (n, over = {}) => ({
+  id: 100 + n,
+  key: `ENG-${n}`,
+  number: n,
+  space_key: 'eng',
+  title: `Ticket ${n}`,
+  type: 'task',
+  status: statuses[0],
+  assignee: null,
+  priority: 'medium',
+  sprint: null,
+  updated_at: 1,
+  fields: [],
+  ...over,
+})
+
+let calls
+function stub(bulk = () => json(200, { ok: true, count: 2, numbers: [1, 2] })) {
+  calls = []
+  globalThis.fetch = vi.fn(async (url, init) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body && JSON.parse(init.body) })
+    if (url === '/api/spaces/eng/ticket-statuses') return json(200, { statuses })
+    if (url === '/api/spaces/eng/sprints') return json(200, { sprints: [{ id: 5, name: 'Sprint 5', state: 'active' }] })
+    if (url.startsWith('/api/spaces/eng/people')) return json(200, { people: [{ username: 'carol', display_name: 'Carol', can_see: true }, { username: 'dave', display_name: 'Dave', can_see: false }] })
+    if (url === '/api/spaces/eng/tickets/bulk') return bulk(init)
+    return json(404, { code: 'not_found', message: 'x' })
+  })
+}
+const bulkCalls = () => calls.filter((c) => c.url === '/api/spaces/eng/tickets/bulk')
+
+function show(over = {}) {
+  const onchanged = vi.fn()
+  const rows = over.rows ?? [row(1), row(2, { status: statuses[1], priority: 'low' }), row(3)]
+  render(TicketTable, { rows, sort: 'rank', fields: [], spaceKey: 'eng', canEdit: true, onchanged, ...over })
+  return { onchanged }
+}
+
+describe('bulk edit in the ticket list', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    clearToasts()
+    narrow.on = false
+    session.user = { id: 2, username: 'bob', display_name: 'Bob' }
+    stub()
+  })
+
+  it('gives viewers no checkboxes', () => {
+    show({ canEdit: false })
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+  })
+
+  it('selects rows, selects all shown rows, and Escape clears the selection', async () => {
+    show()
+    expect(screen.queryByRole('group', { name: 'Change the selected tickets' })).toBeNull()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    expect(await screen.findByText('1 selected')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
+    expect(screen.getByText('3 selected')).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Select ENG-3' }).checked).toBe(true)
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('3 selected')).toBeNull())
+    expect(screen.getByRole('checkbox', { name: 'Select ENG-1' }).checked).toBe(false)
+  })
+
+  it('selects rows on the phone list too', async () => {
+    narrow.on = true
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
+    expect(await screen.findByText('1 selected')).toBeTruthy()
+  })
+
+  it('moves the selected tickets to a status, confirms in a toast, and Undo sends the earlier values back', async () => {
+    const { onchanged } = show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-3' }))
+    await screen.findByText('2 selected')
+    await fireEvent.click(screen.getByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1))
+    expect(bulkCalls()[0]).toMatchObject({ method: 'POST', body: { numbers: [1, 3], set: { status_id: 2 } } })
+    await waitFor(() => expect(toasts[0]?.message).toBe('Moved 2 tickets to In review'))
+    await waitFor(() => expect(screen.queryByText('2 selected')).toBeNull())
+    expect(onchanged).toHaveBeenCalledTimes(1)
+
+    await toasts[0].action.onclick()
+    expect(bulkCalls()).toHaveLength(2)
+    expect(bulkCalls()[1].body).toEqual({ numbers: [1, 3], set: { status_id: 1 } })
+    expect(onchanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('assigns to me, to a person of the space, or to nobody', async () => {
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Assignee' }))
+    expect(screen.queryByRole('menuitem', { name: 'Dave' })).toBeNull()
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Carol' }))
+    await waitFor(() => expect(bulkCalls()[0].body).toEqual({ numbers: [1], set: { assignee: 'carol' } }))
+    await waitFor(() => expect(toasts[0]?.message).toBe('Assigned 1 ticket to Carol'))
+    await toasts[0].action.onclick()
+    expect(bulkCalls()[1].body).toEqual({ numbers: [1], set: { assignee: null } })
+  })
+
+  it('sends one undo call per earlier value', async () => {
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Priority' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'High' }))
+    await waitFor(() => expect(toasts[0]?.message).toBe('Set the priority of 3 tickets to High'))
+    await toasts[0].action.onclick()
+    expect(bulkCalls().slice(1).map((c) => c.body)).toEqual([
+      { numbers: [1, 3], set: { priority: 'medium' } },
+      { numbers: [2], set: { priority: 'low' } },
+    ])
+  })
+
+  it('shows the refusal under the bar and keeps the selection', async () => {
+    stub(() => json(400, { code: 'bad_request', message: 'ENG-3: Already done. Nothing was changed.' }))
+    const { onchanged } = show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Priority' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'High' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('ENG-3: Already done. Nothing was changed.')
+    expect(screen.getByText('1 selected')).toBeTruthy()
+    expect(onchanged).not.toHaveBeenCalled()
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('asks before moving the selection to the trash', async () => {
+    const { onchanged } = show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    expect(bulkCalls()).toHaveLength(0)
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Move to trash' }).at(-1))
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1))
+    expect(bulkCalls()[0].body).toEqual({ numbers: [2], trash: true })
+    await waitFor(() => expect(toasts[0]?.message).toBe('Moved 1 ticket to the trash'))
+    expect(toasts[0].action).toBeUndefined()
+    expect(onchanged).toHaveBeenCalled()
+  })
+})

@@ -1088,7 +1088,15 @@ impl PageStore for SqliteTx<'_> {
                 &format!(
                     "DELETE FROM page_links WHERE from_page IN ({placeholders}) OR to_page IN ({shifted})"
                 ),
-                rusqlite::params_from_iter(double_params),
+                rusqlite::params_from_iter(double_params.iter().cloned()),
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                &format!(
+                    "DELETE FROM ticket_links WHERE from_ticket IN ({placeholders}) OR to_ticket IN ({shifted})"
+                ),
+                rusqlite::params_from_iter(double_params.iter().cloned()),
             )
             .map_err(storage_err)?;
         // Ticket rows point at their page; the key number is not reused (spaces.next_ticket only grows).

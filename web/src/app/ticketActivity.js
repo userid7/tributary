@@ -1,7 +1,9 @@
 // One list from three sources (SPEC 17.8): field events, page versions and comments, newest first.
 import { activity as t } from './strings/ticketView.js'
+import { activity as linkText } from './strings/ticketLinks.js'
 
 const sentence = (e) => {
+  if (e.field === 'link') return e.new ? linkText.linkAdded(e.new) : linkText.linkRemoved(e.old)
   const name = t.fieldNames[e.field] ?? e.field
   return t.changed(name, e.old, e.new)
 }

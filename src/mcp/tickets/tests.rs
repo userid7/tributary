@@ -544,3 +544,139 @@ async fn list_ticket_fields_and_list_people_say_what_a_space_accepts() {
     );
     failure(&call(&f, "list_people", json!({ "space_key": "ops" })).await);
 }
+
+#[tokio::test]
+async fn an_agent_links_tickets_and_reads_the_links_with_read_page() {
+    let f = world(Role::Editor).await;
+    f.db.write(|tx| {
+        let b = tx.user_by_name("bob")?.unwrap();
+        for title in ["Fix login", "Ship release"] {
+            let new = tickets::NewTicket {
+                title: title.into(),
+                ..tickets::NewTicket::default()
+            };
+            tickets::create_ticket(tx, &b, "eng", new, &Client::web(None), 10)?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let ok = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "blocks" }),
+    )
+    .await;
+    assert_eq!(ok["result"]["isError"], false, "{ok}");
+    let links = &ok["result"]["structuredContent"]["links"];
+    assert_eq!(links[0]["relation"], "blocks", "{ok}");
+    assert_eq!(links[0]["ticket"], "ENG-2");
+    assert_eq!(links[0]["status"], "To do");
+
+    // The other side reads it the other way round, in read_page.
+    let read = call(&f, "read_page", json!({ "ticket": "ENG-2" })).await;
+    let links = &fields(&read)["links"];
+    assert_eq!(links[0]["relation"], "is blocked by", "{read}");
+    assert_eq!(links[0]["ticket"], "ENG-1");
+    assert_eq!(links[0]["title"], "Fix login");
+
+    // Both tickets got an event with the key's mark.
+    let events =
+        f.db.read(|tx| {
+            let bob = tx.user_by_name("bob")?.unwrap();
+            let v = tickets::get_ticket(tx, &bob, "eng", 2)?;
+            Ok(v.events
+                .iter()
+                .filter(|e| e.field == "link")
+                .map(|e| (e.new.clone(), e.actor_via.clone()))
+                .collect::<Vec<_>>())
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        events,
+        [(
+            Some("is blocked by ENG-1".to_string()),
+            Some("Claude Code".to_string())
+        )]
+    );
+
+    // Errors say what to do next.
+    let again = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-2", "to": "ENG-1", "kind": "blocks" }),
+    )
+    .await;
+    assert!(
+        failure(&again).contains("Remove that link first"),
+        "{again}"
+    );
+    let kind = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "is blocked by" }),
+    )
+    .await;
+    assert!(failure(&kind).contains("swap from and to"), "{kind}");
+    let far = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-9", "kind": "relates" }),
+    )
+    .await;
+    assert!(failure(&far).contains("check the key"), "{far}");
+    let none = call(
+        &f,
+        "unlink_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "relates" }),
+    )
+    .await;
+    assert!(
+        failure(&none).contains("Read the ticket to see its links"),
+        "{none}"
+    );
+
+    let gone = call(
+        &f,
+        "unlink_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "blocks" }),
+    )
+    .await;
+    assert_eq!(
+        gone["result"]["structuredContent"]["links"],
+        json!([]),
+        "{gone}"
+    );
+    let read = call(&f, "read_page", json!({ "ticket": "ENG-2" })).await;
+    assert_eq!(fields(&read)["links"], json!([]));
+}
+
+#[tokio::test]
+async fn a_viewer_key_cannot_link_tickets() {
+    let f = world(Role::Viewer).await;
+    f.db.write(|tx| {
+        let a = tx.user_by_name("alice")?.unwrap();
+        for title in ["One", "Two"] {
+            let new = tickets::NewTicket {
+                title: title.into(),
+                ..tickets::NewTicket::default()
+            };
+            tickets::create_ticket(tx, &a, "eng", new, &Client::web(None), 10)?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let res = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "relates" }),
+    )
+    .await;
+    assert!(
+        failure(&res).starts_with("Forbidden: your role in this space is viewer"),
+        "{res}"
+    );
+}

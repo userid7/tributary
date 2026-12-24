@@ -33,6 +33,10 @@ const MIGRATIONS: &[(u32, &str)] = &[
         include_str!("../../../migrations/0013_welcome_links.sql"),
     ),
     (
+        14,
+        include_str!("../../../migrations/0014_ticket_links_filters.sql"),
+    ),
+    (
         15,
         include_str!("../../../migrations/0015_templates_inline_comments.sql"),
     ),

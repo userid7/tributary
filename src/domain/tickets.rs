@@ -666,6 +666,8 @@ pub struct TicketView {
     pub fields: Vec<FieldValue>,
     /// Oldest first.
     pub events: Vec<TicketEvent>,
+    /// Links to other tickets of the space, oldest first (SPEC 17.9).
+    pub links: Vec<Link>,
 }
 
 fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Result<TicketView> {
@@ -698,6 +700,7 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
     };
     let fields = fields::values_of(tx, row.space_id, row.page_id)?;
     let events = tx.ticket_events(row.page_id)?;
+    let links = links::links_of(tx, row.page_id)?;
     Ok(TicketView {
         key: format!("{prefix}-{}", row.number),
         page,
@@ -712,6 +715,7 @@ fn view_of(tx: &mut dyn Tx, actor: &User, space_key: &str, row: TicketRow) -> Re
         sprint,
         fields,
         events,
+        links,
     })
 }
 
@@ -1569,12 +1573,18 @@ pub fn get_ticket_by_key(tx: &mut dyn Tx, actor: &User, key: &str) -> Result<Tic
     view_of(tx, actor, &view.space.key, row)
 }
 
+mod bulk;
 mod fields;
+mod filters;
+mod links;
 mod reports;
 pub(crate) mod sprints;
+pub use bulk::{BulkChange, BulkSet, bulk_update};
 pub use fields::{
     FieldRef, FieldValue, create_field, delete_field, list_fields, reorder_fields, update_field,
 };
+pub use filters::{delete_filter, list_filters, rename_filter, save_filter};
+pub use links::{Link, link_tickets, ticket_key, ticket_links, unlink_tickets};
 pub use reports::{flow, velocity};
 pub use sprints::{
     ACTIVE_SPRINT_RUNNING, Burndown, MoveTo, SprintPatch, SprintRef, SprintView, burndown,
