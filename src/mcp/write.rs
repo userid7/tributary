@@ -118,7 +118,7 @@ fn name_the_page(tx: &mut dyn Tx, user: &User, space: &str, title: &str, e: Erro
 }
 
 impl Wiki {
-    fn saved(&self, v: &PageView) -> Json<Saved> {
+    pub(super) fn saved(&self, v: &PageView) -> Json<Saved> {
         let path = pages::page_path(&v.space_key, v.page.id, &v.page.slug);
         Json(Saved {
             page_id: v.page.id.0,

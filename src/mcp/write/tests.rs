@@ -245,8 +245,13 @@ async fn nothing_can_be_deleted_through_mcp() {
     let (_, tools, _) = mcp(&f.app, Some(&f.key), &[], list).await;
     for t in tools["result"]["tools"].as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
+        // `restore_version` puts old text back as a new version (history is kept); restoring
+        // something from the trash is still not exposed.
         for banned in ["delete", "purge", "trash", "restore"] {
-            assert!(!name.contains(banned), "{name}");
+            assert!(
+                !name.contains(banned) || name == "restore_version",
+                "{name}"
+            );
         }
     }
     assert!(

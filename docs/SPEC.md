@@ -539,7 +539,7 @@ Site admins also manage users, groups and API keys of others (revoke only).
 - Both run the same domain checks and store (editor role, file name rules, `attachment.uploaded` audit with the agent client), and the attachment keeps the key name as `uploaded_via`, so it shows the key mark.
 - To show the file in a page, the agent puts the returned `markdown` into the text with `edit_section` or `update_page`.
 
-**Not exposed:** delete of anything (attachments included), user and space admin.
+**Not exposed:** delete of anything (attachments included), restoring from the trash, user and space admin. (`restore_version` only saves an old text as a new version; it deletes nothing.)
 
 **Guide:** `SKILL.md` (repo root, embedded in the binary) is sent as the server's `instructions`, and served at `GET /SKILL.md`. It covers:
 - the content format (§7)

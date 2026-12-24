@@ -27,6 +27,8 @@ Some spaces keep tickets (tasks, bugs, stories, epics, subtasks). A ticket is a 
 - `list_ticket_fields`: the statuses, types, priorities and custom fields a space accepts. `list_people`: usernames for `assignee`.
 - `create_ticket`: search or list first so you do not duplicate one. Status is a name such as `In progress`, assignee a username or `me`.
 - `update_ticket`: pass the `ticket` key and only the fields that change; put fields to empty in `clear`. Moving to a Done status marks the ticket resolved. Change the text with `update_page` or `edit_section` using the ticket's `page_id`.
+- `create_sprint`: a planned sprint; start defaults to today and end to two weeks later. `start_sprint`: by name or id; only one sprint is active, so complete the running one first (the error names it). `complete_sprint`: `move_open_to` is `backlog` or the name of a planned sprint; done tickets stay in the sprint. Call `list_sprints` for the names.
+- `restore_version`: `page_id` or `ticket`, and a `version` from `page_history`. It saves that text as a new version on top; nothing in history is lost. Use it to undo a bad edit instead of retyping the old text.
 - Link to a ticket with `[[ENG-42]]`. A viewer cannot create or change tickets: do not retry, ask for the editor role.
 
 ## Attaching files

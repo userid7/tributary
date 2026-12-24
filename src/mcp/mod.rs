@@ -11,6 +11,7 @@ mod files;
 mod notify;
 mod read;
 mod spaces;
+mod sprints;
 mod tickets;
 mod write;
 
@@ -71,7 +72,8 @@ impl Wiki {
                 + Self::comments_router()
                 + Self::files_router()
                 + Self::notify_router()
-                + Self::tickets_router(),
+                + Self::tickets_router()
+                + Self::sprints_router(),
         }
     }
 }
