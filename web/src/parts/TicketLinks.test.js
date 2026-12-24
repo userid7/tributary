@@ -92,6 +92,7 @@ describe('TicketLinks', () => {
     const onchange = vi.fn()
     render(TicketLinks, { links: [], spaceKey: 'eng', ticket, canEdit: true, onchange })
     await fireEvent.click(screen.getByRole('button', { name: 'Link ticket' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Find a ticket'))
     await fireEvent.change(screen.getByLabelText('This ticket'), { target: { value: 'blocks:in' } })
     await fireEvent.input(screen.getByLabelText('Find a ticket'), { target: { value: 'login' } })
     const results = await screen.findByRole('list', { name: 'Tickets found' })

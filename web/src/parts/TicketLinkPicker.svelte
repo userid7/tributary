@@ -19,6 +19,10 @@
   let busy = $state(false)
   let message = $state('')
   let seq = 0
+  let root
+
+  // Opening replaces the Link ticket button, so focus moves to the search or it would drop to the page.
+  $effect(() => root.querySelector('input').focus())
 
   // A pause after the last key, so a fast typist sends one request.
   $effect(() => {
@@ -60,7 +64,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-<div class="picker" role="group" aria-label={t.heading} onkeydown={keydown}>
+<div class="picker" bind:this={root} role="group" aria-label={t.heading} onkeydown={keydown}>
   <Select label={t.how} value={kind} options={l.groups.map((g) => ({ value: g.id, label: g.phrase }))} onchange={(e) => (kind = e.currentTarget.value)} />
   <Input label={t.find} hint={t.hint} bind:value={query} autocomplete="off" />
   {#if status === 'loading'}
