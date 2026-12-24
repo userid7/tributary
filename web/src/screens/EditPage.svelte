@@ -8,7 +8,6 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
-  import DraftNotice from '../parts/DraftNotice.svelte'
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { draftSession } from '../app/draftSession.svelte.js'
@@ -265,7 +264,9 @@
       {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
       <Input label={t.title} name="title" autocomplete="off" bind:value={title} error={titleError} oninput={() => ds?.mark()} />
       {#if ds?.offered && editor}
-        <DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />
+        {#await import('../parts/DraftNotice.svelte') then { default: DraftNotice }}
+          <DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />
+        {/await}
       {/if}
       {#if conflict}
         <ConflictPart

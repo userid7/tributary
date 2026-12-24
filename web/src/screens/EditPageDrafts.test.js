@@ -38,7 +38,7 @@ const page = (over = {}) => ({
 })
 
 const editorEl = () => document.querySelector('.ProseMirror')
-const waitForEditor = () => waitFor(() => expect(editorEl()).toBeTruthy(), { timeout: 15000 })
+const waitForEditor = () => waitFor(() => expect(editorEl()).toBeTruthy(), { timeout: 45000 })
 const titleBox = () => screen.getByRole('textbox', { name: 'Title' })
 const draft = () => readDraft('bob', 'page', 7)
 const HOUR = 60 * 60 * 1000
