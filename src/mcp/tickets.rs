@@ -306,8 +306,9 @@ fn priority_of(raw: &str) -> Result<Priority, Error> {
     ))
 }
 
-/// "No such status" with the names that exist, so the agent can retry in one step.
-fn name_the_statuses(
+/// Says what to do next: "no such status" with the names that exist, "no such person" with the tool
+/// that lists the people, so the agent can retry in one step.
+fn guide_the_agent(
     tx: &mut dyn crate::store::Tx,
     user: &crate::store::User,
     space: &str,
@@ -315,10 +316,20 @@ fn name_the_statuses(
 ) -> Error {
     match e {
         Error::Invalid(m) if m == tickets::NO_SUCH_STATUS => {
-            let names = tickets::list_statuses(tx, user, space)
-                .map(|l| l.into_iter().map(|s| s.name).collect::<Vec<_>>().join(", "))
-                .unwrap_or_default();
-            Error::BadRequest(format!("{m} Use one of: {names}.").into())
+            match tickets::list_statuses(tx, user, space) {
+                Ok(list) => {
+                    let names = list
+                        .into_iter()
+                        .map(|s| s.name)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    Error::BadRequest(format!("{m} Use one of: {names}.").into())
+                }
+                Err(_) => Error::Invalid(m),
+            }
+        }
+        Error::Invalid(m) if m == tickets::NO_SUCH_PERSON => {
+            Error::BadRequest(format!("{m} Call list_people to see who is in the space.").into())
         }
         e => e,
     }
@@ -452,7 +463,7 @@ impl Wiki {
                     external_key: None,
                 };
                 tickets::create_ticket(tx, &user, &p.space_key, new, &client, now())
-                    .map_err(|e| name_the_statuses(tx, &user, &p.space_key, e))
+                    .map_err(|e| guide_the_agent(tx, &user, &p.space_key, e))
             })
             .await
             .map_err(write_error)?;
@@ -529,7 +540,7 @@ impl Wiki {
                     &client,
                     now(),
                 )
-                .map_err(|e| name_the_statuses(tx, &user, &found.space.key, e))
+                .map_err(|e| guide_the_agent(tx, &user, &found.space.key, e))
             })
             .await
             .map_err(write_error)?;
@@ -567,8 +578,10 @@ impl Wiki {
         let page = self
             .db
             .read(move |tx| match space {
-                Some(key) => tickets::list_tickets(tx, &user, &key, &filter),
-                None => tickets::my_tickets(tx, &user, &filter),
+                Some(key) => tickets::list_tickets(tx, &user, &key, &filter)
+                    .map_err(|e| guide_the_agent(tx, &user, &key, e)),
+                None => tickets::my_tickets(tx, &user, &filter)
+                    .map_err(|e| guide_the_agent(tx, &user, "", e)),
             })
             .await
             .map_err(tool_error)?;

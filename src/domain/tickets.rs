@@ -485,6 +485,7 @@ pub enum StatusRef {
 }
 
 pub const NO_SUCH_STATUS: &str = "There is no such status in this space.";
+pub const NO_SUCH_PERSON: &str = "There is no such person.";
 
 fn resolve_status<'a>(statuses: &'a [TicketStatus], r: &StatusRef) -> Result<&'a TicketStatus> {
     match r {
@@ -579,7 +580,7 @@ fn resolve_assignee(tx: &mut dyn Tx, actor: &User, space: SpaceId, name: &str) -
     match targets.iter().find(|t| t.username == name) {
         Some(t) if t.can_see => Ok(t.user_id),
         Some(_) => Err(Error::Invalid("That person cannot see this space.")),
-        None => Err(Error::Invalid("There is no such person.")),
+        None => Err(Error::Invalid(NO_SUCH_PERSON)),
     }
 }
 
@@ -1383,7 +1384,7 @@ fn build_query(
         Some(a) if a == "me" => Some(Some(actor.id)),
         Some(a) => Some(Some(
             tx.user_by_name(&a)?
-                .ok_or(Error::Invalid("There is no such person."))?
+                .ok_or(Error::Invalid(NO_SUCH_PERSON))?
                 .id,
         )),
     };

@@ -35,6 +35,71 @@ fn fields(v: &Value) -> &Value {
 }
 
 #[tokio::test]
+async fn errors_say_what_to_do_next() {
+    let f = world(Role::Editor).await;
+    // list_tickets with an unknown status lists the valid ones, like create_ticket.
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "status": "Nope" }),
+    )
+    .await;
+    assert!(
+        failure(&bad).contains("Use one of: To do, In progress, In review, Done"),
+        "{bad}"
+    );
+    // An unknown person points to list_people, in create, update and list.
+    let bad = call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "T", "assignee": "nobody" }),
+    )
+    .await;
+    assert!(
+        failure(&bad)
+            .contains("There is no such person. Call list_people to see who is in the space."),
+        "{bad}"
+    );
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "assignee": "nobody" }),
+    )
+    .await;
+    assert!(failure(&bad).contains("Call list_people"), "{bad}");
+
+    // A parameter of the wrong type names the parameter and the type it needs.
+    let bad = call(&f, "read_page", json!({ "page_id": "abc" })).await;
+    assert_eq!(
+        failure(&bad),
+        "The page_id parameter must be an integer, not a string. Fix it and call read_page again."
+    );
+    let bad = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "limit": 2.5 }),
+    )
+    .await;
+    assert!(
+        failure(&bad).starts_with("The limit parameter must be an integer, not a number."),
+        "{bad}"
+    );
+    let bad = call(&f, "search", json!({ "query": ["a"] })).await;
+    assert!(
+        failure(&bad).starts_with("The query parameter must be a string, not a list."),
+        "{bad}"
+    );
+    // A null for an optional parameter is fine, and the right types still work.
+    let ok = call(
+        &f,
+        "list_tickets",
+        json!({ "space_key": "eng", "limit": null, "q": "x" }),
+    )
+    .await;
+    assert_eq!(ok["result"]["isError"], Value::Null, "{ok}");
+}
+
+#[tokio::test]
 async fn an_agent_searches_and_lists_changes_with_ticket_keys() {
     let f = world(Role::Editor).await;
     f.db.write(|tx| {
