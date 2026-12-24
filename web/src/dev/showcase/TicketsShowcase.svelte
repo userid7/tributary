@@ -92,6 +92,10 @@
     <div class="row">
       {#each priorityOrder as priority (priority)}<PriorityIcon {priority} />{/each}
     </div>
+    <h3>PriorityIcon with the word (lists, board cards, phone rows)</h3>
+    <div class="row">
+      {#each priorityOrder as priority (priority)}<PriorityIcon {priority} word />{/each}
+    </div>
   </div>
 
   <div class="group">

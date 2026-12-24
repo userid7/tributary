@@ -44,4 +44,13 @@ describe('PriorityIcon and TicketTypeIcon', () => {
     expect(screen.queryByRole('img')).toBeNull()
     c.unmount()
   })
+
+  it('with word writes the priority next to the glyph and is still announced once', () => {
+    const { container } = render(PriorityIcon, { priority: 'medium', word: true })
+    expect(screen.getAllByRole('img', { name: 'Medium priority' })).toHaveLength(1)
+    expect(container.querySelector('svg').getAttribute('aria-hidden')).toBe('true')
+    const word = screen.getByText('Medium')
+    expect(word.getAttribute('aria-hidden')).toBe('true')
+    expect(word.parentElement.getAttribute('aria-label')).toBe('Medium priority')
+  })
 })

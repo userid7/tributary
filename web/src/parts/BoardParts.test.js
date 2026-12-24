@@ -21,6 +21,7 @@ describe('TicketCard', () => {
     expect(screen.getByRole('img', { name: 'Bug' })).toBeTruthy()
     expect(screen.getByText('ENG-7')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'High priority' })).toBeTruthy()
+    expect(screen.getByText('High')).toBeTruthy() // the word sits next to the glyph
     expect(screen.getByRole('img', { name: '3 points' }).textContent).toBe('3')
     expect(screen.getByRole('img', { name: 'Rina Putri' }).textContent.trim()).toBe('RP')
     expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['a', 'b', 'c', '+2'])
