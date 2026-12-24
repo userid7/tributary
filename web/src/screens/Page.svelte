@@ -82,7 +82,7 @@
       // Comments come after the text has rendered, so they never join the first load.
       if (!PageComments) import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
       const makesPages = page.role === 'admin' || page.role === 'editor'
-      if ((page.html.includes('<pre') || page.html.includes('class="mention"') || (makesPages && page.html.includes('wikilink-missing'))) && !PageContent) {
+      if ((page.html.includes('<pre') || page.html.includes('task-list-item') || page.html.includes('class="mention"') || (makesPages && page.html.includes('wikilink-missing'))) && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
       if (railHas(page) && !RightRail) {
@@ -144,6 +144,13 @@
       return r
     }
     return { ...res, undo: role === 'admin' ? undo : undefined }
+  }
+
+  // A tick on a task box saves that one line (DESIGN 5.5). The saving code loads on the first tick.
+  async function tickTask(line, checked) {
+    const next = await (await import('../app/taskToggle.js')).tickTask(params.key, page, line, checked, () => load(params.key, id))
+    if (next) page = next
+    return Boolean(next)
   }
 
   async function handleMove(parentId, position) {
@@ -335,6 +342,7 @@
             createIn={canEdit ? params.key : undefined}
             createTitle={c.createPageLink}
             missingTitle={c.missingPage}
+            ontoggle={canEdit ? tickTask : undefined}
           />
         {:else}
           <div class="content">{@html page.html}</div>

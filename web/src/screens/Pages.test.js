@@ -75,8 +75,9 @@ describe('Page view', () => {
   it('editors get a New page link under this page; viewers get no controls', async () => {
     as(() => json(200, { page: page() }))
     const { unmount } = render(App)
-    expect((await screen.findByRole('link', { name: 'New page' })).getAttribute('href')).toBe('/s/eng/new?parent=7')
-    expect(screen.getByRole('button', { name: 'Move to' })).toBeTruthy()
+    // The title row's actions are a lazy part; the sidebar has its own New page link, so find ours by its address.
+    expect(await screen.findByRole('button', { name: 'Move to' })).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'New page' }).some((a) => a.getAttribute('href') === '/s/eng/new?parent=7')).toBe(true)
     expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy()
     unmount()
     as(() => json(200, { page: page({ role: 'viewer' }) }))

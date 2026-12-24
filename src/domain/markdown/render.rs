@@ -137,6 +137,31 @@ fn formatter<'a>(
             }
             Ok(ChildRendering::Skip)
         }
+        // A task box carries the source line of its `[ ]`, so the page view can tick it without guessing which
+        // box in the HTML is which line of the Markdown (code blocks and nested lists included).
+        NodeValue::TaskItem(t) => {
+            let in_list = node
+                .parent()
+                .is_some_and(|p| matches!(p.data().value, NodeValue::List(_)));
+            if entering {
+                if in_list {
+                    cx.cr()?;
+                    cx.write_str("<li class=\"task-list-item\">")?;
+                }
+                write!(
+                    cx,
+                    "<input type=\"checkbox\" class=\"task-list-item-checkbox\" data-line=\"{}\"",
+                    t.symbol_sourcepos.start.line
+                )?;
+                if t.symbol.is_some() {
+                    cx.write_str(" checked=\"\"")?;
+                }
+                cx.write_str(" disabled=\"\" /> ")?;
+            } else if in_list {
+                cx.write_str("</li>\n")?;
+            }
+            Ok(ChildRendering::HTML)
+        }
         NodeValue::Text(text) => {
             if entering && !is_excluded_node(node, &cx.user.excluded) {
                 let matches = scan_text_mentions(text.as_ref());

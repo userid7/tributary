@@ -93,6 +93,7 @@ fn options() -> Options<'static> {
     e.ofm_block_ids = true;
     e.wikilinks_title_after_pipe = true;
     e.front_matter_delimiter = Some("---".into());
+    o.render.tasklist_classes = true; // `contains-task-list` on the list, so the page view can drop its bullets
     o // render.unsafe_ stays false: raw HTML is dropped
 }
 

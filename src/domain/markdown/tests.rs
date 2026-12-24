@@ -183,6 +183,58 @@ fn render_drops_raw_html_and_front_matter() {
     assert!(html.contains("hi"));
 }
 
+/// Every `data-line` in the HTML, in order, with whether its box is checked.
+fn task_lines(html: &str) -> Vec<(usize, bool)> {
+    html.split("<input type=\"checkbox\"")
+        .skip(1)
+        .map(|chunk| {
+            let tag = &chunk[..chunk.find('>').unwrap()];
+            let line = tag.split("data-line=\"").nth(1).unwrap();
+            (
+                line[..line.find('"').unwrap()].parse().unwrap(),
+                tag.contains("checked"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn task_boxes_carry_the_source_line_of_their_marker() {
+    let md = "---\ntitle: x\n---\n\n- [ ] one\n  - [x] nested\n    - [ ] deeper\n- plain\n- [ ] two\n\n1. [ ] numbered\n\n> - [ ] quoted\n";
+    let html = render(md, &none);
+    assert_eq!(
+        task_lines(&html),
+        vec![
+            (5, false),
+            (6, true),
+            (7, false),
+            (9, false),
+            (11, false),
+            (13, false)
+        ],
+        "{html}"
+    );
+    for (line, _) in task_lines(&html) {
+        assert!(
+            md.lines().nth(line - 1).unwrap().contains("[ ]")
+                || md.lines().nth(line - 1).unwrap().contains("[x]")
+        );
+    }
+    assert!(html.contains("<ul class=\"contains-task-list\">"), "{html}");
+    assert!(
+        html.contains("<li class=\"task-list-item\"><input"),
+        "{html}"
+    );
+}
+
+#[test]
+fn task_markers_inside_code_are_not_boxes() {
+    let md =
+        "```\n- [ ] not a task\n```\n\n    - [ ] indented code\n\n- [ ] real\n\n`- [ ] inline`\n";
+    let html = render(md, &none);
+    assert_eq!(task_lines(&html), vec![(7, false)], "{html}");
+}
+
 #[test]
 fn render_gfm_and_mermaid() {
     let html = render(

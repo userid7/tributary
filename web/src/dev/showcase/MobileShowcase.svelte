@@ -1,6 +1,7 @@
 <script>
   import FilterSheet from '../../parts/FilterSheet.svelte'
   import PageActions from '../../parts/PageActions.svelte'
+  import PageContent from '../../parts/PageContent.svelte'
   import Select from '../../ui/Select.svelte'
   import Switch from '../../ui/Switch.svelte'
   import { narrow } from '../../app/viewport.svelte.js'
@@ -9,6 +10,9 @@
   // the agent marker's visible name. Sample content; the real screens switch under 800 px.
   let folded = $state(narrow.on)
   const noop = () => {}
+  const tasks =
+    '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" data-line="1" disabled="" /> Book the room</li>' +
+    '<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" data-line="2" checked="" disabled="" /> Send the agenda<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" data-line="3" disabled="" /> Attach the budget</li></ul></li></ul>'
   const categories = [{ value: 'open', label: 'Open tickets' }, { value: 'done', label: 'Done' }]
 </script>
 
@@ -35,6 +39,16 @@
     <h3>Viewer, watching</h3>
     <div class="row"><PageActions page={{ id: 1, watching: true }} spaceKey="eng" canEdit={false} watchLabel="Watch" attachLabel="Attach file" onwatch={noop} onattach={noop} onfiles={noop} pagePath="/s/eng/p/1-deploys" onmove={noop} ondelete={noop} /></div>
   </div>
+
+  <div class="group">
+    <h3>Task boxes, an editor (tick saves; here it always succeeds)</h3>
+    <PageContent html={tasks} ontoggle={async () => true} />
+    <h3>Task boxes, a refused save (the box goes back)</h3>
+    <PageContent html={tasks} ontoggle={async () => false} />
+    <h3>Task boxes, a viewer (disabled)</h3>
+    <PageContent html={tasks} />
+  </div>
+
 </section>
 
 <style>
