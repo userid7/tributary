@@ -2,3 +2,4 @@
 export { default as search } from './HeaderSearch.svelte'
 export { default as bell } from './HeaderBell.svelte'
 export { default as menu, skip } from './HeaderMenu.svelte'
+export { default as switcher } from './SwitcherKey.svelte'

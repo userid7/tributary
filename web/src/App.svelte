@@ -75,29 +75,12 @@
 
   // Temporary password: only Choose a new password (and Log out) until it is changed.
   let ChoosePassword = $state(null)
-  let QuickSwitcher = $state(null)
-  let switcherOpen = $state(false)
   $effect(() => {
     if (session.status === 'must_change' && !ChoosePassword)
       import('./screens/ChoosePassword.svelte').then((m) => (ChoosePassword = m.default), () => {})
-    // The header's search, bell, Menu and skip link (the forced password change bar gets the last two).
+    // The header's search, bell, Menu and skip link (the forced password change bar gets the last two), and Ctrl+K.
     if ((session.status === 'in' || session.status === 'must_change') && !session.menu)
       import('./parts/headerLazy.js').then((m) => Object.assign(session, m), () => {})
-  })
-
-  $effect(() => {
-    if (session.status !== 'in') return
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        if (!switcherOpen && document.querySelector('[role="dialog"][aria-modal="true"]')) return
-        switcherOpen = !switcherOpen
-        if (switcherOpen && !QuickSwitcher)
-          import('./parts/QuickSwitcher.svelte').then((m) => (QuickSwitcher = m.default), () => {})
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   })
 
   loadSession()
@@ -123,7 +106,7 @@
 {/if}
 
 {#if ToastHost}<ToastHost />{/if}
-{#if QuickSwitcher}<QuickSwitcher bind:open={switcherOpen} />{/if}
+{#if session.switcher}<session.switcher />{/if}
 
 <style>
   .failed {

@@ -213,6 +213,7 @@ describe('QuickSwitcher', () => {
 
     const { container } = render(App)
     await screen.findByRole('heading', { name: 'Your spaces' })
+    await screen.findByText('Skip to content') // Ctrl+K comes with the header's late pieces
 
     // Focus an input and press Ctrl+K.
     const input = document.createElement('input')
