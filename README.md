@@ -52,7 +52,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 
 ### Agents
 
-- An MCP server at `/mcp`, with tools for every page and ticket action except deleting.
+- An MCP server at `/mcp`, with tools to read, search, write and comment on pages and tickets. Deleting, restoring an old version and running sprints stay in the web app.
 - Each person makes API keys for their agents in **Connect an agent**, which prints the setup line for Claude Code, Claude Desktop, Codex, Antigravity, T3 Code, Cursor and any other MCP client.
 - An agent's edits show its key's name next to the person who owns the key, so you always know who to ask.
 - A `SKILL.md` that teaches an agent how to use the wiki well.
@@ -156,7 +156,7 @@ Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` 
 ## How it is built
 
 - **Server:** Rust (axum), one process, one SQLite database with FTS5 for search and zstd-compressed page history. Attachments are stored once per content hash.
-- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Every screen has a size budget (35 to 40 KB gzipped on first load).
+- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Each screen's own code is capped at 35 to 40 KB gzipped; a first visit downloads about 70 to 120 KB of scripts and styles plus the fonts, and the browser caches them after that.
 - **MCP:** served from the same process at `/mcp`, calling the same domain functions as the JSON API, so permission checks live in one place.
 - **Storage port:** the domain code talks to a storage interface with its own contract tests; SQL lives in one module.
 
