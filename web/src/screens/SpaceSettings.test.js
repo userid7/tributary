@@ -44,6 +44,7 @@ function server({ role = 'admin', members = people, groups = [], availableGroups
       state.space = { ...state.space, ...b }
       return json(200, { space: state.space })
     }
+    if (url.startsWith('/api/people?q=dan')) return json(200, { people: [{ username: 'dana', display_name: 'Dana Whitfield' }] })
     if (url === '/api/spaces/eng/members' && init.method === 'GET') return json(200, { members: state.members })
     if (url === '/api/spaces/eng/groups' && init.method === 'GET') {
       return json(200, { groups: state.groups, available_groups: state.availableGroups })
@@ -171,6 +172,17 @@ describe('Space members', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT')).toBe(true))
     expect(s.calls.find((c) => c[0] === 'PUT').slice(1)).toEqual(['/api/spaces/eng/members/dana', { role: 'editor' }])
+  })
+
+  it('finds people as you type and adds the one you pick', async () => {
+    const s = server()
+    render(App)
+    await fireEvent.input(await screen.findByLabelText('Username'), { target: { value: 'dan' } })
+    await fireEvent.click(await screen.findByRole('option', { name: /Dana Whitfield/ }))
+    expect(screen.getByLabelText('Username').value).toBe('dana')
+    await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(s.calls.some((c) => c[0] === 'PUT')).toBe(true))
+    expect(s.calls.find((c) => c[0] === 'PUT').slice(1)).toEqual(['/api/spaces/eng/members/dana', { role: 'viewer' }])
   })
 
   it('an unknown username shows the server message under the field and keeps what was typed', async () => {

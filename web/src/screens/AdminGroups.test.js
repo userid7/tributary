@@ -150,6 +150,10 @@ describe('Admin Group detail', () => {
         group = { ...group, name: body.name }
         return json(200, { group })
       }
+      if (url.startsWith('/api/people?q=car')) {
+        return json(200, { people: [{ username: 'carol', display_name: 'Carol Chen' }] })
+      }
+      if (url.startsWith('/api/people?')) return json(200, { people: [] })
       if (url === '/api/admin/groups/1/members' && init.method === 'PUT') {
         const body = JSON.parse(init.body)
         if (body.username === 'nobody') {
@@ -185,11 +189,14 @@ describe('Admin Group detail', () => {
     expect(await screen.findByRole('heading', { name: 'Platform Core' })).toBeTruthy()
 
     // Add member: unknown user shows 422 under field; valid user adds row.
-    await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'nobody' } })
+    await fireEvent.input(await screen.findByLabelText('Username'), { target: { value: 'nobody' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Add member' }))
     expect(await screen.findByText('No active user has that username.')).toBeTruthy()
 
-    await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'carol' } })
+    // Typing a few letters offers people; picking one fills the exact username.
+    await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'car' } })
+    await fireEvent.click(await screen.findByRole('option', { name: /Carol Chen/ }))
+    expect(screen.getByLabelText('Username').value).toBe('carol')
     await fireEvent.click(screen.getByRole('button', { name: 'Add member' }))
     expect(await screen.findByRole('link', { name: 'Carol Chen' })).toBeTruthy()
 

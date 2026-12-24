@@ -601,3 +601,8 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 - **Backlog:** `BacklogView` drops epics from its rows.
 - **Tests:** `screens/Ticket.test.js` (Watch, viewer, trash, Undo, refusal), `parts/Trash.test.js` (Undo, key row), `ui/Toast.test.js` (duration), `screens/Backlog.test.js` (no epics).
 - **Showcase:** `dev/showcase/TicketTrashShowcase.svelte` (ticket wording and Undo toast).
+
+### Built (`web/`, UX round: people)
+
+- **People picker (item 2):** `parts/PeoplePicker.svelte` (props `label`, `hint`, `error`, `name`, bindable `value` (always the username), `onpick(person)`, `search(query)` answering `{ ok, people }`, default `app/people.js` `searchPeople` = `GET /api/people`). A combobox: `ui/Input` gained an optional `combobox` prop (`{ expanded, controls, active }`, sets `role`, `aria-autocomplete`, `aria-expanded`, `aria-controls`, `aria-activedescendant`) and `onkeydown`; the list is `ui/Suggestions`; a polite status counts the results. Enter on an exact username is left to the form. Strings: `app/strings/people.js`. Used by `parts/SpaceMembers.svelte` (Add a person) and by the new `parts/GroupAddMember.svelte` (Add a member on Group detail), which `screens/AdminGroupDetail.svelte` loads with `import()` because that screen sits at its 40 KB limit; the form's state and styles moved out of the screen with it.
+- **Tests:** `parts/PeoplePicker.test.js`, plus a pick-and-add case in `screens/SpaceSettings.test.js` and `screens/AdminGroups.test.js`. **Showcase:** `dev/showcase/PeopleShowcase.svelte` (idle, no match, loading, failed, field error).
