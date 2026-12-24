@@ -4,6 +4,10 @@
   import { chunk as ct } from './app/strings/chunk.js'
 
   const auth = () => import('./screens/Auth.svelte')
+  // One loader per screen that several routes open: each import() call carries its own preload list.
+  const settings = () => import('./screens/SpaceSettings.svelte')
+  const tickets = () => import('./screens/Tickets.svelte')
+  const edit = () => import('./screens/EditPage.svelte')
   const routes = [
     { path: '/', load: () => import('./screens/Home.svelte') },
     { path: '/profile', load: () => import('./screens/Profile.svelte') },
@@ -12,12 +16,12 @@
     { path: '/welcome/:token', load: auth }, // same chunk as Login: it opens Welcome by itself
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     { path: '/s/:key/new', load: () => import('./screens/NewPage.svelte') },
-    { path: '/s/:key/tickets/*', load: () => import('./screens/Tickets.svelte') },
-    { path: '/s/:key/t/:number', load: () => import('./screens/Tickets.svelte') },
-    { path: '/tickets', load: () => import('./screens/Tickets.svelte') },
+    { path: '/s/:key/tickets/*', load: tickets },
+    { path: '/s/:key/t/:number', load: tickets },
+    { path: '/tickets', load: tickets },
     { path: '/s/:key/p/:page', load: () => import('./screens/Page.svelte') },
-    { path: '/s/:key/p/:page/edit', load: () => import('./screens/EditPage.svelte') },
-    { path: '/s/:key/t/:number/edit', load: () => import('./screens/EditPage.svelte') },
+    { path: '/s/:key/p/:page/edit', load: edit },
+    { path: '/s/:key/t/:number/edit', load: edit },
     { path: '/s/:key/p/:page/history', load: () => import('./screens/History.svelte') },
     { path: '/s/:key/p/:page/diff', load: () => import('./screens/Diff.svelte') },
     { path: '/admin/users', load: () => import('./screens/AdminUsers.svelte') },
@@ -26,11 +30,11 @@
     { path: '/admin/groups/:id', load: () => import('./screens/AdminGroupDetail.svelte') },
     { path: '/admin/spaces', load: () => import('./screens/AdminSpaces.svelte') },
     { path: '/admin/audit', load: () => import('./screens/AdminAudit.svelte') },
-    { path: '/s/:key/settings', load: () => import('./screens/SpaceSettings.svelte') },
-    { path: '/s/:key/settings/members', load: () => import('./screens/SpaceSettings.svelte') },
-    { path: '/s/:key/settings/trash', load: () => import('./screens/SpaceSettings.svelte') },
-    { path: '/s/:key/settings/audit', load: () => import('./screens/SpaceSettings.svelte') },
-    { path: '/s/:key/settings/tickets', load: () => import('./screens/SpaceSettings.svelte') },
+    { path: '/s/:key/settings', load: settings },
+    { path: '/s/:key/settings/members', load: settings },
+    { path: '/s/:key/settings/trash', load: settings },
+    { path: '/s/:key/settings/audit', load: settings },
+    { path: '/s/:key/settings/tickets', load: settings },
     { path: '/search', load: () => import('./screens/Search.svelte') },
     { path: '/inbox', load: () => import('./screens/Inbox.svelte') },
     { path: '/profile/notifications', load: () => import('./screens/NotificationSettings.svelte') },
