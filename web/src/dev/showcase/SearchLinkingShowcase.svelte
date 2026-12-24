@@ -15,10 +15,10 @@
     change({ page_id: 33, title: 'Add export to CSV', ticket: { key: 'ENG-12', number: 12, type: 'story' }, version: 1, at: now - 7200 }),
   ]
   const pickerRows = [
-    { id: 'p1', label: 'Review checklist', group: pt.pageLinkPages },
-    { id: 'p2', label: 'Release notes', group: pt.pageLinkPages },
-    { id: 't1', label: 'Login fails on Safari', group: pt.pageLinkTickets, ticket: { key: 'ENG-7', type: 'bug' } },
-    { id: 't2', label: 'Add export to CSV', group: pt.pageLinkTickets, ticket: { key: 'ENG-12', type: 'story' } },
+    { id: 'p1', label: 'Review checklist', group: pt.groupPages },
+    { id: 'p2', label: 'Release notes', group: pt.groupPages },
+    { id: 't1', label: 'Login fails on Safari', group: pt.groupTickets, ticket: { key: 'ENG-7', type: 'bug' } },
+    { id: 't2', label: 'Add export to CSV', group: pt.groupTickets, ticket: { key: 'ENG-12', type: 'story' } },
   ]
   const hit = (over) => ({
     id: 31,

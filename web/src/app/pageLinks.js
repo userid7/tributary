@@ -2,7 +2,6 @@
 // sidebar already loads, filtered on the client. Loaded with the picker, never with a first load.
 import { loadTree } from './spaceTree.svelte.js'
 import { api } from './api.js'
-import { hasSearchTerm } from './searchRanges.js'
 
 const ROWS = 8
 // A [[link]] cannot hold these (the editor and the server read them as an alias, a heading or a
@@ -40,7 +39,7 @@ const TICKET_ROWS = 5
  * the picker with its pages, so it is not an error here.
  */
 export async function findTickets(spaceKey, query) {
-  if (!hasSearchTerm(query)) return []
+  if (!/[\p{L}\p{N}]/u.test(query)) return [] // a word to search for (same test as hasSearchTerm)
   const res = await api.get(`/api/search?q=${encodeURIComponent(query.trim())}&space=${encodeURIComponent(spaceKey)}&limit=50`)
   if (!res.ok) return []
   return (res.data?.results ?? [])

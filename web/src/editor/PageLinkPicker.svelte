@@ -81,8 +81,8 @@
   let options = $derived.by(() => {
     const both = found.length > 0 && tickets.length > 0
     return [
-      ...found.map((p) => ({ id: `p${p.id}`, label: p.title, page: p, group: both ? t.pageLinkPages : undefined })),
-      ...tickets.map((k) => ({ id: `t${k.id}`, label: k.title, ticket: k, group: both ? t.pageLinkTickets : undefined })),
+      ...found.map((p) => ({ id: `p${p.id}`, label: p.title, page: p, group: both ? t.groupPages : undefined })),
+      ...tickets.map((k) => ({ id: `t${k.id}`, label: k.title, ticket: k, group: both ? t.groupTickets : undefined })),
     ]
   })
 </script>
