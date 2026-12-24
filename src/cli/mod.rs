@@ -429,8 +429,12 @@ pub fn run() -> i32 {
                 0
             }
             Err(e) => {
-                eprintln!("error: {e}");
-                if e.starts_with("Refused: ") { 2 } else { 1 }
+                let (refused, text) = match e.strip_prefix("Refused: ") {
+                    Some(t) => (true, t),
+                    None => (false, e.as_str()),
+                };
+                eprintln!("error: {text}");
+                if refused { 2 } else { 1 }
             }
         },
         Command::ImportTracker {

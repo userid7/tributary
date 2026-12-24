@@ -664,7 +664,7 @@ Environment variables, each with a default:
 |---|---|
 | `trib serve` | Runs migrations, then serves |
 | `trib backup <dir>` | `VACUUM INTO <dir>/tributary.db`, then the files folder into `<dir>/files` (hard links where the file system allows, else copies; `files/tmp`, where uploads in flight live, is left out). Safe while serving: the database copy is one read transaction, so a write open elsewhere neither blocks it nor leaks in half done. `<dir>` must not exist or be empty, else exit 2. Prints the database size, the file count and the restore command. |
-| `trib restore <dir>` | Puts a backup back into `TRIB_DATA_DIR`. Refuses with exit 2 and "Stop trib serve first, then run restore again." when it cannot take an exclusive lock on the live database. Checks the backup with `PRAGMA integrity_check` before anything changes (a failure exits 1 and leaves the data alone), copies it next to the live data, then moves the current database and files folder to `<data>/before-restore-<YYYYMMDD-HHMMSS>/` (never deleted) and renames the copy into place. Prints where the old data went. |
+| `trib restore <dir>` | Puts a backup back into `TRIB_DATA_DIR`. Refuses with exit 2 and "Stop trib serve first, then run restore again." when it cannot take an exclusive lock on the live database. Checks the backup with `PRAGMA integrity_check` before anything changes (a failure exits 1 and leaves the data alone), copies it next to the live data, then moves the current database and files folder to `<data>/before-restore-<YYYYMMDD-HHMMSS>/` (UTC; never deleted) and renames the copy into place. Prints where the old data went. |
 | `trib user create [--site-admin] [--display-name <name>] <username>` / `trib user reset-password [--link] <username>` / `trib user deactivate <username>` | Manage users. `create` asks for the password twice without echo on a terminal, or reads one line from a pipe. `reset-password` generates a new one-time temporary password, sets `must_change_password`, ends all sessions for that user, and prints the temporary password once. `reset-password --link` instead prints a one-time sign-in link built on `TRIB_BASE_URL` (works once, expires in 7 days), leaves the current password and sessions alone, and audits `user.signin_link_created`. `deactivate` sets `deactivated_at`, ends all sessions, and refuses the last active site admin. Each writes its audit event (`user.created`, `user.password_reset` or `user.signin_link_created`, `user.deactivated`) with the command line as actor (no user, no IP, shown as "Local"). Needs no running server. |
 | `trib import obsidian <vault-dir> --space <key> [--as <username>]` | Folders become the page tree (folder notes `Folder/Folder.md` supply the folder page body; a folder with no notes below it, such as an attachments folder, gets no page), notes become pages (front matter kept), attachments are uploaded once by sha256 (respecting `TRIB_MAX_UPLOAD_MB`), and wiki/Markdown links and embeds are resolved and rewritten. The space must already exist. Pages and attachments are written as `--as` (defaulting to the oldest active site admin) with `via` "Obsidian import" and page version summary "Imported from Obsidian". Prints a report: pages created, already imported, renamed pages, unresolved links, note embeds turned into links, kept files (`.canvas` and unreferenced files), skipped large files, and notes with dropped HTML. Safe to rerun (existing title and parent pairs are skipped). |
 | `trib import jira <export.csv> --space <key> [--as <username>] [--users <map.csv>] [--dry-run]` | Reads Jira's "Export CSV (all fields)" and creates tickets in an existing space (section 17.7): types, statuses with their category, priorities, sprints, epics, sub-tasks, points, labels, custom fields, comments and attachment links, with Jira wiki markup turned into Markdown. Written as the matching user, or `--as` (default the oldest active site admin), with `via` "Jira import". Prints a report; safe to rerun; `--dry-run` writes nothing. |
@@ -673,6 +673,8 @@ Environment variables, each with a default:
 | `trib --version` (or `-V`) | Prints `trib <version>`. `trib --help` prints the command list and `trib <command> --help` that command's usage, both on stdout with exit code 0; an incomplete command prints the list on stderr and exits 2, and an unknown one (with or without `--help`) first prints `Unknown command: <name>` the same way |
 
 TLS is out of scope. Run behind Caddy or nginx. The proxy must pass `Host` and `Origin` unchanged.
+
+The install and operations guide is [`docs/install.md`](install.md): running `trib serve` as a systemd service on Linux or a Scheduled Task on Windows, a nightly `trib backup` that keeps 7 copies, `trib restore`, and the upgrade steps. Every command in it is one of the commands above.
 
 ### Space export (growth round: ops)
 
@@ -707,7 +709,7 @@ Because this goes to a company and to the public, "done" means all of the follow
 
 **Docs:**
 - README: what it is, a 5-minute install, screenshots
-- `docs/INSTALL.md`: binary, systemd, Docker, Caddy example
+- `docs/install.md`: binary, systemd, Windows Scheduled Task, nightly backup, restore, upgrade, Caddy example (Docker is not covered yet)
 - `docs/MCP.md`: connecting Claude Code, Claude Desktop and Cursor
 - `SKILL.md`
 
