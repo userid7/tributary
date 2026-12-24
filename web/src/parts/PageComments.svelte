@@ -118,6 +118,7 @@
   {attach}
   {people}
   {warning}
+  draftBase={String(pageId)}
   onpost={post}
   onsave={save}
   ondelete={remove}

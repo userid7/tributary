@@ -57,6 +57,7 @@
   import BoardScreenShowcase from './showcase/BoardScreenShowcase.svelte'
   import BacklogShowcase from './showcase/BacklogShowcase.svelte'
   import SprintReportShowcase from './showcase/SprintReportShowcase.svelte'
+  import DraftsShowcase from './showcase/DraftsShowcase.svelte'
 
   let textValue = $state('')
   let slugValue = $state('Eng')
@@ -267,6 +268,7 @@
   <BoardScreenShowcase />
   <BacklogShowcase />
   <SprintReportShowcase />
+  <DraftsShowcase />
   <section class="panel">
     <h2>FormAlert</h2>
     <p class="note">The form-level failure that blocks the whole form (DESIGN.md 5.10): CAUTION look, title word, one sentence naming the next step.</p>

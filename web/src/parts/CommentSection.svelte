@@ -17,6 +17,7 @@
     attach = undefined,
     people = undefined,
     warning = null,
+    draftBase = undefined,
     loadingDelay = 300,
     onpost = undefined,
     onsave = undefined,
@@ -48,11 +49,11 @@
     {:else}
       <ol class="list" aria-label={t.list}>
         {#each threads as thread (thread.id)}
-          <CommentThread {thread} {me} {isSpaceAdmin} {highlight} {attach} {people} {warning} {onpost} {onsave} {ondelete} />
+          <CommentThread {thread} {me} {isSpaceAdmin} {highlight} {attach} {people} {warning} {draftBase} {onpost} {onsave} {ondelete} />
         {/each}
       </ol>
     {/if}
-    <CommentComposer label={t.addLabel} bind:value={text} {me} {attach} {people} onpost={(markdown) => onpost?.(null, markdown)} />
+    <CommentComposer label={t.addLabel} bind:value={text} {me} {attach} {people} draftId={draftBase ? `${draftBase}:new` : undefined} onpost={(markdown) => onpost?.(null, markdown)} />
   {/if}
 </section>
 
