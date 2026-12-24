@@ -135,6 +135,21 @@
 
   .suggest {
     color: var(--action);
+    text-decoration: underline;
+  }
+
+  .suggest:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+    border-radius: var(--r-1);
+  }
+
+  @media (pointer: coarse) {
+    .suggest {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--touch-target);
+    }
   }
 
   .filter {

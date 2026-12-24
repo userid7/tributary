@@ -96,7 +96,7 @@ async fn errors_say_what_to_do_next() {
         json!({ "space_key": "eng", "limit": null, "q": "x" }),
     )
     .await;
-    assert_eq!(ok["result"]["isError"], Value::Null, "{ok}");
+    assert_eq!(ok["result"]["isError"], false, "{ok}");
 }
 
 #[tokio::test]
