@@ -6,9 +6,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     BurnEvent, BurnTicket, CategoryFilter, EpicFilter, EpicProgress, ExternalKey, FieldKind,
-    NewTicketEvent, Priority, Sprint, SprintFilter, SprintState, SprintTotals, StatusCategory,
-    TicketEvent, TicketField, TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus,
-    TicketStore, TicketSummary, TicketType,
+    FlowTicket, NewTicketEvent, Priority, Sprint, SprintFilter, SprintState, SprintTotals,
+    StatusCategory, TicketEvent, TicketField, TicketQuery, TicketRow, TicketSettings, TicketSort,
+    TicketStatus, TicketStore, TicketSummary, TicketType,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -969,6 +969,67 @@ impl TicketStore for SqliteTx<'_> {
             let (page, e) = e.map_err(storage_err)?;
             if let Some((_, t)) = found.iter_mut().find(|(p, _)| *p == page) {
                 t.events.push(e);
+            }
+        }
+        Ok(found.into_iter().map(|(_, t)| t).collect())
+    }
+
+    fn flow_tickets(&mut self, space: SpaceId) -> Result<Vec<FlowTicket>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT t.page_id, p.created_at, st.name
+                 FROM tickets t
+                 JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+                 JOIN ticket_statuses st ON st.id = t.status_id
+                 WHERE t.space_id = ?1 ORDER BY t.number",
+            )
+            .map_err(storage_err)?;
+        let mut found: Vec<(i64, FlowTicket)> = stmt
+            .query_map([space.0], |r| {
+                Ok((
+                    r.get(0)?,
+                    FlowTicket {
+                        created_at: r.get(1)?,
+                        status: r.get(2)?,
+                        events: Vec::new(),
+                    },
+                ))
+            })
+            .map_err(storage_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT e.page_id, e.at, e.old, e.new FROM ticket_events e
+                 JOIN tickets t ON t.page_id = e.page_id
+                 JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL
+                 WHERE t.space_id = ?1 AND e.field = 'status' ORDER BY e.at, e.id",
+            )
+            .map_err(storage_err)?;
+        let index: std::collections::HashMap<i64, usize> = found
+            .iter()
+            .enumerate()
+            .map(|(i, (page, _))| (*page, i))
+            .collect();
+        let events = stmt
+            .query_map([space.0], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    BurnEvent {
+                        at: r.get(1)?,
+                        field: "status".into(),
+                        old: r.get(2)?,
+                        new: r.get(3)?,
+                    },
+                ))
+            })
+            .map_err(storage_err)?;
+        for e in events {
+            let (page, e) = e.map_err(storage_err)?;
+            if let Some(i) = index.get(&page) {
+                found[*i].1.events.push(e);
             }
         }
         Ok(found.into_iter().map(|(_, t)| t).collect())

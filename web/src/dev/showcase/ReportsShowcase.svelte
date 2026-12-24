@@ -1,10 +1,13 @@
 <script>
   import ReportCard from '../../parts/ReportCard.svelte'
   import DataTable from '../../ui/DataTable.svelte'
+  import VelocityChart from '../../parts/VelocityChart.svelte'
 
   // Sample numbers, not a real team.
   const columns = [{ key: 'name', label: 'Sprint' }, { key: 'committed', label: 'Committed' }, { key: 'completed', label: 'Completed' }]
   const rows = [{ name: 'Sprint 3', committed: 30, completed: 23 }, { name: 'Sprint 4', committed: 24, completed: 24 }]
+  const sp = (id, name, committed, completed) => ({ id, name, committed, completed })
+  const sprints = [sp(1, 'Sprint 1', 20, 18), sp(2, 'Sprint 2', 24, 20), sp(3, 'Sprint 3', 30, 31), sp(4, 'Sprint 4 with a long name', 26, 26)]
   const legend = [{ label: 'Committed', tone: 'low' }, { label: 'Completed', tone: 'high' }]
 </script>
 
@@ -35,6 +38,21 @@
   <div class="group">
     <h3>Error</h3>
     <ReportCard title="How much did we finish in each sprint?" status="error" error={{ title: "Couldn't load velocity." }} onretry={() => {}} />
+  </div>
+  <h2>Velocity chart</h2>
+  <div class="group">
+    <h3>Points, four sprints (the long name is cut and kept whole in its tooltip)</h3>
+    <VelocityChart data={{ unit: 'points', sprints }} backlogHref="/s/eng/tickets/backlog" />
+  </div>
+  <div class="group">
+    <h3>Tickets (no points in the space), one sprint</h3>
+    <VelocityChart data={{ unit: 'count', sprints: [sp(9, 'Sprint 9', 6, 5)] }} backlogHref="/s/eng/tickets/backlog" />
+  </div>
+  <div class="group">
+    <h3>Empty, loading, error</h3>
+    <VelocityChart data={{ unit: 'points', sprints: [] }} backlogHref="/s/eng/tickets/backlog" />
+    <VelocityChart status="loading" />
+    <VelocityChart status="error" onretry={() => {}} />
   </div>
 </section>
 

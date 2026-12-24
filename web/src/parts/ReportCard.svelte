@@ -120,4 +120,10 @@
   .table {
     padding-top: var(--s-2);
   }
+
+  @media (pointer: coarse) {
+    .more summary {
+      min-height: var(--touch-target);
+    }
+  }
 </style>

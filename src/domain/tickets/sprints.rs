@@ -10,7 +10,8 @@ use crate::domain::auth::Client;
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, Result, SpaceId};
 use crate::store::{
-    BurnTicket, Sprint, SprintState, SprintTotals, StatusCategory, TicketStatus, Tx, User,
+    BurnEvent, BurnTicket, Sprint, SprintState, SprintTotals, StatusCategory, TicketStatus, Tx,
+    User,
 };
 
 pub const SPRINT_NAME_MAX_CHARS: usize = 60;
@@ -18,6 +19,10 @@ pub const SPRINT_GOAL_MAX_CHARS: usize = 500;
 /// The longest sprint, so a burndown stays a small list.
 pub const SPRINT_MAX_DAYS: i64 = 366;
 const DATE_MSG: &str = "A sprint date is a date like 2026-12-31.";
+/// `start_sprint` refuses with this while another sprint of the space is active.
+pub const ACTIVE_SPRINT_RUNNING: &str = "Close the active sprint before starting another.";
+/// How long a sprint with no end date lasts when an agent creates it.
+const DEFAULT_SPRINT_DAYS: i64 = 14;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SprintView {
@@ -70,6 +75,24 @@ pub fn date_from_days(z: i64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The dates of a new sprint for an agent, as the web app fills them: the start is today (the
+/// server's UTC day) and the end two weeks after the start. Dates that are given are checked.
+pub fn default_sprint_dates(
+    now: i64,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<(String, String)> {
+    let start = match start {
+        Some(d) => check_date(d, DATE_MSG)?,
+        None => date_from_days(now.div_euclid(86_400)),
+    };
+    let end = match end {
+        Some(d) => check_date(d, DATE_MSG)?,
+        None => date_from_days(days_from_date(&start) + DEFAULT_SPRINT_DAYS),
+    };
+    Ok((start, end))
 }
 
 fn check_name(name: &str) -> Result<String> {
@@ -272,9 +295,7 @@ pub fn start_sprint(
         .iter()
         .any(|o| o.state == SprintState::Active)
     {
-        return Err(Error::Invalid(
-            "Close the active sprint before starting another.",
-        ));
+        return Err(Error::Invalid(ACTIVE_SPRINT_RUNNING));
     }
     s.state = SprintState::Active;
     tx.save_sprint(&s)?;
@@ -385,32 +406,112 @@ pub fn burndown(
     today: Option<&str>,
 ) -> Result<Burndown> {
     let v = spaces::require_role(tx, actor, key, Role::Viewer)?;
-    let server_day = now.div_euclid(86_400);
-    let day = match today {
-        None => server_day,
-        Some(raw) => {
-            let date = check_date(raw, DATE_MSG)
-                .map_err(|_| Error::BadRequest("today is a date like 2026-12-24.".into()))?;
-            let day = days_from_date(&date);
-            if (day - server_day).abs() > 1 {
-                return Err(Error::BadRequest(
-                    format!(
-                        "today must be within one day of the server's date, {}.",
-                        date_from_days(server_day)
-                    )
-                    .into(),
-                ));
-            }
-            day
-        }
-    };
+    let day = asker_day(now, today)?;
     let s = sprint_in(tx, v.space.id, id)?;
     let tickets = tx.burndown_tickets(v.space.id, &s)?;
     let statuses = tx.ticket_statuses(v.space.id)?;
     compute(&s, &tickets, &statuses, now, day)
 }
 
-fn round1(x: f64) -> f64 {
+/// The lowercase names of the statuses in the done category.
+pub(super) fn done_names(statuses: &[TicketStatus]) -> HashSet<String> {
+    statuses
+        .iter()
+        .filter(|st| st.category == StatusCategory::Done)
+        .map(|st| st.name.to_lowercase())
+        .collect()
+}
+
+/// Whether the sprint is measured in points: some ticket has points now or had them once.
+pub(super) fn uses_points(tickets: &[BurnTicket]) -> bool {
+    let positive = |v: &Option<String>| {
+        v.as_deref()
+            .and_then(|v| v.parse::<f64>().ok())
+            .is_some_and(|p| p > 0.0)
+    };
+    tickets.iter().any(|t| {
+        t.points.is_some_and(|p| p > 0.0)
+            || t.events
+                .iter()
+                .any(|e| e.field == "points" && (positive(&e.old) || positive(&e.new)))
+    })
+}
+
+/// What the ticket held in `field` at second `at`: the last change up to then, or before any
+/// change the old value of the first one, or the value it has now.
+pub(super) fn held(
+    all: &[BurnEvent],
+    field: &str,
+    current: Option<String>,
+    at: i64,
+) -> Option<String> {
+    let mut events = all.iter().filter(|e| e.field == field);
+    let mut v = match events.clone().next() {
+        Some(e) => e.old.clone(),
+        None => current,
+    };
+    for e in events.by_ref().take_while(|e| e.at <= at) {
+        v = e.new.clone();
+    }
+    v
+}
+
+/// The scope of the sprint at second `at`: tickets created by then that were in the sprint, in a
+/// done status (`finished`) or not, counted by points or one each.
+pub(super) fn scope(
+    s: &Sprint,
+    tickets: &[BurnTicket],
+    done: &HashSet<String>,
+    by_points: bool,
+    at: i64,
+    finished: bool,
+) -> f64 {
+    let sum: f64 = tickets
+        .iter()
+        .filter(|t| t.created_at <= at)
+        .filter(|t| {
+            held(&t.events, "sprint", t.sprint.clone(), at).as_deref() == Some(s.name.as_str())
+        })
+        .filter(|t| {
+            let status = held(&t.events, "status", Some(t.status.clone()), at).unwrap_or_default();
+            done.contains(&status.to_lowercase()) == finished
+        })
+        .map(|t| {
+            if by_points {
+                held(&t.events, "points", t.points.map(|p| p.to_string()), at)
+                    .and_then(|p| p.parse::<f64>().ok())
+                    .unwrap_or(0.0)
+            } else {
+                1.0
+            }
+        })
+        .sum();
+    round1(sum)
+}
+
+/// The asker's calendar day as days since 1970-01-01: `today` when given (it must be within one
+/// day of the server's UTC date, otherwise 400), else the server's day.
+pub(super) fn asker_day(now: i64, today: Option<&str>) -> Result<i64> {
+    let server_day = now.div_euclid(86_400);
+    let Some(raw) = today else {
+        return Ok(server_day);
+    };
+    let date = check_date(raw, DATE_MSG)
+        .map_err(|_| Error::BadRequest("today is a date like 2026-12-24.".into()))?;
+    let day = days_from_date(&date);
+    if (day - server_day).abs() > 1 {
+        return Err(Error::BadRequest(
+            format!(
+                "today must be within one day of the server's date, {}.",
+                date_from_days(server_day)
+            )
+            .into(),
+        ));
+    }
+    Ok(day)
+}
+
+pub(super) fn round1(x: f64) -> f64 {
     // `+ 0.0` turns a negative zero (the sum of nothing) into 0.
     (x * 10.0).round() / 10.0 + 0.0
 }
@@ -426,58 +527,9 @@ fn compute(
         return Err(Error::Invalid("Set the sprint dates first."));
     };
     let (first, last) = (days_from_date(starts), days_from_date(ends));
-    let done: HashSet<String> = statuses
-        .iter()
-        .filter(|st| st.category == StatusCategory::Done)
-        .map(|st| st.name.to_lowercase())
-        .collect();
-    let positive = |v: &Option<String>| {
-        v.as_deref()
-            .and_then(|v| v.parse::<f64>().ok())
-            .is_some_and(|p| p > 0.0)
-    };
-    let by_points = tickets.iter().any(|t| {
-        t.points.is_some_and(|p| p > 0.0)
-            || t.events
-                .iter()
-                .any(|e| e.field == "points" && (positive(&e.old) || positive(&e.new)))
-    });
-    // What the ticket held in `field` at second `at`: the last change up to then, or before any
-    // change the old value of the first one, or the value it has now.
-    let value = |t: &BurnTicket, field: &str, current: Option<String>, at: i64| {
-        let mut events = t.events.iter().filter(|e| e.field == field);
-        let mut v = match events.clone().next() {
-            Some(e) => e.old.clone(),
-            None => current,
-        };
-        for e in events.by_ref().take_while(|e| e.at <= at) {
-            v = e.new.clone();
-        }
-        v
-    };
-    let remaining = |at: i64| -> f64 {
-        let sum: f64 = tickets
-            .iter()
-            .filter(|t| t.created_at <= at)
-            .filter(|t| {
-                value(t, "sprint", t.sprint.clone(), at).as_deref() == Some(s.name.as_str())
-            })
-            .filter(|t| {
-                let status = value(t, "status", Some(t.status.clone()), at).unwrap_or_default();
-                !done.contains(&status.to_lowercase())
-            })
-            .map(|t| {
-                if by_points {
-                    value(t, "points", t.points.map(|p| p.to_string()), at)
-                        .and_then(|p| p.parse::<f64>().ok())
-                        .unwrap_or(0.0)
-                } else {
-                    1.0
-                }
-            })
-            .sum();
-        round1(sum)
-    };
+    let done = done_names(statuses);
+    let by_points = uses_points(tickets);
+    let remaining = |at: i64| scope(s, tickets, &done, by_points, at, false);
     // A closed sprint is read as it stood when it closed, before its open tickets moved out.
     let cap = s.closed_at.map_or(i64::MAX, |c| c - 1);
     let end_of = |day: i64| ((day + 1) * 86_400 - 1).min(cap);
