@@ -10,6 +10,7 @@ export function titleParts(path, ctx = {}) {
   if (a === undefined) return []
   const one = { login: t.login, search: t.search, inbox: t.inbox, tickets: t.mine, _showcase: t.showcase }
   if (!b && Object.hasOwn(one, a)) return [one[a]]
+  if (a === 'welcome' && b && !c) return [t.welcome]
   if (a === 'profile') {
     if (!b) return [t.profile]
     if (b === 'notifications' && !c) return [t.notifications]

@@ -9,6 +9,8 @@ pub enum Command {
     Version,
     /// `trib --help` or `trib <command> --help`: the text to print, exit 0.
     Help(&'static str),
+    /// A first word that is no command (`trib bogus`, `trib bogus --help`): name it, show the usage, exit 2.
+    Unknown(String),
     Serve,
     UserCreate {
         username: String,
@@ -17,6 +19,8 @@ pub enum Command {
     },
     UserResetPassword {
         username: String,
+        /// `--link`: make a one-time sign-in link instead of setting a temporary password.
+        link: bool,
     },
     UserDeactivate {
         username: String,
@@ -100,6 +104,12 @@ where
     if matches!(args.as_slice(), ["--version"] | ["-V"]) {
         return Ok(Command::Version);
     }
+    if let Some(&first) = args.first()
+        && !first.starts_with('-')
+        && !matches!(first, "serve" | "user" | "import")
+    {
+        return Ok(Command::Unknown(first.to_string()));
+    }
     if let Some(at) = args.iter().position(|a| matches!(*a, "--help" | "-h")) {
         return Ok(Command::Help(usage_for(&args[..at])));
     }
@@ -124,10 +134,17 @@ where
                 site_admin,
             })
         }
-        ["user", "reset-password", username] if !username.starts_with('-') => {
-            Ok(Command::UserResetPassword {
-                username: (*username).to_string(),
-            })
+        ["user", "reset-password", rest @ ..] => {
+            let link = rest.contains(&"--link");
+            match rest.iter().filter(|a| **a != "--link").collect::<Vec<_>>()[..] {
+                [username] if !username.starts_with('-') && rest.len() <= 1 + usize::from(link) => {
+                    Ok(Command::UserResetPassword {
+                        username: (*username).to_string(),
+                        link,
+                    })
+                }
+                _ => Err(()),
+            }
         }
         ["user", "deactivate", username] if !username.starts_with('-') => {
             Ok(Command::UserDeactivate {
@@ -219,7 +236,7 @@ usage: trib <command> [options]
 commands:
   serve                       run the server
   user create                 make a user
-  user reset-password         give a user a new temporary password
+  user reset-password         give a user a new temporary password or a sign-in link
   user deactivate             turn a user off
   import obsidian             import a folder of Markdown notes
   import jira                 import a Jira CSV export
@@ -245,10 +262,13 @@ Makes a user. It asks for the password (or reads one line from a pipe).
   --display-name <name>   the name shown to others (default: the username)";
 
 const USER_RESET_USAGE: &str = "\
-usage: trib user reset-password <username>
+usage: trib user reset-password [--link] <username>
 
 Sets a new random temporary password, prints it once, and ends the user's sessions.
-The user must choose a new password at the next login.";
+The user must choose a new password at the next login.
+  --link   print a one-time sign-in link instead (<TRIB_BASE_URL>/welcome/<token>). The person
+           opens it and chooses their own password. It works once and expires in 7 days.
+           The current password and sessions are left alone, and the user's older links stop working.";
 
 const USER_DEACTIVATE_USAGE: &str = "\
 usage: trib user deactivate <username>
@@ -300,6 +320,10 @@ pub fn run() -> i32 {
             println!("{text}");
             0
         }
+        Command::Unknown(name) => {
+            eprintln!("Unknown command: {name}\n\n{USAGE}");
+            2
+        }
         Command::UserCreate {
             username,
             display_name,
@@ -311,9 +335,10 @@ pub fn run() -> i32 {
                 1
             }
         },
-        Command::UserResetPassword { username } => match user_reset_password(&username) {
-            Ok(temp_password) => {
-                println!("{temp_password}");
+        Command::UserResetPassword { username, link } => match user_reset_password(&username, link)
+        {
+            Ok(secret) => {
+                println!("{secret}");
                 0
             }
             Err(err) => {
@@ -426,8 +451,14 @@ fn user_create(
     Ok(())
 }
 
-fn user_reset_password(username: &str) -> Result<String, Box<dyn std::error::Error>> {
+/// The temporary password, or with `link` the sign-in link, to print once.
+fn user_reset_password(username: &str, link: bool) -> Result<String, Box<dyn std::error::Error>> {
     let db = open_db()?;
+    if link {
+        let url = make_sign_in_link(&db, username, &Config::from_env()?.base_url)?;
+        eprintln!("sign-in link for {username}; it works once and expires in 7 days, copy it now");
+        return Ok(url);
+    }
     let pw = reset_user_password(&db, username)?;
     eprintln!("reset password for {username}; copy it now, it will not be shown again");
     Ok(pw)
@@ -558,6 +589,20 @@ fn reset_user_password(db: &Db, username: &str) -> crate::domain::Result<String>
     Ok(res.temporary_password)
 }
 
+fn make_sign_in_link(db: &Db, username: &str, base_url: &str) -> crate::domain::Result<String> {
+    let username = username.to_string();
+    let (_, link) = run_write(db, move |tx, now| {
+        crate::domain::welcome::make_link(
+            tx,
+            crate::domain::users::Actor::Cli,
+            &username,
+            &crate::domain::auth::Client::default(),
+            now,
+        )
+    })?;
+    Ok(crate::domain::welcome::link_url(base_url, &link.token))
+}
+
 fn deactivate_user(db: &Db, username: &str) -> crate::domain::Result<()> {
     let username = username.to_string();
     run_write(db, move |tx, now| {
@@ -668,7 +713,11 @@ mod tests {
             parse_command(["trib", "user", "--help"]),
             Ok(Command::Help(USAGE))
         );
-        assert_eq!(parse_command(["trib", "bogus"]), Err(()));
+        // An unknown first word is named in the message, with or without --help (exit 2).
+        let unknown = || Ok(Command::Unknown("bogus".to_string()));
+        assert_eq!(parse_command(["trib", "bogus"]), unknown());
+        assert_eq!(parse_command(["trib", "bogus", "--help"]), unknown());
+        assert_eq!(parse_command(["trib", "bogus", "sub", "-h"]), unknown());
     }
 
     #[test]
@@ -738,8 +787,37 @@ mod tests {
         assert_eq!(
             parse_command(["trib", "user", "reset-password", "bob"]),
             Ok(Command::UserResetPassword {
-                username: "bob".into()
+                username: "bob".into(),
+                link: false
             })
+        );
+        for args in [
+            ["trib", "user", "reset-password", "--link", "bob"],
+            ["trib", "user", "reset-password", "bob", "--link"],
+        ] {
+            assert_eq!(
+                parse_command(args),
+                Ok(Command::UserResetPassword {
+                    username: "bob".into(),
+                    link: true
+                })
+            );
+        }
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "--link"]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "--link", "--link", "bob"]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "--nope", "bob"]),
+            Err(())
+        );
+        assert_eq!(
+            parse_command(["trib", "user", "reset-password", "--help"]),
+            Ok(Command::Help(USER_RESET_USAGE))
         );
         assert_eq!(
             parse_command(["trib", "user", "deactivate", "bob"]),
@@ -810,6 +888,49 @@ mod tests {
             ),
             (None, None, Some("cli"))
         );
+    }
+
+    #[test]
+    fn reset_password_link_prints_a_working_link_and_audits_it_as_the_command_line() {
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        let url = make_sign_in_link(&db, "bob", "https://wiki.example.com/").unwrap();
+        let token = url
+            .strip_prefix("https://wiki.example.com/welcome/")
+            .unwrap();
+        assert_eq!(token.len(), 64);
+        assert!(matches!(
+            make_sign_in_link(&db, "nobody", "https://wiki.example.com"),
+            Err(crate::domain::Error::NotFound)
+        ));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (name, events) = rt
+            .block_on(db.read({
+                let token = token.to_string();
+                move |tx| {
+                    Ok((
+                        crate::domain::welcome::peek(tx, &token, crate::api::now())?,
+                        tx.audit_events(5)?,
+                    ))
+                }
+            }))
+            .unwrap();
+        assert_eq!(name.as_deref(), Some("Bob"));
+        let e = events
+            .iter()
+            .find(|e| e.event.action == "user.signin_link_created")
+            .unwrap();
+        assert_eq!(
+            (
+                e.event.actor_id,
+                e.event.ip.clone(),
+                e.event.actor_via.as_deref()
+            ),
+            (None, None, Some("cli"))
+        );
+        assert!(!e.event.detail.contains(token));
     }
 
     #[test]

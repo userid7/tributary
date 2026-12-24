@@ -15,7 +15,7 @@ export const members = {
   keepGroup: (role, group) => `They keep ${role} through group ${group}.`,
   addHeading: 'Add a person',
   username: 'Username',
-  usernameHint: 'The exact username, like sam.',
+  usernameHint: 'Start typing a name or a username, then pick from the list.',
   usernameMissing: 'Enter a username.',
   role: 'Role',
   add: 'Add',

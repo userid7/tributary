@@ -3,11 +3,13 @@
   import { session, loadSession } from './app/session.svelte.js'
   import { chunk as ct } from './app/strings/chunk.js'
 
+  const auth = () => import('./screens/Auth.svelte')
   const routes = [
     { path: '/', load: () => import('./screens/Home.svelte') },
     { path: '/profile', load: () => import('./screens/Profile.svelte') },
     { path: '/profile/agents/connect', load: () => import('./screens/ConnectAgent.svelte') },
-    { path: '/login', load: () => import('./screens/Login.svelte') },
+    { path: '/login', load: auth },
+    { path: '/welcome/:token', load: auth }, // same chunk as Login: it opens Welcome by itself
     { path: '/s/:key', load: () => import('./screens/Space.svelte') },
     { path: '/s/:key/new', load: () => import('./screens/NewPage.svelte') },
     { path: '/s/:key/tickets/*', load: () => import('./screens/Tickets.svelte') },
@@ -35,7 +37,7 @@
     { path: '/*', load: () => import('./screens/NotFound.svelte') }, // last: anything no other route matched
   ]
 
-  const open = (path) => path === '/login' || path === '/_showcase'
+  const open = (path) => path === '/_showcase' || path === '/login' || path.startsWith('/welcome/')
 
   let match = $derived(matchRoute(routes, route.path))
 
@@ -44,7 +46,7 @@
   let failed = $state(null) // the path whose screen could not be loaded
   let warned = false
   $effect(() => {
-    const entry = routes.find((r) => r.load && matchRoute([r], route.path))
+    const entry = routes.find((r) => matchRoute([r], route.path))
     if (!entry) return
     const path = route.path
     entry.load().then(

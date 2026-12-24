@@ -21,9 +21,6 @@
   let nameInput = $state('')
   let nameError = $state(undefined)
   let renaming = $state(false)
-  let addUsername = $state('')
-  let addError = $state(undefined)
-  let adding = $state(false)
   let confirmingMember = $state(undefined)
   let deleting = $state(false)
   let needConfirmDelete = $state(false)
@@ -52,7 +49,6 @@
     status = 'loading'
     actionAlert = undefined
     nameError = undefined
-    addError = undefined
     confirmingMember = undefined
     confirmDeleteOpen = false
     const res = await api.get(`/api/admin/groups/${encodeURIComponent(id)}`)
@@ -86,25 +82,16 @@
     }
   }
 
-  async function addMember(event) {
-    event.preventDefault()
-    if (!detail || adding) return
+  async function addMember(u) {
     actionAlert = undefined
-    const u = addUsername.trim()
-    addError = !u ? t.usernameMissing : undefined
-    if (addError) return
-    adding = true
     const res = await api.put(`/api/admin/groups/${detail.group.id}/members`, { username: u })
-    adding = false
     if (res.ok) {
-      addUsername = ''
       pushToast({ message: t.addedMemberToast(u) })
       await load(detail.group.id)
-    } else if (res.status === 422) {
-      addError = res.message
-    } else {
-      await showAlert(t.failTitle, t.fail)
+      return { ok: true }
     }
+    if (res.status !== 422) await showAlert(t.failTitle, t.fail)
+    return { ok: false, message: res.status === 422 ? res.message : undefined }
   }
 
   async function removeMember(m) {
@@ -245,22 +232,9 @@
           </DataTable>
         {/if}
 
-        <form class="inline-form" onsubmit={addMember} novalidate>
-          <h3 class="form-title">{t.addMemberHeading}</h3>
-          <div class="inline-fields">
-            <Input
-              label={t.username}
-              hint={t.usernameHint}
-              name="member-username"
-              autocomplete="off"
-              bind:value={addUsername}
-              error={addError}
-            />
-            <Button type="submit" variant="primary" loading={adding}>
-              {adding ? t.addingMember : t.addMember}
-            </Button>
-          </div>
-        </form>
+        {#await import('../parts/GroupAddMember.svelte') then { default: GroupAddMember }}
+          <GroupAddMember onadd={addMember} />
+        {/await}
       </section>
 
       <section class="section" aria-labelledby="delete-heading">
@@ -338,23 +312,9 @@
     font-weight: 600;
   }
 
-  .form-title {
-    margin: 0;
-    font-size: var(--t-ui);
-    line-height: var(--t-ui-lh);
-    font-weight: 600;
-  }
-
   .inline-form {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--s-3);
-  }
-
-  .inline-fields {
-    display: flex;
-    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--s-3);
   }

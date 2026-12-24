@@ -10,6 +10,7 @@
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
+  import { relativeTime, exactTime } from '../app/time.js'
   import { usersList as t } from '../app/strings/admin.js'
 
   let status = $state('loading')
@@ -86,22 +87,17 @@
     load()
   }
 
-  async function createUser(username, displayName, isSiteAdmin) {
+  async function createUser(username, displayName, isSiteAdmin, signInLink) {
     const res = await api.post('/api/admin/users', {
       username,
       display_name: displayName,
       is_site_admin: isSiteAdmin,
+      sign_in_link: signInLink,
     })
     if (res.ok) {
       load()
     }
     return res
-  }
-
-  function formatTime(unix) {
-    if (!unix) return null
-    const d = new Date(unix * 1000)
-    return { iso: d.toISOString(), text: d.toLocaleString() }
   }
 
   let hasFilter = $derived(query.trim().length > 0 || statusFilter !== 'all')
@@ -173,9 +169,8 @@
           {:else if col.key === 'status'}
             {row.status === 'active' ? t.statusActive : t.statusDeactivated}
           {:else if col.key === 'last_login_at'}
-            {@const loginTime = formatTime(row.last_login_at)}
-            {#if loginTime}
-              <time datetime={loginTime.iso} title={loginTime.text}>{loginTime.text}</time>
+            {#if row.last_login_at}
+              <time datetime={new Date(row.last_login_at * 1000).toISOString()} title={exactTime(row.last_login_at)}>{relativeTime(row.last_login_at)}</time>
             {:else}
               {t.neverLoggedIn}
             {/if}

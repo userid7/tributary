@@ -7,13 +7,15 @@ use serde_json::json;
 use crate::domain::auth::{self, Client};
 use crate::domain::{Error, Result, UserId};
 use crate::store::{
-    NewAuditEvent, NewUser, SpaceView, Tx, User, UserGroup, UserQuery, UserStatusFilter,
+    NewAuditEvent, NewUser, Person, SpaceView, Tx, User, UserGroup, UserQuery, UserStatusFilter,
     UserSummary,
 };
 
 pub const DISPLAY_NAME_MAX_CHARS: usize = 80;
 pub const DEFAULT_PAGE_SIZE: u32 = 50;
 pub const MAX_PAGE_SIZE: u32 = 100;
+pub const PEOPLE_DEFAULT_LIMIT: u32 = 10;
+pub const PEOPLE_MAX_LIMIT: u32 = 25;
 
 const CURSOR_PREFIX: &str = "u1_";
 const TEMP_PASSWORD_ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
@@ -75,7 +77,7 @@ fn decode_cursor(cursor: &str) -> Result<String> {
     String::from_utf8(bytes).map_err(|_| Error::Invalid("Invalid cursor."))
 }
 
-fn generate_temp_password() -> Result<String> {
+pub(crate) fn generate_temp_password() -> Result<String> {
     // 15 random bytes = 120 bits of entropy, mapped cleanly 5 bits per char (24 chars >= 12).
     let mut bytes = [0u8; 15];
     getrandom::fill(&mut bytes).map_err(|e| Error::Storage(e.to_string().into()))?;
@@ -103,6 +105,19 @@ fn parse_status(status: Option<&str>) -> Result<UserStatusFilter> {
             "Status filter must be active, deactivated, or all.",
         )),
     }
+}
+
+/// Any signed-in user (the session guard is the check). Active users whose username or display
+/// name contains `query`, for the people picker. A blank query lists the first few.
+pub fn search_people(
+    tx: &mut dyn Tx,
+    query: Option<&str>,
+    limit: Option<u32>,
+) -> Result<Vec<Person>> {
+    let limit = limit
+        .unwrap_or(PEOPLE_DEFAULT_LIMIT)
+        .clamp(1, PEOPLE_MAX_LIMIT);
+    tx.search_people(query, limit)
 }
 
 /// Site admins only. Lists users ordered by username with optional search, status filter and cursor.
@@ -148,6 +163,36 @@ pub fn create_user_as_admin(
     client: &Client,
     now: i64,
 ) -> Result<CreatedUser> {
+    let temporary_password = generate_temp_password()?;
+    let user = insert_user(
+        tx,
+        actor,
+        username,
+        display_name,
+        is_site_admin,
+        &temporary_password,
+        client,
+        now,
+    )?;
+    Ok(CreatedUser {
+        user,
+        temporary_password,
+    })
+}
+
+/// The checks and the row behind both ways of creating a user (a temporary password, or a
+/// sign-in link with a password nobody knows). The new user must change the password at first use.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn insert_user(
+    tx: &mut dyn Tx,
+    actor: &User,
+    username: &str,
+    display_name: &str,
+    is_site_admin: bool,
+    password: &str,
+    client: &Client,
+    now: i64,
+) -> Result<UserSummary> {
     if !actor.is_site_admin {
         return Err(Error::Forbidden);
     }
@@ -165,8 +210,7 @@ pub fn create_user_as_admin(
         ));
     }
 
-    let temporary_password = generate_temp_password()?;
-    let password_hash = auth::hash_password(&temporary_password)?;
+    let password_hash = auth::hash_password(password)?;
     let id = tx.create_user(&NewUser {
         username: username.into(),
         display_name: name.into(),
@@ -194,11 +238,7 @@ pub fn create_user_as_admin(
         ip: client.ip.clone(),
     })?;
 
-    let user = tx.user_summary_by_name(username)?.ok_or(Error::NotFound)?;
-    Ok(CreatedUser {
-        user,
-        temporary_password,
-    })
+    tx.user_summary_by_name(username)?.ok_or(Error::NotFound)
 }
 
 /// Site admins only. Returns profile fields plus the spaces (with role) and groups the user belongs to.
@@ -217,7 +257,7 @@ pub fn user_detail(tx: &mut dyn Tx, actor: &User, username: &str) -> Result<User
     })
 }
 
-fn check_actor(
+pub(crate) fn check_actor(
     actor: Actor<'_>,
     client: &Client,
 ) -> Result<(Option<UserId>, String, Option<String>)> {
@@ -237,7 +277,7 @@ fn check_actor(
     }
 }
 
-fn audit_user_action(
+pub(crate) fn audit_user_action(
     tx: &mut dyn Tx,
     actor_info: (Option<UserId>, String, Option<String>),
     target_id: UserId,

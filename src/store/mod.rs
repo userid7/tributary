@@ -11,6 +11,8 @@ pub use tickets::{
 #[cfg(test)]
 pub mod contract;
 #[cfg(test)]
+mod contract_people;
+#[cfg(test)]
 mod contract_tickets;
 pub mod sqlite;
 
@@ -251,6 +253,16 @@ pub struct ApiToken {
     pub revoked_at: Option<i64>,
     /// MCP client name the agent announced, without version. Self-reported.
     pub client_last_seen: Option<String>,
+}
+
+/// A one-time sign-in link. Only the sha256 of its token is stored (SPEC section 13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WelcomeLink {
+    pub id: i64,
+    pub user_id: UserId,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub used_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -515,6 +527,13 @@ pub struct MentionTarget {
     pub can_see: bool,
 }
 
+/// Active user entry for the people picker (`GET /api/people`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    pub username: String,
+    pub display_name: String,
+}
+
 /// Active user entry for the space `@mention` picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpacePerson {
@@ -534,6 +553,9 @@ pub trait PeopleStore {
     fn users_by_names(&mut self, usernames: &[String]) -> Result<Vec<User>>;
     /// Ordered by username ascending, filtered by search and status, strictly after `after_username`.
     fn list_users(&mut self, q: &UserQuery) -> Result<Vec<UserSummary>>;
+    /// Active users whose username or display name contains `query` (case-insensitive),
+    /// names that start with it first, then by username. `None` lists everyone.
+    fn search_people(&mut self, query: Option<&str>, limit: u32) -> Result<Vec<Person>>;
     /// Profile fields plus last login timestamp for one user by exact username.
     fn user_summary_by_name(&mut self, username: &str) -> Result<Option<UserSummary>>;
     /// Live groups the user belongs to, ordered by name.
@@ -573,6 +595,18 @@ pub trait PeopleStore {
     fn revoke_token(&mut self, id: i64, now: i64) -> Result<()>;
     fn touch_token(&mut self, id: i64, now: i64) -> Result<()>;
     fn set_token_client(&mut self, id: i64, client: &str) -> Result<()>;
+    /// Stores a sign-in link and deletes the user's other unused ones.
+    fn replace_welcome_link(
+        &mut self,
+        user: UserId,
+        hash: &[u8; 32],
+        now: i64,
+        expires_at: i64,
+    ) -> Result<()>;
+    /// Used and expired links included.
+    fn welcome_link(&mut self, hash: &[u8; 32]) -> Result<Option<WelcomeLink>>;
+    /// Marks the link used. False when it was already used.
+    fn use_welcome_link(&mut self, id: i64, now: i64) -> Result<bool>;
     /// Append-only (SPEC section 13, Audit log).
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()>;
     /// Newest first.

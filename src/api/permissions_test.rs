@@ -85,6 +85,14 @@ fn table() -> Vec<Row> {
             see,
         ),
         live(
+            "search people for a picker",
+            "any user",
+            "GET",
+            "/api/people?q=a",
+            None,
+            [200, 200, 200, 200, 200, 401, 200, 200, 200],
+        ),
+        live(
             "list my spaces",
             "any user",
             "GET",
@@ -959,7 +967,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 78 * ACTORS.len());
+    assert_eq!(ran, 79 * ACTORS.len());
 }
 
 #[tokio::test]

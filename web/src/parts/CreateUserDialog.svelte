@@ -3,17 +3,20 @@
   import Dialog from '../ui/Dialog.svelte'
   import Input from '../ui/Input.svelte'
   import Switch from '../ui/Switch.svelte'
+  import ChoiceGroup from '../ui/ChoiceGroup.svelte'
   import Button from '../ui/Button.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import SecretReveal from './SecretReveal.svelte'
   import { createUser as t } from '../app/strings/admin.js'
+  import { createLink as l } from '../app/strings/signin.js'
 
-  // `oncreate(username, displayName, isSiteAdmin)` returns `{ ok: true, data }` or `{ ok: false, status, message }`.
+  // `oncreate(username, displayName, isSiteAdmin, signInLink)` returns `{ ok: true, data }` or `{ ok: false, status, message }`.
   let { open = $bindable(false), oncreate } = $props()
 
   let username = $state('')
   let displayName = $state('')
   let isSiteAdmin = $state(false)
+  let method = $state('link')
   let usernameError = $state(undefined)
   let displayNameError = $state(undefined)
   let alert = $state(undefined)
@@ -27,6 +30,7 @@
       username = ''
       displayName = ''
       isSiteAdmin = false
+      method = 'link'
       usernameError = undefined
       displayNameError = undefined
       alert = undefined
@@ -57,7 +61,7 @@
       return
     }
     busy = true
-    const res = await oncreate(username, name, isSiteAdmin)
+    const res = await oncreate(username, name, isSiteAdmin, method === 'link')
     busy = false
     if (res.ok) {
       created = res.data
@@ -83,7 +87,13 @@
 </script>
 
 <Dialog bind:open title={t.title} closeLabel={t.close}>
-  {#if created}
+  {#if created?.link}
+    <p class="summary">{l.createdSummary(created.user.display_name, created.user.username)}</p>
+    <SecretReveal label={l.label} value={created.link.url} copyLabel={l.copy} copiedLabel={l.copied} notice={l.notice} />
+    <div class="actions">
+      <Button variant="primary" onclick={close}>{t.done}</Button>
+    </div>
+  {:else if created}
     <p class="summary">{t.createdSummary(created.user.display_name, created.user.username)}</p>
     <SecretReveal
       label={t.tempPasswordLabel}
@@ -114,6 +124,15 @@
         error={displayNameError}
       />
       <Switch label={t.siteAdmin} bind:checked={isSiteAdmin} />
+      <ChoiceGroup
+        label={l.method}
+        options={[
+          { value: 'link', label: l.link },
+          { value: 'password', label: l.password },
+        ]}
+        bind:value={method}
+        hint={method === 'link' ? l.linkHint : l.passwordHint}
+      />
       <div class="actions">
         <Button variant="ghost" onclick={close}>{t.cancel}</Button>
         <Button type="submit" variant="primary" loading={busy}>{busy ? t.busy : t.submit}</Button>

@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::domain::{Error, Result, SpaceId, UserId};
 use crate::store::{
     ApiToken, AuditEntry, AuditEvent, AuditQuery, NewAuditEvent, NewSpace, NewUser, PeopleStore,
-    Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary,
+    Person, Session, User, UserGroup, UserQuery, UserStatusFilter, UserSummary, WelcomeLink,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -111,6 +111,36 @@ impl PeopleStore for SqliteTx<'_> {
                 params![search, status, q.after_username, q.limit as i64],
                 read_user_summary,
             )
+            .map_err(storage_err)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(storage_err)
+    }
+
+    fn search_people(&mut self, query: Option<&str>, limit: u32) -> Result<Vec<Person>> {
+        let contains = query
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(like_pattern);
+        // "%text%" without its leading "%" is the "starts with" pattern.
+        let prefix = contains.as_deref().map(|c| c[1..].to_string());
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT u.username, u.display_name FROM users u
+                 WHERE u.deactivated_at IS NULL
+                   AND (?1 IS NULL OR u.username LIKE ?1 ESCAPE '\\' OR u.display_name LIKE ?1 ESCAPE '\\')
+                 ORDER BY (?2 IS NOT NULL AND (u.username LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\')) DESC,
+                          u.username ASC
+                 LIMIT ?3",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![contains, prefix, limit], |r| {
+                Ok(Person {
+                    username: r.get(0)?,
+                    display_name: r.get(1)?,
+                })
+            })
             .map_err(storage_err)?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(storage_err)
@@ -354,6 +384,58 @@ impl PeopleStore for SqliteTx<'_> {
             )
             .map_err(storage_err)?;
         Ok(())
+    }
+
+    fn replace_welcome_link(
+        &mut self,
+        user: UserId,
+        hash: &[u8; 32],
+        now: i64,
+        expires_at: i64,
+    ) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM welcome_links WHERE user_id = ?1 AND used_at IS NULL",
+                [user.0],
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                "INSERT INTO welcome_links (token_hash, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+                params![&hash[..], user.0, now, expires_at],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn welcome_link(&mut self, hash: &[u8; 32]) -> Result<Option<WelcomeLink>> {
+        self.conn
+            .query_row(
+                "SELECT id, user_id, created_at, expires_at, used_at FROM welcome_links WHERE token_hash = ?1",
+                [&hash[..]],
+                |r| {
+                    Ok(WelcomeLink {
+                        id: r.get(0)?,
+                        user_id: UserId(r.get(1)?),
+                        created_at: r.get(2)?,
+                        expires_at: r.get(3)?,
+                        used_at: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn use_welcome_link(&mut self, id: i64, now: i64) -> Result<bool> {
+        let n = self
+            .conn
+            .execute(
+                "UPDATE welcome_links SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL",
+                params![id, now],
+            )
+            .map_err(storage_err)?;
+        Ok(n == 1)
     }
 
     fn audit(&mut self, e: &NewAuditEvent) -> Result<()> {

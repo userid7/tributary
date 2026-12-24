@@ -2,6 +2,7 @@
 export const titles = {
   app: 'Tributary',
   login: 'Log in',
+  welcome: 'Welcome',
   choosePassword: 'Choose a new password',
   profile: 'Profile',
   connect: 'Connect an agent',

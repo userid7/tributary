@@ -12,6 +12,7 @@
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { space as sp } from '../app/strings/spaces.js'
+import { bar } from '../app/strings/bar.js'
   import { settings as t, details as dt, danger as dg } from '../app/strings/settings.js'
 
   let { params } = $props()
@@ -103,6 +104,8 @@
 <Header
   name={session.user?.display_name}
   profileHref="/profile"
+  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
+  adminLabel={bar.admin}
   logoutLabel={sp.logout}
   onlogout={logOut}
   ontheme={toggleTheme}

@@ -3,9 +3,9 @@
   import DataTable from '../ui/DataTable.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
-  import Input from '../ui/Input.svelte'
   import Select from '../ui/Select.svelte'
   import Tag from '../ui/Tag.svelte'
+  import PeoplePicker from './PeoplePicker.svelte'
   import { members as t, grants, roleOptions } from '../app/strings/members.js'
   import { roles } from '../app/strings/spaces.js'
 
@@ -170,7 +170,7 @@
   <form class="add" onsubmit={submit} novalidate>
     <h2 class="add-heading">{t.addHeading}</h2>
     <div class="fields">
-      <Input label={t.username} hint={t.usernameHint} bind:value={username} error={addError} autocomplete="off" />
+      <PeoplePicker label={t.username} hint={t.usernameHint} bind:value={username} error={addError} />
       <Select label={t.role} options={roleOptions} value={newRole} onchange={(e) => (newRole = e.currentTarget.value)} />
       <Button type="submit" variant="primary" loading={adding}>{adding ? t.adding : t.add}</Button>
     </div>

@@ -4,6 +4,7 @@
   import Icon from '../ui/Icon.svelte'
   import AgentMarker from './AgentMarker.svelte'
   import { session } from '../app/session.svelte.js'
+  import { relativeTime, exactTime } from '../app/time.js'
   import { actionLabel, diffRows, summarizeEvent, table as t } from '../app/strings/audit.js'
 
   let { events = [], showSpace = true, label = t.label } = $props()
@@ -28,18 +29,13 @@
     }
   }
 
-  function formatTime(unix) {
-    if (!unix) return { iso: '', text: '' }
-    const d = new Date(unix * 1000)
-    return { iso: d.toISOString(), text: d.toLocaleString() }
-  }
+  const isoOf = (unix) => (unix ? new Date(unix * 1000).toISOString() : '')
 </script>
 
 <DataTable {columns} rows={events} rowKey="id" {label} expanded={expandedIds}>
   {#snippet cell(row, col)}
     {#if col.key === 'at'}
-      {@const when = formatTime(row.at)}
-      <time class="when" datetime={when.iso} title={when.iso}>{when.text}</time>
+      <time class="when" datetime={isoOf(row.at)} title={exactTime(row.at)}>{relativeTime(row.at)}</time>
     {:else if col.key === 'actor'}
       {#if row.actor?.username}
         <span class="actor">
@@ -107,13 +103,12 @@
   {/snippet}
 
   {#snippet detailRow(row)}
-    {@const when = formatTime(row.at)}
     {@const diffs = diffRows(row)}
     <div class="detail-panel" id={`audit-detail-${row.id}`}>
       <dl class="meta">
         <div class="meta-item">
           <dt>{t.detail.time}</dt>
-          <dd class="mono">{when.iso}</dd>
+          <dd class="mono">{isoOf(row.at)}</dd>
         </div>
         <div class="meta-item">
           <dt>{t.detail.ip}</dt>
