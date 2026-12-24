@@ -101,12 +101,11 @@ export function dateRange(s, e) {
   if (!s || !e) return null
   return s.slice(0, 4) === e.slice(0, 4) ? `${shortDay(s)} to ${longDay(e)}` : `${longDay(s)} to ${longDay(e)}`
 }
-const pad = (n) => String(n).padStart(2, '0')
 /** The calendar day `plus` days from today as YYYY-MM-DD, in the browser's time zone (not UTC). */
-export function localDay(plus = 0) {
+export const localDay = (plus = 0) => {
   const d = new Date()
   d.setDate(d.getDate() + plus)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
 }
 export const today = () => localDay()
 /** Whole days from today to the end date (0 on the last day, negative once it has passed). */

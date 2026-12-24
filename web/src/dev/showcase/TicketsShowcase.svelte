@@ -151,7 +151,7 @@
   </div>
 
   <div class="group">
-    <h3>CreateTicketDialog: new ticket, sub-task (parent named), creation that fails (text kept)</h3>
+    <h3>CreateTicketDialog: new ticket (starts on Title, rich editor, scrolls with Create in view; type a title and press Escape for the Discard this ticket? strip), sub-task (parent named), creation that fails (text kept)</h3>
     <div class="row">
       <Button onclick={() => (createOpen = true)}>Create ticket</Button>
       <Button onclick={() => (subtaskOpen = true)}>Add sub-task</Button>

@@ -132,11 +132,6 @@ export function spaceInfo(key) {
   return infoCache[key]
 }
 
-/** The sidebar shows the Tickets section as soon as an admin turns tickets on. */
-export function markTicketsOn(key) {
-  if (infoCache[key]) infoCache[key] = { ...infoCache[key], tickets_enabled: true }
-}
-
 const infoInflight = new Map() // the sidebar and the tab title ask for the same space at once: one GET
 
 export function loadSpaceInfo(key) {

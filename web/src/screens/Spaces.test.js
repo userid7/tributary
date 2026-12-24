@@ -248,7 +248,7 @@ describe('Space home', () => {
     })
     render(App)
     await fireEvent.click(await screen.findByRole('button', { name: 'Turn on tickets' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('Tickets are still off. Check your connection and try again.')
+    expect((await screen.findByText('Tickets are still off. Check your connection and try again.')).getAttribute('role')).toBe('alert')
     expect(screen.getByRole('button', { name: 'Turn on tickets' })).toBeTruthy()
   })
 
