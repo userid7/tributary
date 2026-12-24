@@ -98,7 +98,7 @@ export const table = {
   unknownActor: 'Unknown',
   cliActor: 'Command line',
   localIp: 'Local',
-  none: 'None',
+  none: 'none', // read aloud for an empty cell; nothing is drawn
   viaLabel: (via) => {
     if (!via || via === 'web') return 'Web app'
     if (via === 'cli') return 'Command line'

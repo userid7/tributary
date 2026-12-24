@@ -163,7 +163,10 @@ async fn a_new_user_gets_a_link_and_chooses_a_password_once() {
     // Public: no session needed to see the name.
     let (s, peek, _) = send(&app, req("GET", &path, None, None)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(peek, json!({ "display_name": "Dana Whitfield" }));
+    assert_eq!(
+        peek,
+        json!({ "display_name": "Dana Whitfield", "username": "dana" })
+    );
 
     // A cross-origin post is refused before the link is touched, and a short password is refused.
     let mut evil = req("POST", &path, None, Some(json!({ "new_password": PW })));

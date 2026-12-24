@@ -43,7 +43,11 @@ export async function logIn(username, password) {
   return res
 }
 
-export async function logOut() {
+// Log out asks first when the person has drafts on this device (DESIGN 5.6). That code is `session.leave`, loaded
+// with the header's late pieces (parts/headerLazy.js); until it is there, Log out just logs out and the drafts stay.
+export const logOut = () => (session.leave ?? finishLogOut)()
+
+export async function finishLogOut() {
   await api.post('/api/logout', {})
   session.user = null
   session.status = 'out'

@@ -195,6 +195,7 @@
   .footer {
     display: flex;
     align-items: center;
+    flex-wrap: wrap; /* three actions (Log out with drafts) wrap on a phone */
     justify-content: flex-end;
     gap: var(--s-2);
   }

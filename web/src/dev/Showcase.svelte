@@ -14,6 +14,7 @@
   import SpacesShowcase from './showcase/SpacesShowcase.svelte'
   import AccountShowcase from './showcase/AccountShowcase.svelte'
   import HeaderMenuShowcase from './showcase/HeaderMenuShowcase.svelte'
+  import LogoutDraftsShowcase from './showcase/LogoutDraftsShowcase.svelte'
   import PrimitivesShowcase from './showcase/PrimitivesShowcase.svelte'
   import AdminShowcase from './showcase/AdminShowcase.svelte'
   import SpaceSettingsShowcase from './showcase/SpaceSettingsShowcase.svelte'
@@ -230,6 +231,7 @@
   <SpacesShowcase />
   <AccountShowcase />
   <HeaderMenuShowcase />
+  <LogoutDraftsShowcase />
   <PrimitivesShowcase />
   <AdminShowcase />
   <SpaceSettingsShowcase />

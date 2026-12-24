@@ -16,7 +16,15 @@ export function relativeTime(sec, nowSec = Date.now() / 1000) {
   return rtf.format(0, 'second')
 }
 
-export const exactTime = (sec) => new Date(sec * 1000).toLocaleString('en')
+// "Dec 24, 2026, 1:40 PM": the month in words, so "12/04" is never ambiguous (tooltips and hints).
+export const exactTime = (sec) =>
+  new Date(sec * 1000).toLocaleString('en', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 
 // Calendar-day grouping key and label in local time; `nowSec` is injectable for tests.
 export function dayBucket(sec, nowSec = Date.now() / 1000) {

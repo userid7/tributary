@@ -8,6 +8,8 @@ const MAX_AGE = 30 * 24 * 60 * 60 * 1000
 
 const keyOf = (user, kind, id) => `${PREFIX}${user}:${kind}:${id}`
 
+const isLive = (draft, now) => typeof draft?.text === 'string' && now - draft.savedAt < MAX_AGE
+
 /** { text, title?, baseVersion?, savedAt } or null. A draft older than 30 days is dropped here. */
 export function readDraft(user, kind, id, now = Date.now()) {
   try {
@@ -15,13 +17,45 @@ export function readDraft(user, kind, id, now = Date.now()) {
     const raw = localStorage.getItem(key)
     if (raw === null) return null
     const draft = JSON.parse(raw)
-    if (typeof draft?.text !== 'string' || !(now - draft.savedAt < MAX_AGE)) {
+    if (!isLive(draft, now)) {
       localStorage.removeItem(key)
       return null
     }
     return draft
   } catch {
     return null
+  }
+}
+
+/** The storage keys of this person's drafts on this device (Log out asks about them). Expired ones are dropped. */
+export function draftKeys(user, now = Date.now()) {
+  const keys = []
+  try {
+    const prefix = `${PREFIX}${user}:`
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(prefix)) continue
+      let live = false
+      try {
+        live = isLive(JSON.parse(localStorage.getItem(key)), now)
+      } catch {
+        // not JSON: not ours to keep
+      }
+      if (live) keys.push(key)
+      else localStorage.removeItem(key)
+    }
+  } catch {
+    // storage blocked: there are no drafts to ask about
+  }
+  return keys
+}
+
+/** Removes every draft of this person on this device. Other people's drafts stay. */
+export function deleteDrafts(user) {
+  try {
+    for (const key of draftKeys(user)) localStorage.removeItem(key)
+  } catch {
+    // storage blocked
   }
 }
 

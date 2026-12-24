@@ -19,6 +19,7 @@
 
   let status = $state('checking') // checking | ready | invalid | error
   let name = $state('')
+  let username = $state('')
   let password = $state('')
   let confirm = $state('')
   let errors = $state({})
@@ -31,6 +32,7 @@
     const res = await api.get(url)
     if (res.ok) {
       name = res.data.display_name
+      username = res.data.username
       status = 'ready'
     } else {
       status = res.status === 404 ? 'invalid' : 'error'
@@ -40,6 +42,9 @@
   $effect(() => {
     check()
   })
+
+  // The first password field, so the person can start typing at once.
+  $effect(() => form?.querySelector('input')?.focus())
 
   async function submit(event) {
     event.preventDefault()
@@ -67,6 +72,7 @@
   {#if status === 'ready'}
     <AuthLayout title={t.heading(name)}>
       <form class="form" bind:this={form} onsubmit={submit} novalidate>
+        <p class="intro">{t.username(username)}</p>
         <p class="intro">{t.intro}</p>
         {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
         <NewPasswordFields large bind:password bind:confirm passwordError={errors.password} confirmError={errors.confirm} />

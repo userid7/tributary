@@ -46,6 +46,14 @@ describe('Login', () => {
     visit('/')
   })
 
+  it('puts focus in the username field when it opens', async () => {
+    backend()
+    visit('/login')
+    render(App)
+    const field = await screen.findByLabelText('Username')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
   it('sends a logged-out visitor to Login and remembers the page they asked for', async () => {
     backend()
     visit('/eng/deploy?tab=1')

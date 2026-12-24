@@ -240,10 +240,13 @@ fn link_invalid() -> Response {
         .into_response()
 }
 
-/// Public: whose sign-in link this is, so the page can say "Welcome, <name>".
+/// Public: whose sign-in link this is, so the page can say "Welcome, <name>" and tell them their
+/// username.
 pub async fn welcome_peek(State(st): State<AppState>, Path(token): Path<String>) -> Response {
     match st.db.read(move |tx| welcome::peek(tx, &token, now())).await {
-        Ok(Some(display_name)) => Json(json!({ "display_name": display_name })).into_response(),
+        Ok(Some((display_name, username))) => {
+            Json(json!({ "display_name": display_name, "username": username })).into_response()
+        }
         Ok(None) => link_invalid(),
         Err(e) => error_response(e),
     }
