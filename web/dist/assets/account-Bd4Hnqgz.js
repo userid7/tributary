@@ -1,1 +1,0 @@
-import{c as e,r as t,s as n}from"./index-DzVYomGv.js";async function r(r,i){let a=await e.post(`/api/me/password`,{current_password:r,new_password:i});return a.ok&&n.status===`must_change`&&await t(),a}async function i(t,r){let i=await e.patch(`/api/me`,{display_name:t,email:r});return i.ok&&(n.user=i.data.user),i}export{i as n,r as t};
