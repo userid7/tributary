@@ -3,6 +3,25 @@
 const names = (list) =>
   list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
 
+// Comments on selected text (DESIGN 5.24a).
+export const inline = {
+  button: 'Comment',
+  buttonName: 'Comment on selection',
+  commentingOn: 'Commenting on',
+  removeQuote: 'Remove quote',
+  showInPage: 'Show in page',
+  changed: 'The text this comment was on has changed.',
+  resolve: 'Resolve',
+  reopen: 'Reopen',
+  resolveFor: ' this comment',
+  resolvedHeading: (n) => `Resolved comments (${n})`,
+  resolvedToast: 'Comment resolved.',
+  reopenedToast: 'Comment reopened.',
+  resolveFailed: "Couldn't resolve the comment. Check your connection and try again.",
+  reopenFailed: "Couldn't reopen the comment. Check your connection and try again.",
+  markName: 'Comment on this text, show comment',
+}
+
 export const comments = {
   heading: 'Comments',
   loading: 'Loading comments…',

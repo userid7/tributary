@@ -6,12 +6,13 @@
   import FileDrop from '../ui/FileDrop.svelte'
   import Icon from '../ui/Icon.svelte'
   import ProgressBar from '../ui/ProgressBar.svelte'
+  import InlineQuote from './InlineQuote.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import { bytesToMaxMb, formatMbProgress, formatSize } from '../app/attachments.js'
   import { draftSession } from '../app/draftSession.svelte.js'
   import { askToLeave } from '../app/leave.js'
   import { mentionToken, applyMention } from '../app/mentions.js'
-  import { comments as t } from '../app/strings/comments.js'
+  import { comments as t, inline as it } from '../app/strings/comments.js'
 
   // The comment box: top level and reply boxes (DESIGN 5.24). `onpost(markdown)` answers
   // { ok, message? }; on ok the box empties, otherwise the text stays and `message` (or the
@@ -34,6 +35,8 @@
     note = $bindable(''),
     autofocus = false,
     draftId = undefined,
+    quote = undefined, // the text this comment is on (a comment on selected text); the box opens with it
+    onclearquote = undefined,
     onpost = undefined,
     oncancel = undefined,
   } = $props()
@@ -97,6 +100,13 @@
   let open = $derived(Boolean(people && token && shown && token.start !== dismissed))
   let blindNow = $derived(blind.filter((b) => value.toLowerCase().includes(`@${b.username.toLowerCase()}`)))
   let maxMb = $derived(bytesToMaxMb(attach?.maxBytes))
+
+  $effect(() => {
+    if (quote) {
+      element?.scrollIntoView?.({ block: 'center' })
+      element?.focus()
+    }
+  })
 
   onMount(() => {
     if (autofocus) {
@@ -253,6 +263,11 @@
   <Avatar name={me?.display_name ?? ''} size={30} decorative />
   <div class="col">
     {#if ds?.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restore} ondiscard={() => ds.discard()} />{/if}
+    {#if quote}
+      <InlineQuote text={quote} caption={it.commentingOn}>
+        <span class="remove"><Button variant="ghost" size="mini" onclick={onclearquote}>{it.removeQuote}</Button></span>
+      </InlineQuote>
+    {/if}
     <FileDrop
       label={t.dropTitle(attach?.title ?? '')}
       hint={t.dropHint(maxMb)}
@@ -389,6 +404,11 @@
   .problem-actions {
     display: flex;
     gap: var(--s-1);
+  }
+
+  .remove {
+    align-self: flex-start;
+    margin-left: calc(var(--s-2) * -1);
   }
 
   .note {
