@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::auth::{AuthUser, ClientIp};
 use super::pages::page_json;
+use super::ticket_links::link_json;
 use super::{AppState, error_response, now};
 use crate::domain::Error;
 use crate::domain::tickets::{
@@ -67,6 +68,7 @@ pub(super) fn summary_json(s: &TicketSummary) -> Value {
         "resolved_at": s.resolved_at,
         "updated_at": s.updated_at,
         "fields": [],
+        "blocked_by": s.blocked_by,
     });
     if let Some(p) = &s.progress {
         row["progress"] = json!({
@@ -79,8 +81,8 @@ pub(super) fn summary_json(s: &TicketSummary) -> Value {
     row
 }
 
-/// A ticket named from another ticket (epic, parent, sub-task).
-fn ref_json(s: &TicketSummary) -> Value {
+/// A ticket named from another ticket (epic, parent, sub-task, link).
+pub(super) fn ref_json(s: &TicketSummary) -> Value {
     json!({
         "id": s.page_id.0,
         "key": s.key(),
@@ -136,6 +138,7 @@ pub(super) fn fields_json(v: &TicketView) -> Value {
         "rank": v.row.rank,
         "resolved_at": v.row.resolved_at,
         "external_key": v.row.external_key,
+        "links": v.links.iter().map(link_json).collect::<Vec<_>>(),
     })
 }
 
@@ -178,7 +181,7 @@ fn page_of_tickets_json(p: &TicketPage) -> Value {
     })
 }
 
-fn number(raw: &str) -> Result<i64, Response> {
+pub(super) fn number(raw: &str) -> Result<i64, Response> {
     raw.parse::<i64>()
         .ok()
         .filter(|n| *n > 0)
@@ -528,7 +531,7 @@ fn text_patch(m: &Map<String, Value>, name: &str) -> Result<Patch<String>, Error
     }
 }
 
-fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
+pub(super) fn patch_from(m: &Map<String, Value>) -> Result<TicketPatch, Error> {
     const KNOWN: [&str; 12] = [
         "type",
         "status_id",

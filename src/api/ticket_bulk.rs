@@ -1,0 +1,69 @@
+//! Bulk edit of tickets (SPEC section 17.6e). Thin: parse, call `domain::tickets::bulk_update`.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::auth::{AuthUser, ClientIp};
+use super::tickets::patch_from;
+use super::{AppState, error_response, now};
+use crate::domain::Error;
+use crate::domain::tickets::{self, BulkChange, BulkSet};
+
+const SET_KEYS: [&str; 4] = ["status_id", "assignee", "sprint_id", "priority"];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BulkBody {
+    numbers: Vec<i64>,
+    #[serde(default)]
+    set: Option<Map<String, Value>>,
+    #[serde(default)]
+    trash: bool,
+}
+
+fn change_of(set: Option<Map<String, Value>>, trash: bool) -> Result<BulkChange, Error> {
+    match (set, trash) {
+        (None, true) => Ok(BulkChange::Trash),
+        (Some(m), false) => {
+            if let Some(k) = m.keys().find(|k| !SET_KEYS.contains(&k.as_str())) {
+                return Err(Error::BadRequest(
+                    format!("Cannot set {k} on many tickets. Choose from status_id, assignee, sprint_id, priority.")
+                        .into(),
+                ));
+            }
+            let p = patch_from(&m)?;
+            Ok(BulkChange::Set(BulkSet {
+                status: p.status,
+                assignee: p.assignee,
+                sprint: p.sprint,
+                priority: p.priority,
+            }))
+        }
+        _ => Err(Error::Invalid(
+            "Send `set` with what to change, or `trash: true`, not both.",
+        )),
+    }
+}
+
+pub async fn bulk(
+    State(st): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(client): ClientIp,
+    Path(key): Path<String>,
+    Json(b): Json<BulkBody>,
+) -> Response {
+    let done = st
+        .db
+        .write(move |tx| {
+            let change = change_of(b.set, b.trash)?;
+            tickets::bulk_update(tx, &user, &key, &b.numbers, change, &client, now())
+        })
+        .await;
+    match done {
+        Ok(n) => Json(json!({ "ok": true, "count": n.len(), "numbers": n })).into_response(),
+        Err(e) => error_response(e),
+    }
+}

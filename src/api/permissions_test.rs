@@ -609,6 +609,46 @@ fn table() -> Vec<Row> {
             [404, 403, 200, 200, 200, 401, 200, 200, 403],
         ),
         live(
+            "link two tickets",
+            "editor",
+            "POST",
+            "/api/spaces/eng/tickets/1/links",
+            Some(json!({ "kind": "relates", "to": "ENG-2" })),
+            [404, 403, 201, 201, 201, 401, 201, 201, 403],
+        ),
+        live(
+            "unlink two tickets",
+            "editor",
+            "DELETE",
+            "/api/spaces/eng/tickets/1/links?kind=blocks&to=ENG-2",
+            None,
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "bulk edit tickets",
+            "editor",
+            "POST",
+            "/api/spaces/eng/tickets/bulk",
+            Some(json!({ "numbers": [1, 2], "set": { "priority": "high" } })),
+            [404, 403, 200, 200, 200, 401, 200, 200, 403],
+        ),
+        live(
+            "list saved filters",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/filters",
+            None,
+            see,
+        ),
+        live(
+            "save a filter",
+            "viewer",
+            "POST",
+            "/api/spaces/eng/filters",
+            Some(json!({ "name": "Mine", "query": "assignee=me" })),
+            [404, 201, 201, 201, 201, 401, 201, 201, 201],
+        ),
+        live(
             "list sprints",
             "viewer",
             "GET",
@@ -908,6 +948,27 @@ async fn world() -> (Router, Db) {
             &crate::domain::auth::Client::web(None),
             1,
         )?;
+        // ENG-2, and "ENG-1 blocks ENG-2", for the link rows.
+        crate::domain::tickets::create_ticket(
+            tx,
+            &owner_user,
+            "eng",
+            crate::domain::tickets::NewTicket {
+                title: "Second ticket".into(),
+                ..Default::default()
+            },
+            &crate::domain::auth::Client::web(None),
+            1,
+        )?;
+        crate::domain::tickets::link_tickets(
+            tx,
+            &owner_user,
+            "ENG-1",
+            "ENG-2",
+            crate::store::LinkKind::Blocks,
+            &crate::domain::auth::Client::web(None),
+            1,
+        )?;
         // Sprint 1 active, sprint 2 planned, and custom field 1, for the sprint and field rows.
         let web = crate::domain::auth::Client::web(None);
         let (from, to) = (Some("2026-01-05"), Some("2026-01-09"));
@@ -967,7 +1028,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 79 * ACTORS.len());
+    assert_eq!(ran, 84 * ACTORS.len());
 }
 
 #[tokio::test]
@@ -1206,6 +1267,16 @@ async fn mcp_write_tools_match_the_api_rows() {
             "edit a ticket",
             "update_ticket",
             json!({ "ticket": "ENG-1", "priority": "high" }),
+        ),
+        (
+            "link two tickets",
+            "link_tickets",
+            json!({ "from": "ENG-1", "to": "ENG-2", "kind": "relates" }),
+        ),
+        (
+            "unlink two tickets",
+            "unlink_tickets",
+            json!({ "from": "ENG-1", "to": "ENG-2", "kind": "blocks" }),
         ),
         (
             "comment and reply",

@@ -6,9 +6,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::domain::{Error, PageId, Result, SpaceId, UserId};
 use crate::store::{
     BurnEvent, BurnTicket, CategoryFilter, EpicFilter, EpicProgress, ExternalKey, FieldKind,
-    NewTicketEvent, Priority, Sprint, SprintFilter, SprintState, SprintTotals, StatusCategory,
-    TicketEvent, TicketField, TicketQuery, TicketRow, TicketSettings, TicketSort, TicketStatus,
-    TicketStore, TicketSummary, TicketType,
+    LinkKind, NewTicketEvent, Priority, SavedFilter, Sprint, SprintFilter, SprintState,
+    SprintTotals, StatusCategory, TicketEvent, TicketField, TicketLinkRow, TicketQuery, TicketRow,
+    TicketSettings, TicketSort, TicketStatus, TicketStore, TicketSummary, TicketType,
 };
 
 use super::{SqliteTx, map_constraint, storage_err};
@@ -97,6 +97,7 @@ fn summary_row(r: &Row) -> rusqlite::Result<TicketSummary> {
         epic_key: r.get(21)?,
         fields: Vec::new(),
         progress: None,
+        blocked_by: Vec::new(),
     })
 }
 
@@ -142,6 +143,16 @@ fn options_json(options: &[String]) -> Result<String> {
 }
 
 const STATUS_TAKEN: &str = "A status with this name already exists.";
+const FILTER_NAME_TAKEN: &str = "You already have a saved filter with this name.";
+
+fn filter_row(r: &Row) -> rusqlite::Result<SavedFilter> {
+    Ok(SavedFilter {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        query: r.get(2)?,
+        created_at: r.get(3)?,
+    })
+}
 
 fn in_list(params: &mut Vec<Value>, items: impl Iterator<Item = Value>) -> String {
     let marks: Vec<&str> = items
@@ -259,7 +270,33 @@ impl SqliteTx<'_> {
             let (epic, p) = row.map_err(storage_err)?;
             progress.insert(epic, p);
         }
+        // Open tickets that block these rows (SPEC 17.9). A done row is not shown as blocked.
+        let open = ids(&|r| r.category != StatusCategory::Done)?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.to_ticket, COALESCE(s.ticket_prefix, '') || '-' || bt.number
+                 FROM ticket_links l
+                 JOIN tickets bt ON bt.page_id = l.from_ticket
+                 JOIN pages bp ON bp.id = bt.page_id AND bp.deleted_at IS NULL
+                 JOIN ticket_statuses bst ON bst.id = bt.status_id AND bst.category != 'done'
+                 JOIN spaces s ON s.id = bt.space_id
+                 WHERE l.kind = 'blocks' AND l.to_ticket IN (SELECT value FROM json_each(?1))
+                 ORDER BY bt.number",
+            )
+            .map_err(storage_err)?;
+        let mut blocked: HashMap<i64, Vec<String>> = HashMap::new();
+        for row in stmt
+            .query_map([open], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(storage_err)?
+        {
+            let (page, key) = row.map_err(storage_err)?;
+            blocked.entry(page).or_default().push(key);
+        }
         for r in rows {
+            r.blocked_by = blocked.remove(&r.page_id.0).unwrap_or_default();
             r.fields = values.remove(&r.page_id.0).unwrap_or_default();
             if r.kind == TicketType::Epic {
                 r.progress = Some(progress.remove(&r.page_id.0).unwrap_or_default());
@@ -1141,6 +1178,136 @@ impl TicketStore for SqliteTx<'_> {
                 "UPDATE pages SET parent_id = ?1 WHERE id = ?2",
                 params![parent.map(|p| p.0), page.0],
             )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn ticket_links(&mut self, page: PageId) -> Result<Vec<TicketLinkRow>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.id, l.from_ticket, l.to_ticket, l.kind, l.created_at FROM ticket_links l
+                 JOIN pages p ON p.deleted_at IS NULL
+                   AND p.id = CASE WHEN l.from_ticket = ?1 THEN l.to_ticket ELSE l.from_ticket END
+                 WHERE l.from_ticket = ?1 OR l.to_ticket = ?1 ORDER BY l.id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map([page.0], |r| {
+                Ok(TicketLinkRow {
+                    id: r.get(0)?,
+                    from: PageId(r.get(1)?),
+                    to: PageId(r.get(2)?),
+                    kind: LinkKind::parse(&r.get::<_, String>(3)?).ok_or_else(|| bad_value(3))?,
+                    created_at: r.get(4)?,
+                })
+            })
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn has_ticket_link(&mut self, from: PageId, to: PageId, kind: LinkKind) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM ticket_links
+                   WHERE from_ticket = ?1 AND to_ticket = ?2 AND kind = ?3)",
+                params![from.0, to.0, kind.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(storage_err)
+    }
+
+    fn add_ticket_link(
+        &mut self,
+        from: PageId,
+        to: PageId,
+        kind: LinkKind,
+        by: UserId,
+        now: i64,
+    ) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO ticket_links (from_ticket, to_ticket, kind, created_by, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![from.0, to.0, kind.as_str(), by.0, now],
+            )
+            .map_err(|e| map_constraint(e, "These tickets are already linked this way."))?;
+        Ok(())
+    }
+
+    fn remove_ticket_link(&mut self, from: PageId, to: PageId, kind: LinkKind) -> Result<bool> {
+        let n = self
+            .conn
+            .execute(
+                "DELETE FROM ticket_links WHERE from_ticket = ?1 AND to_ticket = ?2 AND kind = ?3",
+                params![from.0, to.0, kind.as_str()],
+            )
+            .map_err(storage_err)?;
+        Ok(n > 0)
+    }
+
+    fn saved_filters(&mut self, user: UserId, space: SpaceId) -> Result<Vec<SavedFilter>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, name, query, created_at FROM saved_filters
+                 WHERE user_id = ?1 AND space_id = ?2 ORDER BY name COLLATE NOCASE, id",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![user.0, space.0], filter_row)
+            .map_err(storage_err)?;
+        rows.map(|r| r.map_err(storage_err)).collect()
+    }
+
+    fn saved_filter(
+        &mut self,
+        user: UserId,
+        space: SpaceId,
+        id: i64,
+    ) -> Result<Option<SavedFilter>> {
+        self.conn
+            .query_row(
+                "SELECT id, name, query, created_at FROM saved_filters
+                 WHERE id = ?1 AND user_id = ?2 AND space_id = ?3",
+                params![id, user.0, space.0],
+                filter_row,
+            )
+            .optional()
+            .map_err(storage_err)
+    }
+
+    fn add_saved_filter(
+        &mut self,
+        user: UserId,
+        space: SpaceId,
+        name: &str,
+        query: &str,
+        now: i64,
+    ) -> Result<i64> {
+        self.conn
+            .execute(
+                "INSERT INTO saved_filters (user_id, space_id, name, query, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![user.0, space.0, name, query, now],
+            )
+            .map_err(|e| map_constraint(e, FILTER_NAME_TAKEN))?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    fn rename_saved_filter(&mut self, id: i64, name: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE saved_filters SET name = ?1 WHERE id = ?2",
+                params![name, id],
+            )
+            .map_err(|e| map_constraint(e, FILTER_NAME_TAKEN))?;
+        Ok(())
+    }
+
+    fn delete_saved_filter(&mut self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM saved_filters WHERE id = ?1", [id])
             .map_err(storage_err)?;
         Ok(())
     }

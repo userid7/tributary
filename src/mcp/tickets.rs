@@ -15,7 +15,7 @@ use crate::domain::Error;
 use crate::domain::tickets::{
     self, FieldRef, NewTicket, Patch, SprintRef, StatusRef, TicketFilter, TicketPatch, TicketView,
 };
-use crate::store::{Priority, TicketSummary, TicketType};
+use crate::store::{LinkKind, Priority, TicketSummary, TicketType};
 
 /// The work fields of a ticket, as an agent reads them.
 #[derive(Serialize, schemars::JsonSchema)]
@@ -48,6 +48,20 @@ pub struct TicketFields {
     resolved_at: Option<i64>,
     /// Custom fields of the space with this ticket's values.
     fields: Vec<FieldOut>,
+    /// Links to other tickets of the space (see `link_tickets`).
+    links: Vec<LinkOut>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct LinkOut {
+    /// `blocks`, `is blocked by`, `relates to`, `duplicates` or `is duplicated by`, read from this ticket.
+    relation: String,
+    /// Key of the other ticket.
+    ticket: String,
+    title: String,
+    status: String,
+    /// `todo`, `in_progress` or `done`.
+    category: String,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -79,6 +93,16 @@ fn field_values(m: Option<Map<String, Value>>) -> Result<Vec<(FieldRef, Option<S
         .collect()
 }
 
+fn link_out(l: &tickets::Link) -> LinkOut {
+    LinkOut {
+        relation: l.phrase().into(),
+        ticket: l.ticket.key(),
+        title: l.ticket.title.clone(),
+        status: l.ticket.status.clone(),
+        category: l.ticket.category.as_str().into(),
+    }
+}
+
 impl TicketFields {
     pub(super) fn of(v: &TicketView) -> Self {
         Self {
@@ -106,6 +130,7 @@ impl TicketFields {
                     value: f.json_value(),
                 })
                 .collect(),
+            links: v.links.iter().map(link_out).collect(),
         }
     }
 }
@@ -178,6 +203,22 @@ pub struct UpdateTicket {
     fields: Option<Map<String, Value>>,
     /// Fields to empty: any of `assignee`, `due`, `points`, `sprint`, `epic`, `parent`.
     clear: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct LinkTickets {
+    /// Key of the ticket the kind reads from: `ENG-1` in "ENG-1 blocks ENG-2".
+    from: String,
+    /// Key of the other ticket, in the same space.
+    to: String,
+    /// `blocks`, `relates` or `duplicates`. To say "is blocked by", swap `from` and `to`.
+    kind: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct LinksChanged {
+    /// The links of `from` now.
+    links: Vec<LinkOut>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -297,6 +338,12 @@ pub struct TicketList {
 fn kind_of(raw: &str) -> Result<TicketType, Error> {
     TicketType::parse(raw.trim().to_lowercase().as_str()).ok_or(Error::Invalid(
         "The type is task, story, bug, epic or subtask.",
+    ))
+}
+
+fn link_kind_of(raw: &str) -> Result<LinkKind, Error> {
+    LinkKind::parse(raw.trim().to_lowercase().as_str()).ok_or(Error::Invalid(
+        "The kind is blocks, relates or duplicates. To say \"is blocked by\", swap from and to.",
     ))
 }
 
@@ -545,6 +592,52 @@ impl Wiki {
             .await
             .map_err(write_error)?;
         Ok(self.ticket_saved(&view))
+    }
+
+    #[tool(
+        description = "Link two tickets of one space: `from` `kind` `to`, such as ENG-1 blocks ENG-2 (kind is blocks, relates or duplicates; to say \"is blocked by\", swap from and to). Needs the editor role. Both tickets get a history entry. Returns the links of `from`. Remove one with unlink_tickets."
+    )]
+    async fn link_tickets(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<LinkTickets>,
+    ) -> Result<Json<LinksChanged>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let links = self
+            .db
+            .write(move |tx| {
+                let kind = link_kind_of(&p.kind)?;
+                tickets::link_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
+                tickets::get_ticket_by_key(tx, &user, &p.from).map(|v| v.links)
+            })
+            .await
+            .map_err(write_error)?;
+        Ok(Json(LinksChanged {
+            links: links.iter().map(link_out).collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Remove a link made by link_tickets: `from` `kind` `to` exactly as you linked them (a `relates` link is found in either order). Needs the editor role. Returns the links of `from` that remain."
+    )]
+    async fn unlink_tickets(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(p): Parameters<LinkTickets>,
+    ) -> Result<Json<LinksChanged>, ErrorData> {
+        let (user, client) = self.acting(&context).await?;
+        let links = self
+            .db
+            .write(move |tx| {
+                let kind = link_kind_of(&p.kind)?;
+                tickets::unlink_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
+                tickets::get_ticket_by_key(tx, &user, &p.from).map(|v| v.links)
+            })
+            .await
+            .map_err(write_error)?;
+        Ok(Json(LinksChanged {
+            links: links.iter().map(link_out).collect(),
+        }))
     }
 
     #[tool(

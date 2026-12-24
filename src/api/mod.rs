@@ -5,8 +5,11 @@ mod comments;
 mod groups;
 mod notify;
 mod pages;
+mod saved_filters;
 mod search;
 mod spaces;
+mod ticket_bulk;
+mod ticket_links;
 mod tickets;
 mod tokens;
 mod users;
@@ -311,6 +314,15 @@ pub fn router_with_files(
             "/spaces/{key}/tickets",
             get(tickets::list).post(tickets::create),
         )
+        .route("/spaces/{key}/tickets/bulk", post(ticket_bulk::bulk))
+        .route(
+            "/spaces/{key}/filters",
+            get(saved_filters::list).post(saved_filters::create),
+        )
+        .route(
+            "/spaces/{key}/filters/{id}",
+            axum::routing::patch(saved_filters::rename).delete(saved_filters::remove),
+        )
         .route(
             "/spaces/{key}/tickets/{number}",
             get(tickets::get).patch(tickets::patch),
@@ -318,6 +330,10 @@ pub fn router_with_files(
         .route(
             "/spaces/{key}/tickets/{number}/move",
             post(tickets::move_ticket),
+        )
+        .route(
+            "/spaces/{key}/tickets/{number}/links",
+            post(ticket_links::add).delete(ticket_links::remove),
         )
         .route(
             "/spaces/{key}/sprints",

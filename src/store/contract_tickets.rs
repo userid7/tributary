@@ -3,9 +3,9 @@
 use crate::domain::{PageId, SpaceId, UserId};
 use crate::store::sqlite::Db;
 use crate::store::{
-    CategoryFilter, EpicFilter, EpicProgress, FieldKind, NewSpace, NewTicketEvent, NewUser,
-    PageKind, PageWrite, Priority, SearchQuery, StatusCategory, TicketQuery, TicketRow, TicketSort,
-    TicketType, Tx,
+    CategoryFilter, EpicFilter, EpicProgress, FieldKind, LinkKind, NewSpace, NewTicketEvent,
+    NewUser, PageKind, PageWrite, Priority, SearchQuery, StatusCategory, TicketQuery, TicketRow,
+    TicketSort, TicketType, Tx,
 };
 
 pub async fn run(open: &impl Fn() -> Db) {
@@ -15,6 +15,8 @@ pub async fn run(open: &impl Fn() -> Db) {
     rows_labels_events_lists_and_purge(open).await;
     custom_fields_values_and_filters(open).await;
     list_rows_carry_fields_epic_key_and_progress(open).await;
+    links_between_tickets(open).await;
+    saved_filters_belong_to_a_person_and_a_space(open).await;
 }
 
 async fn seed(db: &Db) -> (UserId, SpaceId) {
@@ -563,4 +565,163 @@ async fn list_rows_carry_fields_epic_key_and_progress(open: &impl Fn() -> Db) {
     })
     .await
     .expect("list rows");
+}
+
+async fn links_between_tickets(open: &impl Fn() -> Db) {
+    let db = open();
+    let (user, space) = seed(&db).await;
+    db.write(move |tx| {
+        tx.set_tickets_enabled(space, true)?;
+        tx.set_ticket_prefix(space, "ENG")?;
+        let todo = tx.add_ticket_status(space, "To do", StatusCategory::Todo, 0)?;
+        let done = tx.add_ticket_status(space, "Done", StatusCategory::Done, 1)?;
+        let mut ids = Vec::new();
+        for title in ["Alpha", "Beta", "Gamma"] {
+            let page = tx.save_page_kind(&write(space, user, title, "x"), PageKind::Ticket)?;
+            let n = tx.take_ticket_number(space)?;
+            tx.insert_ticket(&row(page.id, space, n, todo))?;
+            ids.push(page.id);
+        }
+        let (a, b, c) = (ids[0], ids[1], ids[2]);
+        let q = TicketQuery {
+            space_ids: vec![space],
+            status_ids: vec![],
+            category: None,
+            assignee: None,
+            types: vec![],
+            label: None,
+            priorities: vec![],
+            sprint: None,
+            epic: None,
+            parent: None,
+            fields: vec![],
+            text: None,
+            sort: TicketSort::Key,
+            descending: false,
+            limit: 50,
+            offset: 0,
+        };
+        let blocked = |tx: &mut dyn Tx| -> Result<Vec<Vec<String>>, crate::domain::Error> {
+            Ok(tx
+                .list_tickets(&q)?
+                .into_iter()
+                .map(|t| t.blocked_by)
+                .collect())
+        };
+
+        tx.add_ticket_link(a, b, LinkKind::Blocks, user, 10)?;
+        tx.add_ticket_link(c, b, LinkKind::Relates, user, 11)?;
+        assert!(tx.has_ticket_link(a, b, LinkKind::Blocks)?);
+        assert!(!tx.has_ticket_link(b, a, LinkKind::Blocks)?);
+        // the same link twice and a link to itself are refused by the table
+        assert!(
+            tx.add_ticket_link(a, b, LinkKind::Blocks, user, 12)
+                .is_err()
+        );
+        assert!(
+            tx.add_ticket_link(a, a, LinkKind::Relates, user, 12)
+                .is_err()
+        );
+
+        // both ends see it, oldest first
+        let of_b = tx.ticket_links(b)?;
+        assert_eq!(of_b.len(), 2);
+        assert_eq!(
+            (of_b[0].from, of_b[0].to, of_b[0].kind, of_b[0].created_at),
+            (a, b, LinkKind::Blocks, 10)
+        );
+        assert_eq!(tx.ticket_links(a)?.len(), 1);
+        assert_eq!(blocked(tx)?, [vec![], vec!["ENG-1".to_string()], vec![]]);
+
+        // a done blocker stops blocking; a done ticket shows nothing
+        let mut ra = tx.ticket(a)?.expect("alpha");
+        ra.status_id = done;
+        tx.save_ticket(&ra)?;
+        assert!(blocked(tx)?.iter().all(Vec::is_empty));
+        ra.status_id = todo;
+        tx.save_ticket(&ra)?;
+        assert_eq!(blocked(tx)?[1], ["ENG-1"]);
+
+        // a trashed ticket hides its links on the other side, restoring brings them back
+        tx.delete_subtree(space, a, user, 20)?;
+        assert_eq!(tx.ticket_links(b)?.len(), 1);
+        assert!(
+            tx.ticket_links(a)?.len() == 1,
+            "its own links stay readable"
+        );
+        assert!(blocked(tx)?.iter().all(Vec::is_empty));
+        tx.restore_subtree(space, a)?;
+        assert_eq!(tx.ticket_links(b)?.len(), 2);
+        assert_eq!(blocked(tx)?[1], ["ENG-1"]);
+
+        // removing reports whether anything went
+        assert!(tx.remove_ticket_link(a, b, LinkKind::Blocks)?);
+        assert!(!tx.remove_ticket_link(a, b, LinkKind::Blocks)?);
+        assert_eq!(tx.ticket_links(b)?.len(), 1);
+
+        // purging a ticket takes its links with it
+        tx.delete_subtree(space, c, user, 30)?;
+        tx.purge_subtree(space, c)?;
+        assert!(tx.ticket_links(b)?.is_empty());
+        Ok(())
+    })
+    .await
+    .expect("links");
+}
+
+async fn saved_filters_belong_to_a_person_and_a_space(open: &impl Fn() -> Db) {
+    let db = open();
+    let (alice, eng) = seed(&db).await;
+    db.write(move |tx| {
+        let bob = tx.create_user(&NewUser {
+            username: "bob".into(),
+            display_name: "Bob".into(),
+            password_hash: "hash".into(),
+            is_site_admin: false,
+            must_change_password: false,
+            created_at: 100,
+        })?;
+        let hr = tx.create_space(&NewSpace {
+            key: "hr".into(),
+            name: "HR".into(),
+            created_at: 100,
+        })?;
+        let mine = tx.add_saved_filter(alice, eng, "My bugs", "type=bug&assignee=me", 10)?;
+        tx.add_saved_filter(alice, eng, "Blocked", "label=blocked", 11)?;
+        // another person and another space may use the same name; the same person may not, whatever the case
+        tx.add_saved_filter(bob, eng, "My bugs", "type=bug", 12)?;
+        tx.add_saved_filter(alice, hr, "My bugs", "type=bug", 13)?;
+        assert!(
+            tx.add_saved_filter(alice, eng, "my BUGS", "x=1", 14)
+                .is_err()
+        );
+
+        let list = tx.saved_filters(alice, eng)?;
+        assert_eq!(
+            list.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["Blocked", "My bugs"],
+            "by name"
+        );
+        assert_eq!(list[1].query, "type=bug&assignee=me");
+        assert_eq!(tx.saved_filters(bob, eng)?.len(), 1);
+        assert_eq!(tx.saved_filters(alice, hr)?.len(), 1);
+
+        // another person's filter, or another space's, is not found
+        assert!(tx.saved_filter(alice, eng, mine)?.is_some());
+        assert!(tx.saved_filter(bob, eng, mine)?.is_none());
+        assert!(tx.saved_filter(alice, hr, mine)?.is_none());
+
+        tx.rename_saved_filter(mine, "Bugs for me")?;
+        assert_eq!(
+            tx.saved_filter(alice, eng, mine)?.expect("renamed").name,
+            "Bugs for me"
+        );
+        assert!(tx.rename_saved_filter(mine, "Blocked").is_err());
+        tx.delete_saved_filter(mine)?;
+        assert!(tx.saved_filter(alice, eng, mine)?.is_none());
+        assert_eq!(tx.saved_filters(alice, eng)?.len(), 1);
+        Ok(())
+    })
+    .await
+    .expect("saved filters");
 }

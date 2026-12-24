@@ -312,6 +312,57 @@ pub struct TicketSummary {
     pub fields: Vec<(i64, String)>,
     /// Set by `list_tickets` on epics only.
     pub progress: Option<EpicProgress>,
+    /// Keys of the live tickets that block this one and are not done (`blocks` links). Filled by
+    /// `list_tickets` for rows that are not done themselves; empty in `ticket_summaries`.
+    pub blocked_by: Vec<String>,
+}
+
+/// How two tickets are linked. `Blocks` and `Duplicates` read the other way round from the
+/// other ticket ("is blocked by", "is duplicated by"); `Relates` reads the same both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    Blocks,
+    Relates,
+    Duplicates,
+}
+
+impl LinkKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Blocks => "blocks",
+            Self::Relates => "relates",
+            Self::Duplicates => "duplicates",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "blocks" => Self::Blocks,
+            "relates" => Self::Relates,
+            "duplicates" => Self::Duplicates,
+            _ => return None,
+        })
+    }
+}
+
+/// One stored link. `from` is the ticket the kind reads from ("`from` blocks `to`").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TicketLinkRow {
+    pub id: i64,
+    pub from: PageId,
+    pub to: PageId,
+    pub kind: LinkKind,
+    pub created_at: i64,
+}
+
+/// A person's saved list filter: the address query of the ticket list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedFilter {
+    pub id: i64,
+    pub name: String,
+    /// The list's address query without the `?`, such as `assignee=me&type=bug`.
+    pub query: String,
+    pub created_at: i64,
 }
 
 /// What an epic's live child tickets (`epic_id` = the epic) add up to.
@@ -513,4 +564,42 @@ pub trait TicketStore {
     /// True when a live ticket names this one as its epic or its parent.
     fn ticket_has_dependents(&mut self, page: PageId) -> Result<bool>;
     fn set_page_parent(&mut self, page: PageId, parent: Option<PageId>) -> Result<()>;
+
+    /// Links of a ticket in both directions, oldest first, leaving out links whose other ticket
+    /// is in the trash (they come back when it is restored).
+    fn ticket_links(&mut self, page: PageId) -> Result<Vec<TicketLinkRow>>;
+    fn has_ticket_link(&mut self, from: PageId, to: PageId, kind: LinkKind) -> Result<bool>;
+    /// `Error::Invalid` when the link exists or a ticket is linked to itself.
+    fn add_ticket_link(
+        &mut self,
+        from: PageId,
+        to: PageId,
+        kind: LinkKind,
+        by: UserId,
+        now: i64,
+    ) -> Result<()>;
+    /// True when a link was removed.
+    fn remove_ticket_link(&mut self, from: PageId, to: PageId, kind: LinkKind) -> Result<bool>;
+
+    /// The person's saved filters of one space, by name (ignoring case).
+    fn saved_filters(&mut self, user: UserId, space: SpaceId) -> Result<Vec<SavedFilter>>;
+    /// `None` unless the filter belongs to this person in this space.
+    fn saved_filter(
+        &mut self,
+        user: UserId,
+        space: SpaceId,
+        id: i64,
+    ) -> Result<Option<SavedFilter>>;
+    /// `Error::Invalid` when the person already has a filter of this name in the space.
+    fn add_saved_filter(
+        &mut self,
+        user: UserId,
+        space: SpaceId,
+        name: &str,
+        query: &str,
+        now: i64,
+    ) -> Result<i64>;
+    /// `Error::Invalid` when the new name is taken.
+    fn rename_saved_filter(&mut self, id: i64, name: &str) -> Result<()>;
+    fn delete_saved_filter(&mut self, id: i64) -> Result<()>;
 }
