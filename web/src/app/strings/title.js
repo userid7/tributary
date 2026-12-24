@@ -21,10 +21,7 @@ export const titles = {
   diff: 'Compare versions',
   ticket: 'Ticket',
   tickets: 'Tickets',
-  board: 'Board',
-  backlog: 'Backlog',
-  sprint: 'Sprint report',
-  epics: 'Epics',
+  tabs: { board: 'Board', backlog: 'Backlog', sprints: 'Sprint report', epics: 'Epics', reports: 'Reports' }, // under /s/:key/tickets/
   settings: 'Space settings',
   members: 'Members',
   trash: 'Trash',

@@ -29,7 +29,7 @@ export function titleParts(path, ctx = {}) {
     if (c === 't' && d && !e) return [ctx.detail || t.ticket]
     if (c === 't' && d && e === 'edit') return [t.edit, ctx.detail, space]
     if (c === 'tickets') {
-      const label = { '': t.tickets, board: t.board, backlog: t.backlog, sprints: t.sprint, epics: t.epics }[d ?? '']
+      const label = d ? t.tabs[d] : t.tickets
       if (label) return [label, space]
     }
     if (c === 'settings') {

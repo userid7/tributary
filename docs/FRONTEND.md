@@ -211,7 +211,8 @@ Designed in M4 ticket 01 (Reed direction, owner approved 2026-12-20). Looks, siz
 | `BacklogRow`, `SprintBox` (a sprint's or the backlog's box with its header), `SprintDialog` (create, edit, start), `BacklogView` | built (M4 ticket 07) | backlog | §5.25 |
 | `QuickCreate` (the Create ticket row: a title field with a type select) | built (UX round) | backlog boxes, board columns | §5.25 |
 | `Burndown`, `SprintReportView` | built (M4 ticket 07) | sprint report | §5.25 |
-| `TicketsNav` (List, Board, Backlog, Epics tabs), `TicketsFrame`, `TicketSpaceGate` | built | ticket list, board, backlog, sprint report | §4.7 |
+| `ReportsView`, `ReportCard` (frame), `VelocityChart`, `FlowChart` | built (growth round) | Reports tab | §5.25 |
+| `TicketsNav` (List, Board, Backlog, Epics, Reports tabs), `TicketsFrame`, `TicketSpaceGate` | built | ticket list, board, backlog, sprint report | §4.7 |
 | `EpicPicker`, `SprintPicker` | built (M4 tickets 07 and 08, UI) | ticket view fields | §5.25 |
 | `EpicProgress`, `EpicList`, `EpicTickets` (with the loader `EpicChildren`) | built | Epics screen, an epic's ticket view | §5.25 |
 | `CustomFieldsManager` | built | space settings, Tickets tab | §5.25 |
@@ -681,3 +682,7 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 ### Built (polish round: merge)
 
 - **Keep both changes:** `ConflictPanel` takes `merged` (the 409's `merged`, null by default) and `onboth`. With a merged text the bar starts with a primary **Keep both changes** (described by the one-line hint, `aria-describedby`), and Keep my text turns secondary; without it the screen is unchanged. `EditPage` passes `conflict.merged` and saves it through the same path as Keep my text (`base_version` = their version, draft cleared on success, a new 409 shows the screen again). Strings `both`, `bothHint` in `strings/diff.js` (lazy with the panel, so the EditPage first load only gains the two props and one callback). Guarded by `parts/ConflictPanel.test.js` and `screens/EditPage.test.js`. Showcase: `DiffShowcase.svelte` (conflict with a merge).
+
+### Built (growth round: reports)
+
+- **Reports tab (step 1):** `TicketsNav` has a fifth tab, Reports (`/s/:key/tickets/reports`), built from one `PATHS` map so the tab costs a few bytes on the ticket list and Epics first loads. `Tickets.svelte` sends the path to the `TicketViews` screen, whose gate shows the heading "Reports" and opens `parts/TicketViews.svelte` (one chunk, now with `ReportsView`). `ReportCard` is the frame of one report (question heading, summary sentence, `controls`, the chart, a legend, and the numbers under a native "Show the numbers" disclosure; loading, error and empty states). Strings: `app/strings/reports.js`. Chart colour tokens `--chart-low`, `--chart-mid`, `--chart-high` are in `tokens.css` (values and the validator results in DESIGN §5.25). Showcase: `dev/showcase/ReportsShowcase.svelte`. Test: `screens/Reports.test.js`.
