@@ -1,1 +1,0 @@
-import{Z as e,ot as t,u as n}from"./index-BfOw6ngw.js";var r=t({path:``,text:``});function i(t){r.path=e(()=>n.path),r.text=t??``}export{i as n,r as t};

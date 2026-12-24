@@ -1,0 +1,1 @@
+import{n as e,o as t,s as n}from"./index-DnH37CK9.js";async function r(r,i){let a=await n.post(`/api/me/password`,{current_password:r,new_password:i});return a.ok&&t.status===`must_change`&&await e(),a}async function i(e,r){let i=await n.patch(`/api/me`,{display_name:e,email:r});return i.ok&&(t.user=i.data.user),i}export{i as n,r as t};

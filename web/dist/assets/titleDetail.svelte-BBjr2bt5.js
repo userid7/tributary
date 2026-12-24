@@ -1,0 +1,1 @@
+import{Q as e,ct as t,u as n}from"./index-DnH37CK9.js";var r=t({path:``,text:``});function i(t){r.path=e(()=>n.path),r.text=t??``}export{i as n,r as t};
