@@ -142,3 +142,25 @@ describe('ActorLine', () => {
     ).toBeTruthy()
   })
 })
+
+describe('AgentMarker name and target size', () => {
+  it('shows "via <key name>" beside the icon while the button keeps the full accessible name', () => {
+    render(AgentMarker, { props: { keyName: 'Claude Code', owner: 'Bayu', isMe: false } })
+    const btn = screen.getByRole('button', { name: "Made by Claude Code with Bayu's API key." })
+    expect(btn.textContent.trim()).toBe('via Claude Code')
+    expect(btn.querySelector('.via').getAttribute('aria-hidden')).toBe('true')
+    expect(btn.classList.contains('target-min')).toBe(true)
+  })
+
+  it('compact keeps the icon alone, still named in full and still a minimum-size target', () => {
+    render(AgentMarker, { props: { keyName: 'Claude Code', owner: 'Bayu', isMe: false, compact: true } })
+    const btn = screen.getByRole('button', { name: "Made by Claude Code with Bayu's API key." })
+    expect(btn.textContent.trim()).toBe('')
+    expect(btn.classList.contains('target-min')).toBe(true)
+  })
+
+  it('the version link in the byline is a minimum-size target too', () => {
+    render(ActorLine, { props: { prefix: 'Edited by', name: 'Alice', version: 3, versionHref: '/s/eng/p/1-x/diff?to=3', at: 1700000000 } })
+    expect(screen.getByRole('link', { name: 'v3' }).classList.contains('target-min')).toBe(true)
+  })
+})

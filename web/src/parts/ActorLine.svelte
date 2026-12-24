@@ -19,7 +19,7 @@
     {#if via && Marker}<Marker keyName={via} owner={name} {isMe} />{/if}
   </span>
   <span aria-hidden="true">·</span>
-  {#if versionHref}<a class="ver" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
+  {#if versionHref}<a class="ver target-min" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
   <span aria-hidden="true">·</span>
   <time datetime={new Date(at * 1000).toISOString()} title={exactTime(at)}>{relativeTime(at)}</time>
 </p>
@@ -45,5 +45,27 @@
 
   .ver {
     font-family: var(--font-mono);
+  }
+
+  /* The version link is at least 24 px square (WCAG 2.5.8), 44 px for a finger. */
+  a.ver {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+  }
+
+  @media (pointer: coarse) {
+    a.ver::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: var(--touch-target);
+      height: var(--touch-target);
+      transform: translate(-50%, -50%);
+    }
   }
 </style>

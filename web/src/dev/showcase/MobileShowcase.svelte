@@ -3,6 +3,8 @@
   import PageActions from '../../parts/PageActions.svelte'
   import PageContent from '../../parts/PageContent.svelte'
   import Breadcrumbs from '../../parts/Breadcrumbs.svelte'
+  import AgentMarker from '../../parts/AgentMarker.svelte'
+  import ActorLine from '../../parts/ActorLine.svelte'
   import Select from '../../ui/Select.svelte'
   import Switch from '../../ui/Switch.svelte'
   import { narrow } from '../../app/viewport.svelte.js'
@@ -55,6 +57,16 @@
     <Breadcrumbs label="Breadcrumbs" items={[{ label: 'eng', space: true, href: '/s/eng' }, { label: 'Runbooks', href: '/s/eng/p/3-runbooks' }, { label: 'Deploys' }]} />
   </div>
 
+  <div class="group">
+    <h3>Agent marker with its visible name, and the compact icon alone</h3>
+    <div class="row">
+      <AgentMarker keyName="Claude Code" owner="Bayu Santoso" />
+      <AgentMarker keyName="Claude Code" owner="Bayu Santoso" compact />
+      <AgentMarker keyName="A very long key name for a build agent that keeps going" owner="Bayu Santoso" />
+    </div>
+    <h3>Byline: the name, the key and the version link</h3>
+    <ActorLine prefix="Edited by" name="Bayu Santoso" via="Claude Code" version={3} versionHref="/s/eng/p/1-deploys/diff?to=3" at={1766000000} />
+  </div>
 </section>
 
 <style>
