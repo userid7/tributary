@@ -1,5 +1,5 @@
 <script>
-  import { mount, unmount } from 'svelte'
+  import { mount, tick, unmount } from 'svelte'
   import { markMentions } from '../app/mentions.js'
   import { session } from '../app/session.svelte.js'
 
@@ -16,9 +16,12 @@
     createIn = undefined,
     createTitle = (title) => `Create the page "${title}"`,
     missingTitle = 'No page has this title.',
+    // Editors tick task boxes here: `ontoggle(line, checked)` saves and answers true or false (DESIGN 5.5).
+    ontoggle = undefined,
   } = $props()
 
   let root = $state(null)
+  let refocus = null // the line of the box just saved: its new copy gets the focus back
 
   function isMermaid(pre, code) {
     return Boolean(
@@ -67,6 +70,47 @@
       el.replaceWith(a)
     }
   })
+
+  // Task boxes: the server draws them disabled. Everyone gets a name (the item's own text); people who can
+  // edit get working boxes. A tick turns every box off until it is saved, so two saves never overlap, and a
+  // refused save puts the box back.
+  const boxesOf = (el) => [...el.querySelectorAll('input.task-list-item-checkbox')]
+  const nameOf = (li) =>
+    [...li.childNodes]
+      .filter((n) => !['UL', 'OL'].includes(n.nodeName))
+      .map((n) => n.textContent)
+      .join('')
+      .trim()
+
+  function focusLine() {
+    if (refocus !== null) root?.querySelector(`input.task-list-item-checkbox[data-line="${refocus}"]`)?.focus()
+    refocus = null
+  }
+
+  $effect(() => {
+    html
+    if (!root) return
+    for (const box of boxesOf(root)) {
+      const li = box.closest('li')
+      if (li) box.setAttribute('aria-label', nameOf(li))
+      if (ontoggle) box.disabled = false
+    }
+    focusLine()
+  })
+
+  async function onchange(event) {
+    const box = event.target
+    if (!ontoggle || !box.matches?.('input.task-list-item-checkbox')) return
+    const line = box.dataset.line
+    for (const b of boxesOf(root)) b.disabled = true
+    const saved = await ontoggle(Number(line), box.checked)
+    if (!saved) box.checked = !box.checked
+    refocus = line // a saved tick re-renders the page, so the new box takes the focus (the effect above)
+    await tick()
+    if (!root) return
+    for (const b of boxesOf(root)) b.disabled = false
+    focusLine()
+  }
 
   $effect(() => {
     const currentHtml = html
@@ -152,5 +196,6 @@
 </script>
 
 {#key html}
-  <div class="content" bind:this={root}>{@html html}</div>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="content" bind:this={root} onchange={onchange}>{@html html}</div>
 {/key}

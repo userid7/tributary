@@ -107,8 +107,10 @@
   --btn-h: 32px;
   --btn-h-mini: 28px;
   --touch-target: 44px;
+  --target-min: 24px;
   --menu-min-w: 200px;
   --popover-max-w: 320px;
+  --sheet-chrome: 176px;
   --search-max-w: 420px;
   --search-popover-max-h: 420px;
   --field-h-lg: 44px;
@@ -120,7 +122,7 @@
   --picker-max-h: 240px;
   --suggest-w: 340px;
   --suggest-max-h: 320px;
-  --key-mark: 20px;
+  --key-mark: var(--target-min);
   --tip-w: 240px;
   --tip-w-mobile: 200px;
   --badge-h: 18px;

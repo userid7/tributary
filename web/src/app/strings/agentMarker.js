@@ -1,4 +1,5 @@
 export const agentMarker = {
+  via: (keyName) => `via ${keyName}`,
   madeBy: 'Made by',
   withYourKey: 'with your API key.',
   withOwnerKey: (owner) => `with ${owner}'s API key.`,

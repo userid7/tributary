@@ -171,6 +171,17 @@
   accent-color: var(--action);
 }
 
+.content li.task-list-item input[type="checkbox"]:enabled {
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .content li.task-list-item input[type="checkbox"] {
+    width: var(--target-min);
+    height: var(--target-min);
+  }
+}
+
 .content table {
   display: block;
   width: max-content;

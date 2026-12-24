@@ -75,8 +75,9 @@ describe('Page view', () => {
   it('editors get a New page link under this page; viewers get no controls', async () => {
     as(() => json(200, { page: page() }))
     const { unmount } = render(App)
-    expect((await screen.findByRole('link', { name: 'New page' })).getAttribute('href')).toBe('/s/eng/new?parent=7')
-    expect(screen.getByRole('button', { name: 'Move to' })).toBeTruthy()
+    // The title row's actions are a lazy part; the sidebar has its own New page link, so find ours by its address.
+    expect(await screen.findByRole('button', { name: 'Move to' })).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'New page' }).some((a) => a.getAttribute('href') === '/s/eng/new?parent=7')).toBe(true)
     expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy()
     unmount()
     as(() => json(200, { page: page({ role: 'viewer' }) }))
@@ -122,7 +123,7 @@ describe('Page view', () => {
     await screen.findByRole('heading', { name: 'Deploys' })
     await waitFor(() => expect(treeCalls).toBe(1))
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
     const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
     expect(within(dialog).getByText(/and 2 child pages to the trash/)).toBeTruthy()
 
@@ -176,7 +177,7 @@ describe('Page view', () => {
 
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
-    const moveBtn = screen.getByRole('button', { name: 'Move to' })
+    const moveBtn = await screen.findByRole('button', { name: 'Move to' })
     moveBtn.focus()
     await fireEvent.click(moveBtn)
 

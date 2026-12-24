@@ -6,7 +6,6 @@
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import ActorLine from '../parts/ActorLine.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
-  import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
   import { go, route, scrollToHash } from '../app/router.svelte.js'
@@ -54,7 +53,7 @@
   let crumbs = $derived(
     page
       ? [
-          { label: page.space_key, href: base },
+          { label: page.space_key, space: true, href: base },
           ...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })),
           { label: page.title },
         ]
@@ -83,7 +82,7 @@
       // Comments come after the text has rendered, so they never join the first load.
       if (!PageComments) import('../parts/PageComments.svelte').then((m) => (PageComments = m.default))
       const makesPages = page.role === 'admin' || page.role === 'editor'
-      if ((page.html.includes('<pre') || page.html.includes('class="mention"') || (makesPages && page.html.includes('wikilink-missing'))) && !PageContent) {
+      if ((page.html.includes('<pre') || page.html.includes('task-list-item') || page.html.includes('class="mention"') || (makesPages && page.html.includes('wikilink-missing'))) && !PageContent) {
         import('../parts/PageContent.svelte').then((m) => (PageContent = m.default))
       }
       if (railHas(page) && !RightRail) {
@@ -145,6 +144,13 @@
       return r
     }
     return { ...res, undo: role === 'admin' ? undo : undefined }
+  }
+
+  // A tick on a task box saves that one line (DESIGN 5.5). The saving code loads on the first tick.
+  async function tickTask(line, checked) {
+    const next = await (await import('../app/taskToggle.js')).tickTask(params.key, page, line, checked, () => load(params.key, id))
+    if (next) page = next
+    return Boolean(next)
   }
 
   async function handleMove(parentId, position) {
@@ -308,14 +314,10 @@
                 onwatch={(next) => Object.assign(page, next)}
                 onattach={loadAttachments}
                 onfiles={queueFiles}
+                {pagePath}
+                onmove={openMove}
+                ondelete={openDelete}
               />
-            {/if}
-            <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
-            {#if canEdit}
-              <Button variant="ghost" onclick={openMove}>{t.moveTo}</Button>
-              <Button href={`${base}/new?parent=${page.id}`}>{t.newPage}</Button>
-              <Button variant="destructive" onclick={openDelete}>{t.moveToTrash}</Button>
-              <Button variant="primary" href={`${pagePath}/edit`}>{t.edit}</Button>
             {/if}
           </div>
         </div>
@@ -341,6 +343,7 @@
             createIn={canEdit ? params.key : undefined}
             createTitle={c.createPageLink}
             missingTitle={c.missingPage}
+            ontoggle={canEdit ? tickTask : undefined}
           />
         {:else}
           <div class="content">{@html page.html}</div>

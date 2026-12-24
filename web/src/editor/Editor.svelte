@@ -314,7 +314,7 @@
 </script>
 
 {#snippet marker(file)}
-  <AgentMarker keyName={file.via} owner={uploaderName(file)} isMe={!!file.uploaded_by?.username && file.uploaded_by.username === session.user?.username} />
+  <AgentMarker compact keyName={file.via} owner={uploaderName(file)} isMe={!!file.uploaded_by?.username && file.uploaded_by.username === session.user?.username} />
 {/snippet}
 
 <div class="editor">

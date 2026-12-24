@@ -28,7 +28,7 @@
   let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
   let pagePath = $derived(`${base}/p/${page.id}-${page.slug}`)
   let crumbs = $derived([
-    { label: page.space_key, href: base },
+    { label: page.space_key, space: true, href: base },
     { label: t.tickets, href: `${base}/tickets` },
     ...(ticket.parent ? [{ label: ticket.parent.key, href: ticketPath(spaceKey, ticket.parent.key.split('-').pop()) }] : []),
     { label: ticket.key },

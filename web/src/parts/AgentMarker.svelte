@@ -8,6 +8,8 @@
     isMe = false,
     client = undefined,
     id = undefined,
+    // The key's name shows beside the icon ("via Claude Code"); tight rows (the audit table, file rows) keep the icon alone.
+    compact = false,
   } = $props()
 
   let root = $state(null)
@@ -55,7 +57,7 @@
   <button
     {id}
     type="button"
-    class="mark"
+    class="mark target-min"
     aria-label={ariaLabel}
     aria-pressed={pinned}
     data-open={open ? 'true' : undefined}
@@ -80,6 +82,7 @@
     }}
   >
     <Icon name="key" size={14} />
+    {#if !compact}<span class="via" aria-hidden="true">{t.via(keyName)}</span>{/if}
   </button>
   <span class="tip" aria-hidden="true">
     <span>
@@ -108,9 +111,13 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--key-mark);
-    height: var(--key-mark);
-    padding: 0;
+    gap: var(--s-1);
+    min-width: var(--key-mark);
+    min-height: var(--key-mark);
+    padding: 0 var(--s-1);
+    font: 400 var(--t-small) var(--font-mono);
+    overflow-wrap: anywhere;
+    text-align: left;
     border: 0;
     border-radius: var(--r-1);
     background: transparent;
@@ -125,11 +132,6 @@
   .mark[data-open='true'] {
     background: var(--hover);
     color: var(--ink);
-  }
-
-  .mark:focus-visible {
-    outline: 2px solid var(--action);
-    outline-offset: 2px;
   }
 
   @media (pointer: coarse) {

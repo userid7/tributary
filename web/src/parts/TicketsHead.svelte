@@ -9,7 +9,7 @@
 
   let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
   let crumbs = $derived([
-    { label: spaceKey, href: base },
+    { label: spaceKey, space: true, href: base },
     ...(current === 'list' ? [{ label: t.tickets }] : [{ label: t.tickets, href: `${base}/tickets` }, { label: t[current] }]),
   ])
 </script>

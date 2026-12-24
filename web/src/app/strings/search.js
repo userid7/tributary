@@ -1,6 +1,6 @@
 export const search = {
   label: 'Search pages',
-  placeholder: 'Search pages',
+  placeholder: 'Search',
   shortcut: '/',
   resultsLabel: 'Search results',
   seeAll: 'See all results',
