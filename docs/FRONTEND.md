@@ -677,3 +677,7 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 ### Built (polish round: words)
 - **Quick switcher tickets (review3 r4):** `QuickSwitcher` reads the optional `ticket` of each `/api/switch` row and shows `TicketTypeIcon` and `TicketKey` before the title, opening `/s/<space>/t/<n>` for a ticket. The prompt reads "Jump to a page or ticket". It loads lazily, so no first load grew.
 - **Search wording (review3 r5):** counts and empty states in `app/strings/search.js` say "results" ("3 results", "No results for ..."), because tickets are in the list. The header box keeps the visible placeholder "Search" and is named "Search pages and tickets" for assistive tech.
+
+### Built (polish round: merge)
+
+- **Keep both changes:** `ConflictPanel` takes `merged` (the 409's `merged`, null by default) and `onboth`. With a merged text the bar starts with a primary **Keep both changes** (described by the one-line hint, `aria-describedby`), and Keep my text turns secondary; without it the screen is unchanged. `EditPage` passes `conflict.merged` and saves it through the same path as Keep my text (`base_version` = their version, draft cleared on success, a new 409 shows the screen again). Strings `both`, `bothHint` in `strings/diff.js` (lazy with the panel, so the EditPage first load only gains the two props and one callback). Guarded by `parts/ConflictPanel.test.js` and `screens/EditPage.test.js`. Showcase: `DiffShowcase.svelte` (conflict with a merge).

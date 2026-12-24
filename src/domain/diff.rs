@@ -81,9 +81,148 @@ pub fn diff(old: &str, new: &str) -> Diff {
     Diff { inline, lines }
 }
 
+/// One changed run of base lines `start..end` (an insert has `start == end`) and the text that
+/// replaces it.
+#[derive(PartialEq)]
+struct Region {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+fn regions(base: &str, new: &str) -> Vec<Region> {
+    let lines: Vec<&str> = new.split_inclusive('\n').collect();
+    let mut cfg = TextDiff::configure();
+    cfg.timeout(TIMEOUT);
+    cfg.diff_lines(base, new)
+        .ops()
+        .iter()
+        .filter_map(|op| {
+            let (tag, old, new) = op.as_tag_tuple();
+            (tag != similar::DiffTag::Equal).then(|| Region {
+                start: old.start,
+                end: old.end,
+                text: lines[new].concat(),
+            })
+        })
+        .collect()
+}
+
+/// Three-way merge by lines (save conflicts, SPEC section 9). `base` is the version the editor
+/// started from, `theirs` the current text, `mine` the text being saved. Returns the text with
+/// both sets of changes, or None when any two changes touch the same or adjacent base lines
+/// (two appends at the end count: their order is ambiguous). Identical changes merge once.
+pub fn merge3(base: &str, theirs: &str, mine: &str) -> Option<String> {
+    let lf = |s: &str| s.replace("\r\n", "\n");
+    let (base, theirs, mine) = (lf(base), lf(theirs), lf(mine));
+    let (t, m) = (regions(&base, &theirs), regions(&base, &mine));
+    for a in &t {
+        for b in &m {
+            if a != b && a.start <= b.end && b.start <= a.end {
+                return None;
+            }
+        }
+    }
+    let mut all: Vec<&Region> = t.iter().collect();
+    all.extend(m.iter().filter(|b| !t.contains(b)));
+    all.sort_by_key(|r| (r.start, r.end));
+    let lines: Vec<&str> = base.split_inclusive('\n').collect();
+    let (mut out, mut pos) = (String::new(), 0);
+    for r in all {
+        out.push_str(&lines[pos..r.start].concat());
+        out.push_str(&r.text);
+        pos = r.end;
+    }
+    out.push_str(&lines[pos..].concat());
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BASE: &str = "# T\n\nfirst\n\nsecond\n\nthird\n";
+
+    #[test]
+    fn merge_append_and_edit_at_top() {
+        let theirs = format!("{BASE}\nadded by agent\n");
+        let mine = BASE.replace("# T", "# Title");
+        let got = merge3(BASE, &theirs, &mine).unwrap();
+        assert_eq!(
+            got,
+            "# Title\n\nfirst\n\nsecond\n\nthird\n\nadded by agent\n"
+        );
+    }
+
+    #[test]
+    fn merge_edits_in_different_places() {
+        let theirs = BASE.replace("third", "THIRD");
+        let mine = BASE.replace("first", "FIRST");
+        assert_eq!(
+            merge3(BASE, &theirs, &mine).unwrap(),
+            "# T\n\nFIRST\n\nsecond\n\nTHIRD\n"
+        );
+    }
+
+    #[test]
+    fn merge_refuses_both_appending_at_the_end() {
+        let theirs = format!("{BASE}one\n");
+        let mine = format!("{BASE}two\n");
+        assert_eq!(merge3(BASE, &theirs, &mine), None);
+    }
+
+    #[test]
+    fn merge_identical_changes_apply_once() {
+        let both = BASE.replace("first", "FIRST");
+        assert_eq!(merge3(BASE, &both, &both).unwrap(), both);
+        let theirs = format!("{both}tail\n");
+        assert_eq!(
+            merge3(BASE, &theirs, &both).unwrap(),
+            theirs,
+            "mine is a subset of theirs"
+        );
+    }
+
+    #[test]
+    fn merge_delete_versus_edit_elsewhere() {
+        let theirs = BASE.replace("first\n\n", "");
+        let mine = BASE.replace("third", "THIRD");
+        assert_eq!(
+            merge3(BASE, &theirs, &mine).unwrap(),
+            "# T\n\nsecond\n\nTHIRD\n"
+        );
+    }
+
+    #[test]
+    fn merge_refuses_same_line_and_adjacent_lines() {
+        let theirs = BASE.replace("first", "one");
+        assert_eq!(merge3(BASE, &theirs, &BASE.replace("first", "uno")), None);
+        // line 3 against line 4 (the blank after it)
+        let mine = BASE.replace("first\n\n", "first\nmore\n");
+        assert_eq!(merge3(BASE, &theirs, &mine), None);
+    }
+
+    #[test]
+    fn merge_with_empty_base() {
+        assert_eq!(merge3("", "", "mine\n").unwrap(), "mine\n");
+        assert_eq!(merge3("", "theirs\n", "").unwrap(), "theirs\n");
+        assert_eq!(merge3("", "a\n", "b\n"), None);
+        assert_eq!(merge3("", "a\n", "a\n").unwrap(), "a\n");
+    }
+
+    #[test]
+    fn merge_handles_missing_trailing_newline_and_crlf() {
+        // the last line is a changed line for whoever added the newline, so it cannot merge
+        // with an edit of that same line
+        assert_eq!(merge3("a\nb", "a\nb\n", "a\nB"), None);
+        assert_eq!(merge3("a\nb\nc", "A\nb\nc", "a\nb\nC").unwrap(), "A\nb\nC");
+        let theirs = "# T\r\n\r\nfirst\r\n\r\nsecond\r\n\r\nTHIRD\r\n";
+        let mine = BASE.replace("first", "FIRST");
+        assert_eq!(
+            merge3(BASE, theirs, &mine).unwrap(),
+            "# T\n\nFIRST\n\nsecond\n\nTHIRD\n"
+        );
+    }
 
     fn rebuild(d: &Diff, keep: Op) -> String {
         d.inline

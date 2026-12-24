@@ -129,6 +129,35 @@ async fn a_stale_base_version_is_a_conflict_with_current() {
 }
 
 #[tokio::test]
+async fn a_conflict_with_no_overlap_says_the_changes_can_be_combined() {
+    let (f, _) = editor().await;
+    let (_, made) = call(
+        &f,
+        "create_page",
+        json!({ "space": "eng", "title": "Plan", "markdown": "top\n\nmiddle\n\nend\n" }),
+    )
+    .await;
+    let id = made["result"]["structuredContent"]["page_id"]
+        .as_i64()
+        .unwrap();
+    call(
+        &f,
+        "update_page",
+        json!({ "page_id": id, "base_version": 1, "markdown": "top\n\nmiddle\n\nend\n\nmore\n" }),
+    )
+    .await;
+    let (_, res) = call(
+        &f,
+        "update_page",
+        json!({ "page_id": id, "base_version": 1, "markdown": "TOP\n\nmiddle\n\nend\n" }),
+    )
+    .await;
+    assert_eq!(res["result"]["structuredContent"], json!({ "current": 2 }));
+    assert!(failure(&res).starts_with("Your change and the newer version touch different lines"));
+    assert!(failure(&res).contains("base_version 2"));
+}
+
+#[tokio::test]
 async fn a_viewer_is_forbidden_and_no_role_or_a_missing_page_is_not_found() {
     let f = fixture().await;
     // Bob is a viewer in eng; page 1 in eng, page 2 in ops (no role).

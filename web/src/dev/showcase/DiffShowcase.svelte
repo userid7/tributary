@@ -46,6 +46,11 @@
   </div>
 
   <div class="group">
+    <h3>Save conflict, the two edits do not overlap</h3>
+    <ConflictPanel name="Claude" via="deploy-bot" theirs={diff} yours={diff} mine="Run the new script." merged="Run the new script, then restart." onkeep={noop} onboth={noop} ontake={noop} />
+  </div>
+
+  <div class="group">
     <h3>Save conflict, saving my text</h3>
     <ConflictPanel name="Claude" via="deploy-bot" theirs={diff} yours={diff} mine="Run the new script." busy onkeep={noop} ontake={noop} />
   </div>

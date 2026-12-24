@@ -187,11 +187,12 @@
   }
 
   // Keep my text: saved on top of theirs, as a new version, because the user chose it.
-  async function keepMine() {
+  // Keep both changes saves the server's merged text the same way.
+  async function keepMine(text = conflict.mine) {
     if (keeping) return
     keeping = true
     keepFailed = false
-    const res = await send(conflict.mine, title.trim(), conflict.page.version)
+    const res = await send(text, title.trim(), conflict.page.version)
     keeping = false
     keepFailed = !res.ok && res.status !== 409
   }
@@ -283,9 +284,11 @@
           theirs={conflict.theirs}
           yours={conflict.yours}
           mine={conflict.mine}
+          merged={conflict.merged}
           busy={keeping}
           failed={keepFailed}
-          onkeep={keepMine}
+          onkeep={() => keepMine()}
+          onboth={() => keepMine(conflict.merged)}
           ontake={takeTheirs}
         />
       {:else if EditorPart}
