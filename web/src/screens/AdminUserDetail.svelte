@@ -7,11 +7,11 @@
   import Loading from '../ui/Loading.svelte'
   import Button from '../ui/Button.svelte'
   import Switch from '../ui/Switch.svelte'
-  import FormAlert from '../ui/FormAlert.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
   import { relativeTime, exactTime } from '../app/time.js'
+  import { refocus } from '../app/focus.js'
   import { roles } from '../app/strings/spaces.js'
   import { userDetail as t } from '../app/strings/admin.js'
 
@@ -32,6 +32,15 @@
   let resetSecret = $state(null)
   let revealKind = $state('password')
   let resetRevealOpen = $state(false)
+  let FormAlert = $state(null)
+  let actionRow = $state(null)
+  let opener // the button that made the password or link
+
+  async function fail(res) {
+    FormAlert ??= (await import('../ui/FormAlert.svelte')).default
+    actionAlert = { title: t.actionFailTitle, message: res.status === 422 ? res.message : t.actionFail }
+    refocus(() => opener)
+  }
 
   let isSelf = $derived(
     Boolean(detail && session.user && detail.user.username === session.user.username),
@@ -64,6 +73,7 @@
 
   function openConfirm(kind) {
     actionAlert = undefined
+    opener = document.activeElement
     needConfirm = true
     confirmKind = kind
     confirmOpen = true
@@ -102,10 +112,7 @@
       })
     } else {
       siteAdminChecked = detail.user.is_site_admin
-      actionAlert = {
-        title: t.actionFailTitle,
-        message: res.status === 422 ? res.message : t.actionFail,
-      }
+      await fail(res)
     }
   }
 
@@ -125,10 +132,7 @@
       needReveal = true
       resetRevealOpen = true
     } else {
-      actionAlert = {
-        title: t.actionFailTitle,
-        message: res.status === 422 ? res.message : t.actionFail,
-      }
+      await fail(res)
     }
   }
 
@@ -143,11 +147,9 @@
     if (res.ok) {
       detail = { ...detail, user: res.data.user }
       pushToast({ message: t.deactivatedToast(res.data.user.display_name) })
+      refocus(() => actionRow?.lastElementChild)
     } else {
-      actionAlert = {
-        title: t.actionFailTitle,
-        message: res.status === 422 ? res.message : t.actionFail,
-      }
+      await fail(res)
     }
   }
 
@@ -162,11 +164,9 @@
     if (res.ok) {
       detail = { ...detail, user: res.data.user }
       pushToast({ message: t.reactivatedToast(res.data.user.display_name) })
+      refocus(() => actionRow?.lastElementChild)
     } else {
-      actionAlert = {
-        title: t.actionFailTitle,
-        message: res.status === 422 ? res.message : t.actionFail,
-      }
+      await fail(res)
     }
   }
 
@@ -208,6 +208,7 @@
   $effect(() => {
     if (!resetRevealOpen) {
       resetSecret = null
+      if (needReveal) refocus(() => opener)
     }
   })
 
@@ -258,19 +259,19 @@
 
       <section class="section" aria-labelledby="actions-heading">
         <h2 id="actions-heading" class="subheading">{t.actionsHeading}</h2>
-        {#if actionAlert}
+        {#if actionAlert && FormAlert}
           <FormAlert title={actionAlert.title} message={actionAlert.message} />
         {/if}
         <Switch
           label={t.siteAdminSwitch}
           bind:checked={siteAdminChecked}
-          disabled={isSelf || busyAction !== null}
+          disabled={isSelf}
           describedBy={isSelf ? ownGuardId : undefined}
           onLabel={t.siteAdminOn}
           offLabel={t.siteAdminOff}
           onchange={onSiteAdminToggle}
         />
-        <div class="action-row">
+        <div class="action-row" bind:this={actionRow}>
           <Button
             variant="secondary"
             loading={busyAction === 'reset'}
@@ -284,7 +285,7 @@
               variant="secondary"
               loading={busyAction === 'link'}
               disabled={busyAction !== null && busyAction !== 'link'}
-              onclick={() => runSecret('link')}
+              onclick={(e) => ((opener = e.currentTarget), runSecret('link'))}
             >
               {busyAction === 'link' ? t.makingLink : t.makeLink}
             </Button>

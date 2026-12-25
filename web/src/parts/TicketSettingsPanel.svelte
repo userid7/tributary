@@ -3,6 +3,7 @@
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
+  import ReadonlyField from '../ui/ReadonlyField.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import StatusManager from './StatusManager.svelte'
@@ -10,6 +11,7 @@
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { fetchFields } from '../app/ticketLookups.js'
+  import { refocus } from '../app/focus.js'
   import { ts as t } from '../app/strings/ticketSettings.js'
   import { cf } from '../app/strings/ticketFields.js'
 
@@ -76,6 +78,7 @@
     e.preventDefault()
     prefixError = undefined
     prefixBusy = true
+    const form = e.target
     const res = await api.put(`${base}/tickets/settings`, { prefix })
     prefixBusy = false
     if (res.ok) {
@@ -85,6 +88,7 @@
     } else {
       prefixError = reason(res) ?? t.prefixFailed
     }
+    refocus(() => form.querySelector('input'))
   }
 
   const answer = (res) => (res.ok ? { ok: true } : { ok: false, message: reason(res) })
@@ -165,15 +169,10 @@
     <Switch label={t.switchLabel} bind:checked={enabled} onLabel={t.on} offLabel={t.off} onchange={toggle} />
 
     <form class="prefix" onsubmit={savePrefix}>
-      <Input
-        label={t.prefix}
-        bind:value={prefix}
-        disabled={hasTickets}
-        hint={hasTickets ? t.prefixLocked : t.prefixHint}
-        error={prefixError}
-        autocomplete="off"
-      />
-      {#if !hasTickets}
+      {#if hasTickets}
+        <ReadonlyField label={t.prefix} value={prefix} hint={t.prefixLocked} mono />
+      {:else}
+        <Input label={t.prefix} bind:value={prefix} hint={t.prefixHint} error={prefixError} autocomplete="off" />
         <Button type="submit" loading={prefixBusy} disabled={prefix === (savedPrefix ?? '')}>{t.prefixSave}</Button>
       {/if}
     </form>

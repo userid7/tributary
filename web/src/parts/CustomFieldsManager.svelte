@@ -1,10 +1,12 @@
 <script>
+  import { tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Input from '../ui/Input.svelte'
   import Select from '../ui/Select.svelte'
   import Textarea from '../ui/Textarea.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import Tag from '../ui/Tag.svelte'
+  import { refocus, focusMoved } from '../app/focus.js'
   import { cf as t } from '../app/strings/ticketFields.js'
 
   // The custom fields of a space (SPEC 17.1): reorder with Move up and Move down, edit the name (and a
@@ -24,6 +26,8 @@
   let nameError = $state(undefined)
   let optionsError = $state(undefined)
 
+  let manager = $state(null)
+  const rowButton = (row, n) => row.querySelectorAll('.actions button')[n]
   const kindOptions = Object.entries(t.kinds).map(([value, label]) => ({ value, label }))
   const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
@@ -37,21 +41,48 @@
     return res.ok
   }
 
-  function startEdit(f) {
+  async function shift(e, f, delta) {
+    const row = e.currentTarget.closest('li')
+    await run(() => onmove(f, delta))
+    focusMoved(row, delta)
+  }
+
+  async function startEdit(e, f) {
+    const row = e.currentTarget.closest('li')
     editing = f.id
     editName = f.name
     editOptions = f.options.join('\n')
     deleting = null
+    await tick()
+    row.querySelector('.strip input')?.focus()
   }
 
-  async function saveEdit(f) {
+  // Closing a strip puts focus back on the button that opened it (2 Edit, 3 Delete).
+  function closeStrip(e, n) {
+    const row = e.target.closest('li')
+    editing = deleting = null
+    refocus(() => rowButton(row, n))
+  }
+
+  async function confirmDelete(f) {
+    if (await run(() => ondelete(f))) deleting = null
+    refocus(() => manager.querySelector('.add input'))
+  }
+
+  async function saveEdit(e, f) {
+    e.preventDefault()
+    const form = e.target
     if (!editName.trim()) return void (alert = { title: t.failTitle, message: t.nameMissing })
     const body = { name: editName.trim() }
     if (f.kind === 'select') {
       body.options = lines(editOptions)
       if (!body.options.length) return void (alert = { title: t.failTitle, message: t.optionsMissing })
     }
-    if (await run(() => onedit(f, body))) editing = null
+    if (await run(() => onedit(f, body))) {
+      const row = form.closest('li')
+      editing = null
+      refocus(() => rowButton(row, 2))
+    } else refocus(() => form.querySelector('input'))
   }
 
   async function add(e) {
@@ -60,11 +91,13 @@
     optionsError = newKind === 'select' && !lines(newOptions).length ? t.optionsMissing : undefined
     if (nameError || optionsError) return
     const options = newKind === 'select' ? lines(newOptions) : []
+    const form = e.target
     if (await run(() => onadd(newName.trim(), newKind, options))) newName = newOptions = ''
+    refocus(() => form.querySelector('input'))
   }
 </script>
 
-<div class="manager">
+<div class="manager" bind:this={manager}>
   {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
   {#if fields.length === 0}
     <p class="empty">{t.empty}</p>
@@ -77,25 +110,25 @@
             <span class="kind">{t.kinds[f.kind]}</span>
             {#if f.kind === 'select'}<span class="tags">{#each f.options as o (o)}<Tag text={o} />{/each}</span>{/if}
             <span class="actions">
-              <Button size="mini" variant="ghost" disabled={i === 0 || busy} onclick={() => run(() => onmove(f, -1))}>{t.up}<span class="sr"> {f.name}</span></Button>
-              <Button size="mini" variant="ghost" disabled={i === fields.length - 1 || busy} onclick={() => run(() => onmove(f, 1))}>{t.down}<span class="sr"> {f.name}</span></Button>
-              <Button size="mini" variant="ghost" onclick={() => startEdit(f)}>{t.rename}<span class="sr"> {f.name}</span></Button>
+              <Button size="mini" variant="ghost" disabled={i === 0 || busy} onclick={(e) => shift(e, f, -1)}>{t.up}<span class="sr"> {f.name}</span></Button>
+              <Button size="mini" variant="ghost" disabled={i === fields.length - 1 || busy} onclick={(e) => shift(e, f, 1)}>{t.down}<span class="sr"> {f.name}</span></Button>
+              <Button size="mini" variant="ghost" onclick={(e) => startEdit(e, f)}>{t.rename}<span class="sr"> {f.name}</span></Button>
               <Button size="mini" variant="ghost" onclick={() => ((deleting = f.id), (editing = null))}>{t.delete}<span class="sr"> {f.name}</span></Button>
             </span>
           </div>
           {#if editing === f.id}
-            <form class="strip" onsubmit={(e) => (e.preventDefault(), saveEdit(f))}>
+            <form class="strip" onsubmit={(e) => saveEdit(e, f)}>
               <Input label={t.name} bind:value={editName} />
               {#if f.kind === 'select'}<Textarea label={t.options} hint={t.optionsHint} bind:value={editOptions} rows={4} />{:else}<p class="note">{t.kindFixed}</p>{/if}
               <Button type="submit" variant="primary" loading={busy}>{busy ? t.saving : t.save}</Button>
-              <Button variant="ghost" onclick={() => (editing = null)}>{t.cancel}</Button>
+              <Button variant="ghost" onclick={(e) => closeStrip(e, 2)}>{t.cancel}</Button>
             </form>
           {/if}
           {#if deleting === f.id}
             <div class="strip danger" role="group" aria-label={t.deleteMessage(f.name)}>
               <p class="msg">{t.deleteMessage(f.name)}</p>
-              <Button variant="destructive" loading={busy} onclick={async () => (await run(() => ondelete(f))) && (deleting = null)}>{t.deleteConfirm}</Button>
-              <Button variant="ghost" onclick={() => (deleting = null)}>{t.cancel}</Button>
+              <Button variant="destructive" loading={busy} onclick={() => confirmDelete(f)}>{t.deleteConfirm}</Button>
+              <Button variant="ghost" onclick={(e) => closeStrip(e, 3)}>{t.cancel}</Button>
             </div>
           {/if}
         </li>
@@ -192,6 +225,12 @@
     flex-basis: 100%;
     margin: 0;
     font-size: var(--t-ui);
+  }
+
+  @media (pointer: coarse) {
+    .actions :global(.btn) {
+      min-width: var(--touch-target);
+    }
   }
 
   .sr {

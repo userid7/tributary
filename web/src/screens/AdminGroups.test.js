@@ -50,6 +50,26 @@ describe('Admin Groups access and navigation', () => {
 describe('Admin Groups list and create', () => {
   beforeEach(() => visit('/admin/groups'))
 
+  it('focuses the header Create group after the first group replaces the empty state', async () => {
+    let groups = []
+    as(admin, (url, init) => {
+      if (url === '/api/admin/groups' && init.method === 'POST') {
+        groups = [sampleGroups[0]]
+        return json(201, { group: sampleGroups[0] })
+      }
+      if (url === '/api/admin/groups') return json(200, { groups })
+    })
+    render(App)
+    const first = await screen.findByRole('button', { name: 'Create the first group' })
+    first.focus()
+    await fireEvent.click(first)
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.input(within(dialog).getByLabelText('Name'), { target: { value: 'Platform' } })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    await screen.findByRole('table', { name: 'Groups' })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Create group' })))
+  })
+
   it('shows loading after 300 ms, error with retry, empty state, and groups table', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let attempt = 0
@@ -73,7 +93,9 @@ describe('Admin Groups list and create', () => {
     expect(await screen.findByText(/Couldn't load groups/)).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('No groups yet.')).toBeTruthy()
+    // One primary on the empty screen: no header button (DESIGN 7.1 S1).
     expect(screen.getByRole('button', { name: 'Create the first group' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create group' })).toBeNull()
     second.unmount()
 
     render(App)
@@ -197,15 +219,23 @@ describe('Admin Group detail', () => {
     await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'car' } })
     await fireEvent.click(await screen.findByRole('option', { name: /Carol Chen/ }))
     expect(screen.getByLabelText('Username').value).toBe('carol')
-    await fireEvent.click(screen.getByRole('button', { name: 'Add member' }))
+    const add = screen.getByRole('button', { name: 'Add member' })
+    add.focus()
+    await fireEvent.click(add)
+    add.disabled = false
+    add.blur() // a browser drops focus when the busy button disables; happy-dom does not
     expect(await screen.findByRole('link', { name: 'Carol Chen' })).toBeTruthy()
+    // The add field is ready for the next person (F4).
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Username')))
 
     // Remove member asks inline confirm first.
     const table = screen.getByRole('table', { name: 'Members' })
+    within(table).getByRole('button', { name: 'Remove Bob Builder' }).focus()
     await fireEvent.click(within(table).getByRole('button', { name: 'Remove Bob Builder' }))
-    expect(screen.getByText(/Remove Bob Builder from Platform Core\?/)).toBeTruthy()
+    expect(await screen.findByText(/Remove Bob Builder from Platform Core\?/)).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Remove member' }))
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Bob Builder' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Members' })))
 
     // Delete group uses ConfirmDialog and navigates to /admin/groups.
     await fireEvent.click(screen.getByRole('button', { name: 'Delete group' }))

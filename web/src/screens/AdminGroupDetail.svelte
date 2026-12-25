@@ -3,7 +3,6 @@
   import DataTable from '../ui/DataTable.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
-  import InlineConfirm from '../ui/InlineConfirm.svelte'
   import Input from '../ui/Input.svelte'
   import Loading from '../ui/Loading.svelte'
   import Button from '../ui/Button.svelte'
@@ -11,6 +10,7 @@
   import { api } from '../app/api.js'
   import { go } from '../app/router.svelte.js'
   import { session } from '../app/session.svelte.js'
+  import { refocus } from '../app/focus.js'
   import { roles } from '../app/strings/spaces.js'
   import { groupDetail as t } from '../app/strings/groups.js'
 
@@ -27,6 +27,7 @@
   let confirmDeleteOpen = $state(false)
   let actionAlert = $state(undefined)
   let FormAlert = $state(null)
+  let membersHeading = $state(null)
 
   const spaceColumns = [
     { key: 'name', label: t.spaceCol },
@@ -44,9 +45,10 @@
     actionAlert = { title, message }
   }
 
-  async function load(id) {
+  // `quiet` keeps the screen (and focus) in place while re-reading after a change to it.
+  async function load(id, quiet = false) {
     if (!session.user?.is_site_admin) return
-    status = 'loading'
+    if (!quiet) status = 'loading'
     actionAlert = undefined
     nameError = undefined
     confirmingMember = undefined
@@ -69,8 +71,10 @@
     nameError = !n ? t.renameMissing : n.length > 80 ? t.renameLong : undefined
     if (nameError) return
     renaming = true
+    const form = event.target
     const res = await api.patch(`/api/admin/groups/${detail.group.id}`, { name: n })
     renaming = false
+    refocus(() => form.querySelector('input'))
     if (res.ok) {
       detail = { ...detail, group: res.data.group }
       nameInput = res.data.group.name
@@ -87,7 +91,7 @@
     const res = await api.put(`/api/admin/groups/${detail.group.id}/members`, { username: u })
     if (res.ok) {
       pushToast({ message: t.addedMemberToast(u) })
-      await load(detail.group.id)
+      await load(detail.group.id, true)
       return { ok: true }
     }
     if (res.status !== 422) await showAlert(t.failTitle, t.fail)
@@ -103,7 +107,8 @@
     )
     if (res.ok) {
       pushToast({ message: t.removedMemberToast(m.display_name) })
-      await load(detail.group.id)
+      await load(detail.group.id, true)
+      refocus(() => membersHeading)
     } else {
       await showAlert(t.failTitle, res.status === 422 ? res.message : t.fail)
     }
@@ -197,7 +202,7 @@
       </section>
 
       <section class="section" aria-labelledby="members-heading">
-        <h2 id="members-heading" class="subheading">{t.membersHeading}</h2>
+        <h2 id="members-heading" class="subheading" tabindex="-1" bind:this={membersHeading}>{t.membersHeading}</h2>
         {#if detail.members.length === 0}
           <EmptyState cause={t.noMembers} />
         {:else}
@@ -221,13 +226,15 @@
               {/if}
             {/snippet}
             {#snippet confirmRow(row)}
-              <InlineConfirm
-                message={t.removeMemberConfirm(row.display_name, detail.group.name)}
-                confirmLabel={t.confirmRemoveMember}
-                cancelLabel={t.cancel}
-                onConfirm={() => removeMember(row)}
-                onCancel={() => (confirmingMember = undefined)}
-              />
+              {#await import('../ui/InlineConfirm.svelte') then { default: InlineConfirm }}
+                <InlineConfirm
+                  message={t.removeMemberConfirm(row.display_name, detail.group.name)}
+                  confirmLabel={t.confirmRemoveMember}
+                  cancelLabel={t.cancel}
+                  onConfirm={() => removeMember(row)}
+                  onCancel={() => (confirmingMember = undefined)}
+                />
+              {/await}
             {/snippet}
           </DataTable>
         {/if}

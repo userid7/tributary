@@ -1,9 +1,11 @@
 <script>
+  import { tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Input from '../ui/Input.svelte'
   import Select from '../ui/Select.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import StatusLozenge from './StatusLozenge.svelte'
+  import { refocus, focusMoved } from '../app/focus.js'
   import { ts as t } from '../app/strings/ticketSettings.js'
 
   // The statuses of a space (SPEC 17.1): reorder with Move up and Move down, edit the name and
@@ -22,6 +24,8 @@
   let newCategory = $state('todo')
   let newError = $state(undefined)
 
+  let list = $state(null)
+  const rowButton = (row, n) => row.querySelectorAll('.actions button')[n]
   const categoryOptions = Object.entries(t.categories).map(([value, label]) => ({ value, label }))
 
   async function run(action) {
@@ -34,16 +38,38 @@
     return res.ok
   }
 
-  function startEdit(s) {
+  async function shift(e, s, delta) {
+    const row = e.currentTarget.closest('li')
+    await run(() => onmove(s, delta))
+    focusMoved(row, delta)
+  }
+
+  async function startEdit(e, s) {
+    const row = e.currentTarget.closest('li')
     editing = s.id
     editName = s.name
     editCategory = s.category
     deleting = null
+    await tick()
+    row.querySelector('.strip input')?.focus()
   }
 
-  async function saveEdit(s) {
+  // Closing a strip puts focus back on the button that opened it (2 Edit, 3 Delete).
+  function closeStrip(e, n) {
+    const row = e.target.closest('li')
+    editing = deleting = null
+    refocus(() => rowButton(row, n))
+  }
+
+  async function saveEdit(e, s) {
+    e.preventDefault()
+    const form = e.target
     if (!editName.trim()) return void (alert = { title: t.failTitle, message: t.nameMissing })
-    if (await run(() => onedit(s, { name: editName.trim(), category: editCategory }))) editing = null
+    if (await run(() => onedit(s, { name: editName.trim(), category: editCategory }))) {
+      const row = form.closest('li')
+      editing = null
+      refocus(() => rowButton(row, 2))
+    } else refocus(() => form.querySelector('input'))
   }
 
   function startDelete(s) {
@@ -56,37 +82,40 @@
 
   async function confirmDelete(s) {
     if (await run(() => ondelete(s, Number(moveTo)))) deleting = null
+    refocus(() => list)
   }
 
   async function add(e) {
     e.preventDefault()
     newError = newName.trim() ? undefined : t.nameMissing
     if (newError) return
+    const form = e.target
     if (await run(() => onadd(newName.trim(), newCategory))) newName = ''
+    refocus(() => form.querySelector('input'))
   }
 </script>
 
 <div class="manager">
   {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
-  <ol class="list" aria-label={t.statuses}>
+  <ol class="list" aria-label={t.statuses} tabindex="-1" bind:this={list}>
     {#each statuses as s, i (s.id)}
       <li class="row">
         <div class="line">
           <StatusLozenge name={s.name} category={s.category} />
           <span class="cat">{t.categories[s.category]}</span>
           <span class="actions">
-            <Button size="mini" variant="ghost" disabled={i === 0 || busy} onclick={() => run(() => onmove(s, -1))}>{t.up}<span class="sr"> {s.name}</span></Button>
-            <Button size="mini" variant="ghost" disabled={i === statuses.length - 1 || busy} onclick={() => run(() => onmove(s, 1))}>{t.down}<span class="sr"> {s.name}</span></Button>
-            <Button size="mini" variant="ghost" onclick={() => startEdit(s)}>{t.rename}<span class="sr"> {s.name}</span></Button>
+            <Button size="mini" variant="ghost" disabled={i === 0 || busy} onclick={(e) => shift(e, s, -1)}>{t.up}<span class="sr"> {s.name}</span></Button>
+            <Button size="mini" variant="ghost" disabled={i === statuses.length - 1 || busy} onclick={(e) => shift(e, s, 1)}>{t.down}<span class="sr"> {s.name}</span></Button>
+            <Button size="mini" variant="ghost" onclick={(e) => startEdit(e, s)}>{t.rename}<span class="sr"> {s.name}</span></Button>
             <Button size="mini" variant="ghost" disabled={statuses.length < 2} onclick={() => startDelete(s)}>{t.delete}<span class="sr"> {s.name}</span></Button>
           </span>
         </div>
         {#if editing === s.id}
-          <form class="strip" onsubmit={(e) => (e.preventDefault(), saveEdit(s))}>
+          <form class="strip" onsubmit={(e) => saveEdit(e, s)}>
             <Input label={t.name} bind:value={editName} />
             <Select label={t.category} options={categoryOptions} value={editCategory} onchange={(e) => (editCategory = e.currentTarget.value)} />
             <Button type="submit" variant="primary" loading={busy}>{busy ? t.saving : t.save}</Button>
-            <Button variant="ghost" onclick={() => (editing = null)}>{t.cancel}</Button>
+            <Button variant="ghost" onclick={(e) => closeStrip(e, 2)}>{t.cancel}</Button>
           </form>
         {/if}
         {#if deleting === s.id}
@@ -94,7 +123,7 @@
             <p class="msg">{t.deleteMessage(s.name)}</p>
             <Select label={t.moveTo} options={statuses.filter((o) => o.id !== s.id).map((o) => ({ value: String(o.id), label: o.name }))} value={moveTo} onchange={(e) => (moveTo = e.currentTarget.value)} />
             <Button variant="destructive" loading={busy} onclick={() => confirmDelete(s)}>{t.deleteConfirm}</Button>
-            <Button variant="ghost" onclick={() => (deleting = null)}>{t.cancel}</Button>
+            <Button variant="ghost" onclick={(e) => closeStrip(e, 3)}>{t.cancel}</Button>
           </div>
         {/if}
       </li>
@@ -171,6 +200,12 @@
     flex-basis: 100%;
     margin: 0;
     font-size: var(--t-ui);
+  }
+
+  @media (pointer: coarse) {
+    .actions :global(.btn) {
+      min-width: var(--touch-target);
+    }
   }
 
   .sr {

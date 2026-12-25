@@ -305,7 +305,11 @@ describe('Admin User detail', () => {
     })
     render(App)
     await screen.findByRole('heading', { name: 'Bob Builder' })
-    await fireEvent.click(screen.getByRole('button', { name: 'Make a sign-in link' }))
+    const make = screen.getByRole('button', { name: 'Make a sign-in link' })
+    make.focus()
+    await fireEvent.click(make)
+    make.disabled = false
+    make.blur() // a browser drops focus when the busy button disables; happy-dom does not
     const reveal = await screen.findByRole('dialog', { name: 'Sign-in link' })
     expect(within(reveal).getByText('https://wiki.example.com/welcome/xyz789')).toBeTruthy()
     expect(within(reveal).getByText(/The link works once and expires in 7 days\./)).toBeTruthy()
@@ -313,6 +317,7 @@ describe('Admin User detail', () => {
     expect(within(reveal).getByRole('button', { name: 'Copy link' })).toBeTruthy()
     await fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('https://wiki.example.com/welcome/xyz789')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(make))
   })
 
   it('offers no sign-in link for a deactivated user, and shows the server message when it is refused', async () => {
@@ -389,7 +394,9 @@ describe('Admin User detail', () => {
     render(App)
     await screen.findByRole('heading', { name: 'Bob Builder' })
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    const reset = screen.getByRole('button', { name: 'Reset password' })
+    reset.focus()
+    await fireEvent.click(reset)
     const confirm = await screen.findByRole('dialog', { name: 'Reset password' })
     expect(within(confirm).getByText(/End Bob Builder's open sessions/)).toBeTruthy()
 
@@ -401,6 +408,7 @@ describe('Admin User detail', () => {
 
     await fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('reset-once-secret-abc')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(reset))
   })
 
   it('deactivates with ConfirmDialog, reactivates, and toggles site admin with revoke confirm', async () => {
@@ -429,11 +437,13 @@ describe('Admin User detail', () => {
     await screen.findByRole('heading', { name: 'Bob Builder' })
 
     // Deactivate with ConfirmDialog updates status in place.
+    screen.getByRole('button', { name: 'Deactivate user' }).focus()
     await fireEvent.click(screen.getByRole('button', { name: 'Deactivate user' }))
     const deactDialog = await screen.findByRole('dialog', { name: 'Deactivate user' })
     await fireEvent.click(within(deactDialog).getByRole('button', { name: 'Deactivate user' }))
     expect(await screen.findByRole('button', { name: 'Reactivate user' })).toBeTruthy()
     expect(screen.getByText('Deactivated')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reactivate user' })))
 
     // Reactivate updates status back in place.
     await fireEvent.click(screen.getByRole('button', { name: 'Reactivate user' }))
@@ -443,8 +453,12 @@ describe('Admin User detail', () => {
     // Granting site admin applies immediately.
     const adminSwitch = screen.getByRole('switch', { name: 'Site admin' })
     expect(adminSwitch.getAttribute('aria-checked')).toBe('false')
+    adminSwitch.focus()
     await fireEvent.click(adminSwitch)
+    // Never disabled for being busy: a browser would drop focus from it (F4).
+    expect(adminSwitch.disabled).toBe(false)
     await waitFor(() => expect(adminSwitch.getAttribute('aria-checked')).toBe('true'))
+    expect(document.activeElement).toBe(adminSwitch)
 
     // Revoking site admin asks for confirmation; Cancel keeps it On.
     await fireEvent.click(adminSwitch)
@@ -460,6 +474,7 @@ describe('Admin User detail', () => {
     const revokeAgain = await screen.findByRole('dialog', { name: 'Remove site admin access' })
     await fireEvent.click(within(revokeAgain).getByRole('button', { name: 'Remove site admin' }))
     await waitFor(() => expect(adminSwitch.getAttribute('aria-checked')).toBe('false'))
+    expect(document.activeElement).toBe(adminSwitch)
   })
 
   it('disables own site admin switch and deactivate button with aria-describedby pointing to guard note', async () => {

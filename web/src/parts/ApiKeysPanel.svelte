@@ -38,7 +38,7 @@
   <div class="top">
     <h2 id="api-keys-heading" class="heading">{t.heading}</h2>
     {#if status === 'ready' && tokens.length > 0}
-      <Button variant="primary" onclick={onconnect}>{t.connect}</Button>
+      <Button onclick={onconnect}>{t.connect}</Button>
     {/if}
   </div>
 
@@ -52,7 +52,7 @@
     <EmptyState
       title={t.emptyTitle}
       cause={t.empty}
-      action={{ label: t.connect, variant: 'primary', onclick: onconnect }}
+      action={{ label: t.connect, onclick: onconnect }}
     />
   {:else}
     {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}

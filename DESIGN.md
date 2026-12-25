@@ -622,8 +622,8 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 ### 5.20 Audit log
 
 - **Filters:** Event, Actor (text), Space (site-wide only), From and To dates, and a ghost "Clear filters".
-- **Columns:** When (exact time, never relative); Actor (initials, name, key mark whose tooltip adds the agent's own client name and version; "Unknown" and "Command line" muted with no avatar); Event (a plain label over the action code in Mono); Space (site-wide only); Target; Change (one-line summary); IP address (Mono, "Local" for the CLI).
-- The event label is a disclosure that opens a panel across the row: exact time, IP, made through (web app, API key or command line), and a Field / Before / After grid using `<del>` and `<ins>`. Same in Site admin and Space settings.
+- **Columns:** When (relative time with the exact time in `title`, §5.16a); Actor (initials, name, key mark whose tooltip adds the agent's own client name and version; "Unknown" and "Command line" muted with no avatar); Event (a plain label over the action code in Mono); Space (site-wide only); Target; Change (one-line summary); IP address (Mono, "Local" for the CLI).
+- The event label is a disclosure that opens a panel across the row: exact local time (§5.3, "Dec 25, 2026, 12:42 PM", with the ISO string in `datetime` and `title`), IP, made through (web app, API key or command line), and a Field / Before / After grid using `<del>` and `<ins>`. Same in Site admin and Space settings.
 - **Empty cells (polish round, review3 r9):** a cell with no value (Space, Target, Change, IP address) shows nothing, never the word "None"; screen readers get "none" (a visually hidden span). The details panel leaves out the IP address row when there is no address.
 - Newest first, "Load older events" below, "That's every event." at the end. Read-only, no row actions.
 - **Width (fix round 5):** the table uses the whole main column (no 720 px limit). The Actor cell has the person on one line and the key mark with its name on the next. Text wraps between words; only a single token wider than its column (a path, an IPv6 address) breaks. An event with no plain label shows its code once. From 640 to 1279 px the IP address column is left out (it is in the details panel) and cells are tighter, so there is no sideways scroll from 1024 px up.
@@ -725,8 +725,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 
 **Notifications settings** (`/profile/notifications`, a row under Your account).
 - h1 "Notifications" and "How Tributary tells you about mentions, replies and changes to pages you watch."
-- **Email:** a Switch (§5.21) "Email me about unread notifications", with the hint "At most one email every 5 minutes, listing what's still unread, mentions first. Sent to <email>. Applies at once." It has no save button; after a change, "Saved." and what it means ("You'll get emails about unread notifications." or "No more emails. Your inbox still fills up."). A failed save puts the switch back and says "Not saved, so the switch is back where it was. Check your connection and try again."
-- **No mail server** (`TRIB_SMTP_URL` unset): the switch is disabled and a NOTE says "This wiki can't send email yet, because no mail server is set up. A site admin can add one with TRIB_SMTP_URL. The bell and your inbox work without it." **No email address** on the profile: disabled, with the NOTE "Your profile has no email address. Add one in Profile to get these emails."
+- **Email** notifications are a later phase (SPEC): the screen shows the watched pages list only.
 - **Watched pages:** h2 with the count, the hint "You watch a page when you create it, edit it or comment on it. You get a notification when someone else edits or comments.", then a bordered list: page title (an `--action` link) over the space name, and a ghost mini **Unwatch** ("Unwatch <title>" for screen readers). Unwatching removes the row and shows a toast "Stopped watching <title>." with the action **Watch again**.
 
 ### 5.24a Writing extras: templates, comments on selected text, taking a page out (growth round, 2026-12-25)
@@ -906,7 +905,6 @@ Every list and every data view has three states written out. Each one names the 
 | Upload in the editor | n/a | "Uploading <name>, 0.6 of 1.0 MB" in place | "Couldn't upload <name>. Check your connection and try again. Nothing else in the page is lost." + Try again, Remove; too large as above |
 | Mention picker | "No one called "<text>". Check the spelling, or keep typing." | "Finding people…" after 300 ms | "Couldn't load people. Keep typing to try again, or finish the name yourself." |
 | Watched pages | "You're not watching any pages. Press Watch on a page, or edit or comment on it, to get notified when it changes." | "Loading watched pages…" | "Couldn't load your watched pages. Reload the page, or check that the server is running." + Load watched pages again |
-| Email notifications switch | No mail server: disabled + NOTE naming TRIB_SMTP_URL. No email address: disabled + NOTE pointing to Profile | n/a (applies at once, then "Saved.") | "Not saved, so the switch is back where it was. Check your connection and try again." |
 | Backlinks | Section hidden when empty | n/a | n/a |
 | Mentioned in | Section hidden when empty | "Linking…" on the button | "Couldn't link mention. Check your connection and try again." / conflict toast asking to reload |
 | Space you can't see | 404: "This page doesn't exist, or you don't have access to it." | n/a | n/a |
