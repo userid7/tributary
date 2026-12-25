@@ -1,0 +1,1 @@
+import{$ as e,d as t,lt as n}from"./index-CNfWYnhW.js";var r=n({path:``,text:``});function i(n){r.path=e(()=>t.path),r.text=n??``}export{i as n,r as t};

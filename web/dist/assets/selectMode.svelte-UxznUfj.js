@@ -1,0 +1,1 @@
+import{lt as e}from"./index-CNfWYnhW.js";var t=e({can:!1,on:!1});export{t};

@@ -1,1 +1,0 @@
-import{lt as e}from"./index-CRRqfRne.js";var t=e({on:!1});if(typeof matchMedia==`function`){let e=matchMedia(`(max-width: 799px)`);t.on=e.matches,e.addEventListener?.(`change`,e=>t.on=e.matches)}export{t};
