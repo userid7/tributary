@@ -65,7 +65,6 @@
     <Loading variant="rows" label={t.loading} delay={loadingDelay} />
   {:else if status === 'error'}
     <ErrorState
-      title={t.errorTitle}
       cause={t.error}
       action={onretry ? { label: t.retry, onclick: onretry } : undefined}
     />

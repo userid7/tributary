@@ -22,7 +22,6 @@ export const search = {
   noMatch: (q) => `No results for "${q}". Try fewer words.`,
   noMatchInSpace: (q) => `No results for "${q}". Try fewer words, or search all spaces.`,
   searchAllSpaces: 'Search all spaces',
-  errorTitle: 'Search failed.',
   error: 'Search failed. Your query is kept, try again.',
   retry: 'Try again',
   searchInstead: (q) => `Search for ${q} instead?`,

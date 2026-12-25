@@ -1,5 +1,7 @@
 <script>
   import SearchSnippet from './SearchSnippet.svelte'
+  import TicketKey from './TicketKey.svelte'
+  import TicketTypeIcon from './TicketTypeIcon.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { search as t } from '../app/strings/search.js'
@@ -21,7 +23,7 @@
     </div>
   {:else if status === 'error'}
     <div class="state">
-      <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: onretry }} />
+      <ErrorState cause={t.error} action={{ label: t.retry, onclick: onretry }} />
     </div>
   {:else if results.length === 0}
     <p class="empty">{t.noMatch(query.trim())}</p>
@@ -31,11 +33,14 @@
         <li>
           <a
             class="item"
-            href={`/s/${encodeURIComponent(hit.space.key)}/p/${hit.id}-${hit.slug}`}
+            href={`/s/${encodeURIComponent(hit.space.key)}/${hit.ticket ? `t/${hit.ticket.number}` : `p/${hit.id}-${hit.slug}`}`}
             onclick={onselect}
           >
             <span class="top">
-              <span class="title"><SearchSnippet text={hit.title} ranges={hit.title_ranges} /></span>
+              <span class="title">
+                {#if hit.ticket}<span class="ticket"><TicketTypeIcon type={hit.ticket.type} /><TicketKey ticketKey={hit.ticket.key} /></span>{/if}
+                <SearchSnippet text={hit.title} ranges={hit.title_ranges} />
+              </span>
               <span class="space">{hit.space.name}</span>
             </span>
             {#if hit.snippet?.text}
@@ -118,6 +123,13 @@
     font-weight: 600;
     color: var(--ink);
     overflow-wrap: anywhere;
+  }
+
+  .ticket {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    margin-right: var(--s-1);
   }
 
   .space {
