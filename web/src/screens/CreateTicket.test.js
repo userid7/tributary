@@ -91,6 +91,7 @@ describe('Create ticket', { timeout: 90000 }, () => {
     open('/s/eng/tickets')
     await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
+    expect(dialog.parentElement.getAttribute('data-sheet')).toBe('true') // full screen under 800 px (DESIGN 7.1 P11)
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText(/^Title/)))
     await editorSurface()
     expect(within(dialog).getByRole('textbox', { name: 'Description' })).toBeTruthy()
