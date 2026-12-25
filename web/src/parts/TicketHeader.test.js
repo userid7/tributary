@@ -2,10 +2,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { readFileSync } from 'node:fs'
 import TicketHeader from './TicketHeader.svelte'
+import { stacked } from '../app/ticketNarrow.svelte.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
   delete document.documentElement.dataset.theme
+  stacked.on = false
 })
 
 const props = (over = {}) => ({
@@ -19,11 +21,13 @@ const props = (over = {}) => ({
 })
 
 describe('TicketHeader More menu', () => {
-  it('holds Download Markdown, a real download of the ticket note, and Print or save as PDF', async () => {
+  it('holds History, Download Markdown (a real download of the ticket note), Print, and Move to trash last as danger', async () => {
     render(TicketHeader, props())
     await fireEvent.click(screen.getByRole('button', { name: 'More' }))
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent.trim())).toEqual(['Download Markdown', 'Print or save as PDF'])
+    expect(items.map((i) => i.textContent.trim())).toEqual(['History', 'Download Markdown', 'Print or save as PDF', 'Move to trash'])
+    expect(items.at(-1).dataset.danger).toBe('true')
+    expect(screen.getByRole('menuitem', { name: 'History' }).getAttribute('href')).toBe('/s/eng/p/7-login-fails/history')
     const link = screen.getByRole('menuitem', { name: 'Download Markdown' })
     expect(link.getAttribute('href')).toBe('/api/spaces/eng/tickets/42/markdown')
     expect(link.hasAttribute('download')).toBe(true)
@@ -43,6 +47,16 @@ describe('TicketHeader More menu', () => {
     expect(screen.getByRole('button', { name: 'More' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull()
+  })
+
+  it('under 1024 px the status leads the action row and Watch moves into More', async () => {
+    stacked.on = true
+    render(TicketHeader, props({ ticket: { key: 'ENG-42', type: 'bug', number: 42, parent: null, status: { id: 1, name: 'To do', category: 'todo' } } }))
+    expect(screen.getByText('To do')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Watch' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copy key ENG-42' })).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect((await screen.findAllByRole('menuitem'))[0].textContent.trim()).toBe('Watch')
   })
 
   it('prints in the light theme and puts the person theme back afterwards', () => {

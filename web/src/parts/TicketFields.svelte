@@ -1,11 +1,13 @@
 <script>
+  import { flushSync } from 'svelte'
+  import Button from '../ui/Button.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Input from '../ui/Input.svelte'
   import Select from '../ui/Select.svelte'
   import Tag from '../ui/Tag.svelte'
   import FieldRow from './FieldRow.svelte'
-  import StatusPicker from './StatusPicker.svelte'
-  import StatusLozenge from './StatusLozenge.svelte'
+  import TicketStatus from './TicketStatus.svelte'
+  import { stacked } from '../app/ticketNarrow.svelte.js'
   import AssigneePicker from './AssigneePicker.svelte'
   import EpicPicker from './EpicPicker.svelte'
   import SprintPicker from './SprintPicker.svelte'
@@ -26,7 +28,13 @@
   let draft = $state('')
   let saving = $state(null)
   let errors = $state({})
-  let pending = $state(null) // the status name chosen and still saving
+  let more = $state(false) // Reporter, Type and the empty fields are open (DESIGN 7.1 S9)
+  let printing = $state(false) // paper shows every field
+  let open = $derived(more || printing)
+  const isSet = (f) => f.value != null && f.value !== ''
+  let custom = $derived((ticket.fields ?? []).filter((f) => open || isSet(f)))
+  let folded = $derived(2 + [ticket.points == null, !ticket.labels.length, !ticket.due].filter(Boolean).length + (ticket.fields ?? []).filter((f) => !isSet(f)).length)
+  const uid = $props.id()
   let epics = $state({ status: 'loading', rows: [] })
   let sprints = $state({ status: 'loading', rows: [] })
 
@@ -61,12 +69,6 @@
     saving = null
     if (!res.ok) errors[field] = res.message
     return res.ok
-  }
-
-  async function pickStatus(id) {
-    pending = statuses.find((s) => s.id === id)
-    await save('status', { status_id: id })
-    pending = null
   }
 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -105,16 +107,12 @@
   {/if}
 {/snippet}
 
-<section class="panel" aria-label={t.heading}>
-  <div class="status">
-    {#if canEdit && statuses.length}
-      <StatusPicker status={ticket.status} {statuses} pending={pending ?? undefined} onpick={pickStatus} />
-      {#if saving === 'status'}<span class="saving" role="status">{t.saving}</span>{/if}
-    {:else}
-      <StatusLozenge name={ticket.status.name} category={ticket.status.category} />
-    {/if}
-    {#if errors.status}<p class="error" role="alert">{errors.status}</p>{/if}
-  </div>
+<svelte:window onbeforeprint={() => flushSync(() => (printing = true))} onafterprint={() => (printing = false)} />
+
+<section class="panel" id={`fields-${uid}`} aria-label={t.heading}>
+  {#if !stacked.on}
+    <div class="status"><TicketStatus {ticket} {statuses} {canEdit} {onpatch} /></div>
+  {/if}
 
   <dl class="grid">
     <FieldRow label={t.assignee} {canEdit} editing={editing === 'assignee'} saving={saving === 'assignee'} error={errors.assignee} commitOn="none" onedit={() => begin('assignee')} oncancel={cancel}>
@@ -126,21 +124,25 @@
       {/snippet}
     </FieldRow>
 
-    <FieldRow label={t.reporter}>
-      {#snippet view()}
-        {#if ticket.reporter}<Avatar name={ticket.reporter.display_name} decorative /> <span>{ticket.reporter.display_name}</span>{:else}<span class="muted">{t.unassigned}</span>{/if}
-      {/snippet}
-    </FieldRow>
+    {#if open}
+      <FieldRow label={t.reporter}>
+        {#snippet view()}
+          {#if ticket.reporter}<Avatar name={ticket.reporter.display_name} decorative /> <span>{ticket.reporter.display_name}</span>{:else}<span class="muted">{t.unassigned}</span>{/if}
+        {/snippet}
+      </FieldRow>
+    {/if}
 
     <FieldRow label={t.priority} {canEdit} editing={editing === 'priority'} saving={saving === 'priority'} error={errors.priority} commitOn="none" onedit={() => begin('priority')} oncancel={cancel}>
       {#snippet view()}<PriorityIcon priority={ticket.priority} decorative /> <span>{priorityName(ticket.priority)}</span>{/snippet}
       {#snippet editor()}<Select label={t.priority} options={priorityOptions} value={ticket.priority} onchange={select('priority')} />{/snippet}
     </FieldRow>
 
-    <FieldRow label={t.type} {canEdit} editing={editing === 'type'} saving={saving === 'type'} error={errors.type} commitOn="none" onedit={() => begin('type')} oncancel={cancel}>
-      {#snippet view()}<TicketTypeIcon type={ticket.type} decorative /> <span>{typeName(ticket.type)}</span>{/snippet}
-      {#snippet editor()}<Select label={t.type} options={typeOptions} value={ticket.type} onchange={select('type')} />{/snippet}
-    </FieldRow>
+    {#if open}
+      <FieldRow label={t.type} {canEdit} editing={editing === 'type'} saving={saving === 'type'} error={errors.type} commitOn="none" onedit={() => begin('type')} oncancel={cancel}>
+        {#snippet view()}<TicketTypeIcon type={ticket.type} decorative /> <span>{typeName(ticket.type)}</span>{/snippet}
+        {#snippet editor()}<Select label={t.type} options={typeOptions} value={ticket.type} onchange={select('type')} />{/snippet}
+      </FieldRow>
+    {/if}
 
     <FieldRow label={pt.sprint} {canEdit} editing={editing === 'sprint'} saving={saving === 'sprint'} error={errors.sprint} commitOn="none" onedit={() => lookup('sprint')} oncancel={cancel}>
       {#snippet view()}{#if ticket.sprint}<a href={`/s/${encodeURIComponent(spaceKey)}/tickets/sprints/${ticket.sprint}`}>{ticket.sprint_name}</a>{:else}<span class="muted">{pt.noSprint}</span>{/if}{/snippet}
@@ -165,25 +167,35 @@
       </FieldRow>
     {/if}
 
-    <FieldRow label={t.points} {canEdit} editing={editing === 'points'} saving={saving === 'points'} error={errors.points} onedit={() => begin('points', ticket.points == null ? '' : String(ticket.points))} oncancel={cancel} oncommit={() => commit('points')}>
-      {#snippet view()}{#if ticket.points != null}<span class="points">{ticket.points}</span>{:else}<span class="muted">{t.noPoints}</span>{/if}{/snippet}
-      {#snippet editor()}<Input label={t.points} bind:value={draft} />{/snippet}
-    </FieldRow>
+    {#if open || ticket.points != null}
+      <FieldRow label={t.points} {canEdit} editing={editing === 'points'} saving={saving === 'points'} error={errors.points} onedit={() => begin('points', ticket.points == null ? '' : String(ticket.points))} oncancel={cancel} oncommit={() => commit('points')}>
+        {#snippet view()}{#if ticket.points != null}<span class="points">{ticket.points}</span>{:else}<span class="muted">{t.noPoints}</span>{/if}{/snippet}
+        {#snippet editor()}<Input label={t.points} bind:value={draft} />{/snippet}
+      </FieldRow>
+    {/if}
 
-    <FieldRow label={t.labels} {canEdit} editing={editing === 'labels'} saving={saving === 'labels'} error={errors.labels} onedit={() => begin('labels', ticket.labels.join(' '))} oncancel={cancel} oncommit={() => commit('labels')}>
-      {#snippet view()}{#if ticket.labels.length}<span class="tags">{#each ticket.labels as l (l)}<Tag text={l} />{/each}</span>{:else}<span class="muted">{t.noLabels}</span>{/if}{/snippet}
-      {#snippet editor()}<Input label={t.labels} hint={t.labelsHint} bind:value={draft} />{/snippet}
-    </FieldRow>
+    {#if open || ticket.labels.length}
+      <FieldRow label={t.labels} {canEdit} editing={editing === 'labels'} saving={saving === 'labels'} error={errors.labels} onedit={() => begin('labels', ticket.labels.join(' '))} oncancel={cancel} oncommit={() => commit('labels')}>
+        {#snippet view()}{#if ticket.labels.length}<span class="tags">{#each ticket.labels as l (l)}<Tag text={l} />{/each}</span>{:else}<span class="muted">{t.noLabels}</span>{/if}{/snippet}
+        {#snippet editor()}<Input label={t.labels} hint={t.labelsHint} bind:value={draft} />{/snippet}
+      </FieldRow>
+    {/if}
 
-    <FieldRow label={t.due} {canEdit} editing={editing === 'due'} saving={saving === 'due'} error={errors.due} onedit={() => begin('due', ticket.due ?? '')} oncancel={cancel} oncommit={() => commit('due')}>
-      {#snippet view()}{#if ticket.due}<span class="due" data-overdue={overdue ? 'true' : undefined}>{overdue ? t.overdue(dateText(ticket.due)) : dateText(ticket.due)}</span>{:else}<span class="muted">{t.noDue}</span>{/if}{/snippet}
-      {#snippet editor()}<Input label={t.due} type="date" bind:value={draft} />{/snippet}
-    </FieldRow>
+    {#if open || ticket.due}
+      <FieldRow label={t.due} {canEdit} editing={editing === 'due'} saving={saving === 'due'} error={errors.due} onedit={() => begin('due', ticket.due ?? '')} oncancel={cancel} oncommit={() => commit('due')}>
+        {#snippet view()}{#if ticket.due}<span class="due" data-overdue={overdue ? 'true' : undefined}>{overdue ? t.overdue(dateText(ticket.due)) : dateText(ticket.due)}</span>{:else}<span class="muted">{t.noDue}</span>{/if}{/snippet}
+        {#snippet editor()}<Input label={t.due} type="date" bind:value={draft} />{/snippet}
+      </FieldRow>
+    {/if}
   </dl>
 
   {#if ticket.fields?.length}
-    <div class="custom"><CustomFieldRows fields={ticket.fields} {canEdit} {spaceKey} {me} {onpatch} /></div>
+    <!-- Kept mounted while every field is folded, so a row's error is not lost. -->
+    <div class="custom" hidden={!custom.length}><CustomFieldRows fields={custom} {canEdit} {spaceKey} {me} {onpatch} /></div>
   {/if}
+  <div class="fold">
+    <Button variant="ghost" size="mini" aria-expanded={more ? 'true' : 'false'} aria-controls={`fields-${uid}`} onclick={() => (more = !more)}>{t.more(folded)}</Button>
+  </div>
 </section>
 
 <style>
@@ -198,10 +210,6 @@
   }
 
   .status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-2);
     padding-bottom: var(--s-3);
     border-bottom: 1px solid var(--line);
   }
@@ -218,13 +226,8 @@
     border-top: 1px solid var(--line);
   }
 
-  .muted,
-  .saving {
+  .muted {
     color: var(--ink-muted);
-  }
-
-  .saving {
-    font-size: var(--t-small);
   }
 
   .points {
@@ -247,11 +250,12 @@
     color: var(--del-ink);
   }
 
-  .error {
-    flex-basis: 100%;
-    margin: 0;
-    color: var(--del-ink);
-    font-size: var(--t-small);
-    line-height: var(--t-small-lh);
+  /* Phone: no box, a hairline above and below (DESIGN 7.1 P4). */
+  @media (max-width: 1023px) {
+    .panel {
+      padding: var(--s-2) 0;
+      border-width: 1px 0;
+      border-radius: 0;
+    }
   }
 </style>

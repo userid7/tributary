@@ -134,6 +134,14 @@
     line-height: var(--t-small-lh);
   }
 
+  @media (max-width: 1023px) {
+    .row {
+      grid-template-columns: var(--field-label-w-phone) minmax(0, 1fr);
+      align-items: center;
+      min-height: var(--touch-target);
+    }
+  }
+
   @media (pointer: coarse) {
     .edit {
       min-height: var(--touch-target);

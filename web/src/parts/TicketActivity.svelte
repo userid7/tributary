@@ -1,6 +1,7 @@
 <script>
   import Avatar from '../ui/Avatar.svelte'
   import Loading from '../ui/Loading.svelte'
+  import Button from '../ui/Button.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
   import { activity as t } from '../app/strings/ticketView.js'
 
@@ -8,6 +9,10 @@
   // line, newest first. `items` come from `mergeActivity`; `status` is loading, ready or partial (the
   // versions or comments could not be read, so only some sources are shown).
   let { items, status = 'ready' } = $props()
+
+  const uid = $props.id()
+  let all = $state(false)
+  let shown = $derived(all ? items : items.slice(0, 3)) // the newest three (DESIGN 7.1 P5)
 
   let Marker = $state(null)
   $effect(() => {
@@ -24,8 +29,8 @@
   {#if items.length === 0 && status !== 'loading'}
     <p class="note">{t.empty}</p>
   {:else}
-    <ol class="list">
-      {#each items as item (item.id)}
+    <ol class="list" id={`activity-${uid}`}>
+      {#each shown as item (item.id)}
         <li class="item" data-kind={item.kind}>
           <Avatar name={item.who} decorative />
           <p class="text">
@@ -37,6 +42,11 @@
         </li>
       {/each}
     </ol>
+    {#if items.length > 3}
+      <div>
+        <Button variant="ghost" size="mini" aria-expanded={all ? 'true' : 'false'} aria-controls={`activity-${uid}`} onclick={() => (all = !all)}>{t.showAll(items.length)}</Button>
+      </div>
+    {/if}
   {/if}
 </section>
 

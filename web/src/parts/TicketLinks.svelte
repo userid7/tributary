@@ -5,6 +5,7 @@
   import StatusLozenge from './StatusLozenge.svelte'
   import TicketLinkPicker from './TicketLinkPicker.svelte'
   import Button from '../ui/Button.svelte'
+  import Icon from '../ui/Icon.svelte'
   import { api } from '../app/api.js'
   import { ticketPath } from '../app/tickets.js'
   import { links as t } from '../app/strings/ticketLinks.js'
@@ -52,16 +53,14 @@
 <section class="links" aria-labelledby="links-heading">
   <div class="head" bind:this={head}>
     <h2 id="links-heading" class="heading">{t.heading}</h2>
-    {#if canEdit && !adding}<Button size="mini" onclick={() => (adding = true)}>{t.add}</Button>{/if}
+    {#if groups.length === 0}<span class="empty">{t.none}</span>{/if}
+    {#if canEdit && !adding}<span class="add"><Button size="mini" variant="ghost" onclick={() => (adding = true)}><Icon name="plus" size={12} />{t.add}</Button></span>{/if}
   </div>
   {#if adding}
     <TicketLinkPicker {spaceKey} ticketKey={ticket.key} onpick={add} onclose={close} />
   {/if}
   {#if message}<p class="error" role="alert">{message}</p>{/if}
-  {#if groups.length === 0}
-    <p class="empty">{t.none}</p>
-  {:else}
-    {#each groups as g (g.id)}
+  {#each groups as g (g.id)}
       <div class="group">
         <h3 class="phrase">{g.phrase}</h3>
         <ul class="list" aria-label={t.list(g.phrase)}>
@@ -78,8 +77,7 @@
           {/each}
         </ul>
       </div>
-    {/each}
-  {/if}
+  {/each}
 </section>
 
 <style>
@@ -92,8 +90,12 @@
   .head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--s-3);
+    min-height: var(--s-6);
+  }
+
+  .add {
+    margin-left: auto;
   }
 
   .heading {
@@ -119,7 +121,6 @@
   }
 
   .empty {
-    margin: 0;
     font-size: var(--t-ui);
     color: var(--ink-muted);
   }

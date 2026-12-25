@@ -48,7 +48,7 @@ describe('TicketLinks', () => {
 
   it('says there are no links, and viewers get no buttons', () => {
     const view = render(TicketLinks, { links: [], spaceKey: 'eng', ticket })
-    expect(screen.getByText('No links yet.')).toBeTruthy()
+    expect(screen.getByText('None yet.')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
     view.unmount()
     render(TicketLinks, { links, spaceKey: 'eng', ticket })

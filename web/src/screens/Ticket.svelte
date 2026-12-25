@@ -175,7 +175,7 @@
     {:else}
       <div class="layout ticket-view">
         <article class="ticket">
-          {#if TicketHead}<TicketHead {ticket} {page} spaceKey={params.key} {canEdit} onwatch={(next) => Object.assign(page, next)} ontrash={openDelete} />{/if}
+          {#if TicketHead}<TicketHead {ticket} {page} spaceKey={params.key} {canEdit} {statuses} onpatch={patchTicket} onwatch={(next) => Object.assign(page, next)} ontrash={openDelete} />{/if}
         </article>
         <aside class="side">
           {#if Fields}
@@ -199,11 +199,13 @@
           {:else}
             <p class="muted">{t.noText}</p>
           {/if}
-          {#if Subtasks && (ticket.type !== 'subtask')}
-            <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} canAdd={canEdit} onadd={() => openCreate({ key: ticket.key, title: page.title })} />
-          {/if}
-          {#if Children && ticket.type === 'epic'}<Children spaceKey={params.key} epicKey={ticket.key} />{/if}
-          {#if Links}<Links links={ticket.links} spaceKey={params.key} {ticket} {canEdit} onchange={linksChanged} />{/if}
+          <div class="related">
+            {#if Subtasks && (ticket.type !== 'subtask')}
+              <Subtasks subtasks={ticket.subtasks} spaceKey={params.key} canAdd={canEdit} onadd={() => openCreate({ key: ticket.key, title: page.title })} />
+            {/if}
+            {#if Children && ticket.type === 'epic'}<Children spaceKey={params.key} epicKey={ticket.key} />{/if}
+            {#if Links}<Links links={ticket.links} spaceKey={params.key} {ticket} {canEdit} onchange={linksChanged} />{/if}
+          </div>
           {#if AttachmentsPanel}
             <AttachmentsPanel
               spaceKey={params.key}
@@ -273,6 +275,28 @@
     flex-direction: column;
     gap: var(--s-6);
     min-width: 0;
+  }
+
+  .related {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+  }
+
+  /* The page's section gap, not the comments' own margin (DESIGN 7.1 S15). */
+  .body :global(.comments) {
+    margin-top: 0;
+    padding-top: var(--s-6);
+  }
+
+  @media (min-width: 640px) {
+    .body {
+      gap: var(--s-7);
+    }
+
+    .body :global(.comments) {
+      padding-top: var(--s-7);
+    }
   }
 
   .muted {
