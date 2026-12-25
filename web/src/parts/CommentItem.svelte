@@ -47,6 +47,8 @@
   let deleting = $state(false)
   let deleteError = $state('')
   let body = $state(null)
+  let row = $state(null)
+  let field = $state(null)
   let resolving = $state(false)
   let resolveError = $state('')
   let canResolve = $derived(Boolean(comment.anchor && onresolve && (resolvable || isMine)))
@@ -76,7 +78,7 @@
   let ds = $state.raw(null)
   const changed = () => draft !== (comment.markdown ?? '')
 
-  function startEdit() {
+  async function startEdit() {
     draft = comment.markdown ?? ''
     saveError = ''
     editing = true
@@ -91,12 +93,16 @@
           same: (d) => d.text === draft,
         })
       : null
+    await tick()
+    field?.focus()
   }
 
   function closeEdit() {
     editing = false
     ds?.stop()
     ds = null
+    // Focus goes back to the comment that changed, not to <body>.
+    tick().then(() => row?.focus())
   }
 
   // Cancel with a changed text asks first; the text stays as a draft.
@@ -109,8 +115,10 @@
 
   async function save() {
     if (saving) return
+    if (!changed()) return closeEdit() // nothing to save, so the comment is not marked "Edited"
     if (!draft.trim()) {
       saveError = t.emptyError
+      field?.focus()
       return
     }
     saving = true
@@ -120,7 +128,7 @@
     if (res?.ok) {
       ds?.done()
       ds = null
-      editing = false
+      closeEdit()
     }
     else saveError = res?.message || t.saveFailed
   }
@@ -152,7 +160,7 @@
     <p class="gone">{t.deleted}</p>
   </div>
 {:else}
-  <div class="item" id={`comment-${comment.id}`} tabindex="-1" data-highlighted={highlighted ? 'true' : undefined}>
+  <div class="item" bind:this={row} id={`comment-${comment.id}`} tabindex="-1" data-highlighted={highlighted ? 'true' : undefined}>
     <Avatar {name} size={30} decorative />
     <div class="main">
       <p class="head">
@@ -178,7 +186,7 @@
           {#if ds?.offered}
             <DraftNotice at={ds.offered.savedAt} onrestore={() => (draft = ds.restore().text)} ondiscard={() => ds.discard()} />
           {/if}
-          <Textarea label={t.editOwn} bind:value={draft} {onkeydown} oninput={() => ds?.mark()} readonly={saving} error={saveError || undefined} />
+          <Textarea label={t.editOwn} bind:value={draft} bind:element={field} {onkeydown} oninput={() => ds?.mark()} readonly={saving} error={saveError || undefined} />
           <div class="actions">
             <Button variant="secondary" size="mini" loading={saving} onclick={save}>{saving ? t.saving : t.save}</Button>
             <Button variant="ghost" size="mini" disabled={saving} onclick={cancelEdit}>{t.cancel}</Button>
@@ -286,6 +294,13 @@
 
   .edit .actions {
     margin-left: 0;
+  }
+
+  /* "Edit" is a short word: the button alone is 43 px wide on touch. */
+  @media (pointer: coarse) {
+    .actions > :global(button) {
+      min-width: var(--touch-target);
+    }
   }
 
   .ghost-avatar {

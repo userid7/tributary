@@ -54,9 +54,11 @@ export function applyTitle(path, status) {
   if (key) {
     const k = decodeURIComponent(key)
     space = spaceInfo(k)?.name
-    if (!space) loadSpaceInfo(k)
+    // Not on the space home: its sidebar asks once the space is known to be there, so a missing one is asked for once.
+    if (!space && !/^\/s\/[^/]+\/?$/.test(path)) loadSpaceInfo(k)
   }
   const mine = detail.path === path ? detail.text : ''
+  if (mine === false) return void (document.title = titleOf([t.notFound])) // a screen found nothing at this address
   // The title says what is shown: not found for Administration to others, Details to non space admins.
   let shown = session.user?.is_site_admin === false && path.startsWith('/admin') ? '/-' : path
   const role = key && spaceInfo(decodeURIComponent(key))?.role

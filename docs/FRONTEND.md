@@ -822,3 +822,10 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Audit words.** `strings/audit.js` holds the filters and states; labels and formatting for the lazy table are in `strings/auditTable.js`. A new audit code on the server needs a label there.
 - The tab title (`app/title.svelte.js`) follows what is shown: not found under `/admin` for non-admins, the Details title under `settings/*` for people who are not space admins.
 
+
+### Built (gate sweep: pages, Home, Search, shared header)
+
+- **Focus after a change (TRIB-105).** `CommentItem` focuses its textarea when editing opens and the comment when it closes; an empty post or save focuses the field, and saving unchanged text sends nothing. `RecentChanges` focuses the first new row after Show older changes. Choosing a page in the phone drawer replaces the screen, so `PageTree` waits for the new `main h1` and focuses it.
+- **After saving.** `app/afterSave.js` (loaded at that moment, in no first load) holds the "Saved as vN." and "Created <title>." toasts and the mention warning's data.
+- **Not found.** A screen calls `setDetail(false)` to give the tab "Page not found". On the space home the sidebar waits for the space's answer and the title does not ask by itself, so a missing space is asked for once.
+- **Touch.** Header wordmark, breadcrumb links, ticket key links and search result titles carry a 44 px `::after` hit area on `pointer: coarse`; `ui/Tabs` tabs are at least 44 px wide.

@@ -63,6 +63,7 @@ describe('Search screen (/search)', () => {
 
     render(App)
     expect(await screen.findByText('Search failed. Your query is kept, try again.')).toBeTruthy()
+    expect(document.body.textContent.match(/Search failed/g)).toHaveLength(1)
     const input = screen.getByRole('searchbox', { name: 'Search query' })
     expect(input.value).toBe('deploy')
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))

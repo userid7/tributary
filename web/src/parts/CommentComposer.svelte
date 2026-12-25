@@ -226,6 +226,7 @@
     }
     if (!value.trim()) {
       emptyError = t.emptyError
+      element?.focus()
       return
     }
     emptyError = ''

@@ -1,5 +1,7 @@
 // The page view's More menu (DESIGN 7 and 5.24a). Loaded with PageActions.
 export const actions = {
+  saved: (version) => `Saved as v${version}.`,
+  created: (title) => `Created ${title}.`,
   more: 'More',
   stopWatching: 'Stop watching',
   useTemplate: 'Use as a template',

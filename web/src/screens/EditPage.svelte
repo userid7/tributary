@@ -166,25 +166,12 @@
       ds?.done()
       const p = res.data.page
       const href = isTicket ? viewHref : `${base}/p/${p.id}-${p.slug}`
-      const missing = res.data.mentions_without_access ?? []
-      if (missing.length > 0) await showSaved(href, missing)
-      else go(href)
+      saved = await import('../app/afterSave.js').then((m) => m.afterSave(params.key, href, res.data), () => go(href))
     } else if (res.status === 409) {
       if (res.conflict) await showConflict(markdown, res.conflict)
       else alert = { title: t.staleTitle, message: t.stale }
     }
     return res
-  }
-
-  // Someone mentioned in the text cannot see the space: say so before leaving the editor.
-  async function showSaved(href, usernames) {
-    const [{ default: WarningPart }, { namePeople, spaceNameOf }, { comments: text }] = await Promise.all([
-      import('../parts/MentionWarning.svelte'),
-      import('../app/mentions.js'),
-      import('../app/strings/comments.js'),
-    ])
-    const [people, spaceName] = await Promise.all([namePeople(params.key, usernames), spaceNameOf(params.key)])
-    saved = { href, people, spaceName, WarningPart, text }
   }
 
   // Keep my text: saved on top of theirs, as a new version, because the user chose it.

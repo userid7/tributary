@@ -4,7 +4,7 @@
   import Select from '../ui/Select.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
   import TreePicker from './TreePicker.svelte'
-  import { ancestorsOf } from '../app/spaceTree.svelte.js'
+  import { ancestorsOf, spaceInfo } from '../app/spaceTree.svelte.js'
   import { pushToast } from '../ui/toast.svelte.js'
   import { move as t } from '../app/strings/move.js'
 
@@ -73,7 +73,7 @@
 
   let previewPath = $derived.by(() => {
     const byId = new Map(pages.map((n) => [n.id, n]))
-    const segments = [spaceKey]
+    const segments = [spaceInfo(spaceKey)?.name ?? spaceKey]
     if (selectedParent !== null && byId.has(selectedParent)) {
       for (const aid of ancestorsOf(pages, selectedParent)) {
         const node = byId.get(aid)

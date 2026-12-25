@@ -110,6 +110,30 @@ describe('CommentSection', () => {
     expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1 }), 'Changed')
   })
 
+  it('keeps focus on the comment being edited: field on open, field on an empty save, comment after', async () => {
+    const onsave = vi.fn(async () => ok)
+    show({ onsave, onpost: vi.fn(async () => ok) })
+    const item = document.getElementById('comment-1')
+    await fireEvent.click(within(item).getByRole('button', { name: /^Edit/ }))
+    const field = within(item).getByRole('textbox')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+
+    await fireEvent.input(field, { target: { value: '  ' } })
+    within(item).getByRole('button', { name: 'Save comment' }).focus()
+    await fireEvent.click(within(item).getByRole('button', { name: 'Save comment' }))
+    expect(document.activeElement).toBe(field)
+
+    // Unchanged text closes the editor without a request, so the comment is not marked "Edited" (F18).
+    await fireEvent.input(field, { target: { value: 'Comment 1' } })
+    await fireEvent.click(within(item).getByRole('button', { name: 'Save comment' }))
+    await waitFor(() => expect(document.activeElement).toBe(item))
+    expect(within(item).queryByRole('textbox')).toBeNull()
+    expect(onsave).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Post comment' }))
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Add a comment' }))
+  })
+
   it("offers no Edit on someone else's comment, even to a space admin", () => {
     show({ me: bob, isSpaceAdmin: true })
     // bob wrote comments 2, 4 and 5 and nothing else is editable by bob

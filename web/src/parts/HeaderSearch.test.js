@@ -140,6 +140,18 @@ describe('HeaderSearch shortcut and lazy popover', () => {
     expect(screen.queryByRole('region', { name: 'Search results' })).toBeNull()
   })
 
+  it('shows a ticket hit with its type, key and ticket address', async () => {
+    const hit = { id: 4, slug: 'gate', title: 'Gate check', title_ranges: [], space: { key: 'eng', name: 'Engineering' }, ticket: { key: 'ENG-7', number: 7, type: 'bug' } }
+    globalThis.fetch = vi.fn(async () => json(200, { results: [hit], has_more: false }))
+    render(Header, { name: 'Alice', profileHref: '/profile', onlogout: () => {} })
+    await fireEvent.input(await screen.findByRole('searchbox', { name: 'Search pages and tickets' }), { target: { value: 'gate' } })
+    const popover = await screen.findByRole('region', { name: 'Search results' })
+    const link = await within(popover).findByRole('link', { name: /Gate check/ })
+    expect(link.getAttribute('href')).toBe('/s/eng/t/7')
+    expect(link.textContent).toContain('ENG-7')
+    expect(link.querySelector('svg')).toBeTruthy()
+  })
+
   it('shows no-match message in popover and handles errors keeping query', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let fail = false
@@ -166,6 +178,7 @@ describe('HeaderSearch shortcut and lazy popover', () => {
     await vi.advanceTimersByTimeAsync(160)
     await waitFor(() => expect(popover.textContent).toContain('Search failed. Your query is kept, try again.'))
     expect(searchbox.value).toBe('unicorns')
+    expect(popover.textContent.match(/Search failed/g)).toHaveLength(1)
 
     // Escape clears searchbox and closes popover.
     await fireEvent.keyDown(searchbox, { key: 'Escape' })

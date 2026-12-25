@@ -60,6 +60,23 @@
     flex-shrink: 0;
   }
 
+  /* A 44 px tap area around the word, with no layout change. */
+  @media (pointer: coarse) {
+    .wordmark {
+      position: relative;
+    }
+
+    .wordmark::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0;
+      width: 100%;
+      height: var(--touch-target);
+      transform: translateY(-50%);
+    }
+  }
+
   .who {
     display: flex;
     align-items: center;
