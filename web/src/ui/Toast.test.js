@@ -77,4 +77,48 @@ describe('Toast and ToastHost', () => {
       vi.useRealTimers()
     }
   })
+
+  it('its timer waits while the pointer is over it or focus is in it, then runs its full time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      render(ToastHost)
+      pushToast({ message: 'Moved 2 tickets.', action: { label: 'Undo', onclick: () => {} }, duration: 10_000 })
+      await tick()
+      const toast = screen.getByRole('status')
+      const undo = screen.getByRole('button', { name: 'Undo' })
+
+      vi.advanceTimersByTime(6_000)
+      await fireEvent.pointerEnter(toast)
+      vi.advanceTimersByTime(60_000)
+      await tick()
+      expect(screen.getByText('Moved 2 tickets.')).toBeTruthy()
+      await fireEvent.focusIn(undo)
+      await fireEvent.pointerLeave(toast) // focus still inside: still held
+      vi.advanceTimersByTime(60_000)
+      await tick()
+      expect(screen.getByText('Moved 2 tickets.')).toBeTruthy()
+
+      await fireEvent.focusOut(undo)
+      vi.advanceTimersByTime(9_999)
+      await tick()
+      expect(screen.getByText('Moved 2 tickets.')).toBeTruthy()
+      vi.advanceTimersByTime(1)
+      await tick()
+      expect(screen.queryByText('Moved 2 tickets.')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('focus: true puts focus on the first button, and Escape dismisses and calls onescape', async () => {
+    const onescape = vi.fn()
+    render(ToastHost)
+    pushToast({ message: 'Moved 2 tickets.', action: { label: 'Undo', onclick: () => {} }, focus: true, onescape })
+    await tick()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' })))
+    await fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    await tick()
+    expect(screen.queryByText('Moved 2 tickets.')).toBeNull()
+    expect(onescape).toHaveBeenCalledTimes(1)
+  })
 })

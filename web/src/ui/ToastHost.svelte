@@ -1,6 +1,6 @@
 <script>
   import Toast from './Toast.svelte'
-  import { toasts, dismissToast } from './toast.svelte.js'
+  import { toasts, dismissToast, holdToast } from './toast.svelte.js'
 </script>
 
 <div class="host" aria-live="polite" aria-atomic="false">
@@ -8,6 +8,9 @@
     <Toast
       message={item.message}
       action={item.action}
+      focus={item.focus}
+      onescape={item.onescape}
+      onhold={(held) => holdToast(item.id, held)}
       ondismiss={() => dismissToast(item.id)}
     />
   {/each}

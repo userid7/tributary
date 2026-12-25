@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
@@ -27,6 +28,10 @@
   let confirming = $state(false)
   let open = $state({ status: false, assignee: false, sprint: false, priority: false })
 
+  // The select-all box of the table (the first box of the phone list): where focus goes once the bar is gone.
+  // It is looked up when needed because the list reloads after a change and the table is drawn again.
+  const focusList = () => document.querySelector('.pick input')?.focus()
+
   $effect(() => {
     const base = `/api/spaces/${encodeURIComponent(spaceKey)}`
     Promise.all([api.get(`${base}/ticket-statuses`), fetchSprints(spaceKey), findPeople(spaceKey, '', session.user?.username)]).then(([s, p, who]) => {
@@ -52,12 +57,16 @@
     pushToast({
       message: done(picked.length),
       duration: 10000,
+      focus: true,
+      onescape: focusList,
       action: {
         label: t.undo,
         onclick: async () => {
           const ok = await bulkUndo(spaceKey, picked, field)
-          if (!ok) pushToast({ message: t.undoFailed })
-          ondone()
+          pushToast({ message: ok ? t.undone : t.undoFailed, duration: ok ? 5000 : undefined })
+          await ondone()
+          await tick()
+          focusList()
         },
       },
     })
@@ -78,7 +87,9 @@
     }
     pushToast({ message: t.trashed(picked.length), duration: 10000 })
     onclear()
-    ondone()
+    await ondone()
+    await tick()
+    focusList()
   }
 </script>
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import TicketTable from './TicketTable.svelte'
+import ToastHost from '../ui/ToastHost.svelte'
 import { toasts, clearToasts } from '../ui/toast.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { narrow } from '../app/viewport.svelte.js'
@@ -132,6 +133,46 @@ describe('bulk edit in the ticket list', () => {
     expect(screen.getByRole('list').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('moves focus to Undo after a bulk change, and Undo swaps the toast for "Changed back."', async () => {
+    const { onchanged } = show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    await fireEvent.click(undo)
+    await screen.findByText('Changed back.')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(toasts[0].action).toBeUndefined()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
+    expect(onchanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('says "Not changed back." when Undo fails', async () => {
+    show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    stub(() => json(500, { code: 'internal', message: 'x' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await screen.findByText('Not changed back. Check your connection and try again.')
+  })
+
+  it('Escape in the Undo toast dismisses it and focuses select-all', async () => {
+    show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    await fireEvent.keyDown(undo, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
+  })
+
   it('assigns to me, to a person of the space, or to nobody', async () => {
     show()
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
@@ -181,5 +222,6 @@ describe('bulk edit in the ticket list', () => {
     await waitFor(() => expect(toasts[0]?.message).toBe('Moved 1 ticket to the trash'))
     expect(toasts[0].action).toBeUndefined()
     expect(onchanged).toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
   })
 })
