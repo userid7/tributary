@@ -243,7 +243,7 @@
   .main {
     flex: 1;
     min-width: 0;
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .layout {
@@ -253,7 +253,7 @@
       'head side'
       'body side';
     grid-template-rows: auto 1fr;
-    column-gap: var(--s-6);
+    column-gap: var(--column-gap);
     row-gap: var(--s-4);
     align-items: start;
   }
@@ -316,13 +316,6 @@
         'side'
         'body';
       grid-template-rows: auto;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

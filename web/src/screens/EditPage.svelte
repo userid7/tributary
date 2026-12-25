@@ -318,7 +318,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .form {
@@ -348,12 +348,5 @@
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>

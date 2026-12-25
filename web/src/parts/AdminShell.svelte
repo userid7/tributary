@@ -51,22 +51,16 @@
   .main {
     flex: 1;
     min-width: 0;
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .missing {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   @media (max-width: 859px) {
     .shell {
       flex-direction: column;
-    }
-
-    .main,
-    .missing {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

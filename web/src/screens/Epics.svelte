@@ -132,19 +132,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   @media (max-width: 1023px) {
     .space-shell {
       flex-direction: column;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

@@ -163,7 +163,7 @@
 
 <style>
   .main {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .col {
@@ -179,12 +179,5 @@
     line-height: var(--t-h2-lh);
     letter-spacing: var(--t-h2-ls);
     font-weight: 700;
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>

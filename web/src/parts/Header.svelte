@@ -42,7 +42,7 @@
     justify-content: space-between;
     gap: var(--s-4);
     height: var(--header-h);
-    padding: 0 var(--s-4);
+    padding: 0 var(--header-x);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
   }

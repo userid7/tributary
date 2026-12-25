@@ -29,7 +29,7 @@
     gap: var(--s-4);
     width: var(--sidebar-w);
     flex-shrink: 0;
-    padding: var(--main-pad-top) var(--s-3);
+    padding: var(--page-top) var(--s-3);
     background: var(--chrome);
     border-right: 1px solid var(--line);
   }
@@ -78,7 +78,7 @@
       flex-direction: row;
       align-items: center;
       width: auto;
-      padding: 0 var(--main-pad-x-mobile);
+      padding: 0 var(--page-x);
       border-right: 0;
       border-bottom: 1px solid var(--line);
       overflow-x: auto;

@@ -475,7 +475,7 @@
     .mobile-bar {
       display: flex;
       align-items: center;
-      padding: 0 var(--main-pad-x);
+      padding: 0 var(--page-x);
       border-bottom: 1px solid var(--line);
       background: var(--surface);
     }
@@ -486,10 +486,6 @@
   }
 
   @media (max-width: 639px) {
-    .mobile-bar {
-      padding: 0 var(--main-pad-x-mobile);
-    }
-
     .add-link {
       width: var(--touch-target);
       height: var(--touch-target);

@@ -26,7 +26,7 @@
 
 <style>
   .main {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
     max-width: var(--content-max);
     display: flex;
     flex-direction: column;
@@ -38,12 +38,5 @@
     font-size: var(--t-h3);
     line-height: var(--t-h3-lh);
     font-weight: 600;
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>
