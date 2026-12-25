@@ -129,7 +129,7 @@
 .content mark {
   background: var(--sel-bg);
   color: var(--ink);
-  padding: 0 calc(var(--s-1) / 2);
+  padding: 0 var(--s-0);
   border-radius: var(--r-1);
 }
 
@@ -240,7 +240,7 @@
 
 .content :not(pre) > code {
   background: var(--sunken);
-  padding: calc(var(--s-1) / 2) var(--s-1);
+  padding: var(--s-0) var(--s-1);
   border-radius: var(--r-1);
   font-family: var(--font-mono);
   font-size: var(--t-code);
@@ -426,7 +426,7 @@
   font-family: var(--font-mono);
   font-size: var(--t-small);
   text-decoration: none;
-  padding: 0 calc(var(--s-1) / 2);
+  padding: 0 var(--s-0);
 }
 
 .content .footnote-backref {
@@ -442,7 +442,7 @@
 
 .content [data-math-style="inline"] {
   background: var(--sunken);
-  padding: calc(var(--s-1) / 2) var(--s-1);
+  padding: var(--s-0) var(--s-1);
   border-radius: var(--r-1);
 }
 
@@ -467,6 +467,6 @@
 .content .mention.mention-you {
   background: var(--accent-tint);
   color: var(--accent-ink);
-  padding: calc(var(--s-1) / 2) var(--s-1);
+  padding: var(--s-0) var(--s-1);
   border-radius: var(--r-1);
 }

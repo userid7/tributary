@@ -226,6 +226,10 @@
     border-top: 1px solid var(--line);
   }
 
+  .panel > :global(.fold > button) {
+    margin-left: calc(-1 * var(--s-2));
+  }
+
   .muted {
     color: var(--ink-muted);
   }

@@ -115,6 +115,7 @@
   }
 
   .rail-link {
+    margin-inline: calc(-1 * var(--s-2));
     display: flex;
     align-items: baseline;
     justify-content: space-between;

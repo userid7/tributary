@@ -336,7 +336,7 @@
   .row {
     display: flex;
     flex-direction: column;
-    gap: calc(var(--s-1) / 2);
+    gap: var(--s-0);
     padding: var(--s-2) var(--s-3);
     border-radius: var(--r-2);
     color: var(--ink);

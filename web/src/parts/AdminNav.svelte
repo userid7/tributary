@@ -87,6 +87,7 @@
     .items {
       flex-direction: row;
       gap: var(--s-2);
+      margin-left: calc(-1 * var(--s-2));
     }
 
     .item,

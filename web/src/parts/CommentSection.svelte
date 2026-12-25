@@ -121,6 +121,10 @@
     align-items: flex-start;
   }
 
+  .resolved > :global(button) {
+    margin-left: calc(-1 * var(--s-2));
+  }
+
   .resolved .list {
     align-self: stretch;
   }

@@ -120,16 +120,16 @@
 
   .node {
     position: absolute;
-    left: calc(var(--s-2) - 3px);
-    top: calc(var(--s-3) - 3px);
-    width: 7px;
-    height: 7px;
+    left: calc(var(--s-2) - (var(--dot) - 1px) / 2);
+    top: calc(var(--s-3) - (var(--dot) - 1px) / 2);
+    width: var(--dot);
+    height: var(--dot);
     background: var(--surface);
     border: 1px solid var(--line-strong);
   }
 
   .entry[data-agent='true'] .node {
-    left: calc(var(--s-2) + var(--s-3) - 3px);
+    left: calc(var(--s-2) + var(--s-3) - (var(--dot) - 1px) / 2);
     border-color: var(--action);
   }
 
@@ -161,7 +161,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-1);
-    padding-top: 2px;
+    padding-top: var(--s-0);
   }
 
   .summary {

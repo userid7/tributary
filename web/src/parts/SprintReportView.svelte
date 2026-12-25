@@ -101,6 +101,7 @@
 <style>
   .back {
     margin: 0;
+    margin-left: calc(-1 * var(--s-2));
   }
 
   .tickets {

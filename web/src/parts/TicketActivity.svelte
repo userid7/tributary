@@ -57,6 +57,10 @@
     gap: var(--group-gap);
   }
 
+  .activity > :global(div > button) {
+    margin-left: calc(-1 * var(--s-2));
+  }
+
   .heading {
     margin: 0;
     font-size: var(--t-ui);

@@ -33,6 +33,10 @@
     gap: var(--block-gap);
   }
 
+  .main > :global(div:first-child > a) {
+    margin-left: calc(-1 * var(--s-3));
+  }
+
   .heading {
     margin: 0;
     font-size: var(--t-h3);

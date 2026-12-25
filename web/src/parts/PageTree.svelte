@@ -480,6 +480,10 @@
       background: var(--surface);
     }
 
+    .space-button {
+      margin-left: calc(-1 * var(--s-2));
+    }
+
     .sidebar {
       display: none;
     }

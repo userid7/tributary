@@ -69,7 +69,7 @@
 
   .icon {
     flex-shrink: 0;
-    margin-top: calc(var(--s-1) / 2);
+    margin-top: var(--s-0);
   }
 
   .copy {

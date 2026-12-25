@@ -31,7 +31,7 @@
 
   svg {
     flex-shrink: 0;
-    margin-top: 2px;
+    margin-top: var(--s-0);
   }
 
   .copy {
