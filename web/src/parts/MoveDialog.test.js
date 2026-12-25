@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
 import { tick } from 'svelte'
+import { loadSpaceInfo, clearTreeCache } from '../app/spaceTree.svelte.js'
 import MoveDialogTestHost from './MoveDialog.test.host.svelte'
 
 const samplePages = [
@@ -45,6 +46,17 @@ describe('MoveDialog', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Move page' }))
     await waitFor(() => expect(onmove).toHaveBeenCalledWith(6, 0))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('names the space, not its key, in the new place preview', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ space: { key: 'eng', name: 'Engineering' } }), { status: 200 })))
+    await loadSpaceInfo('eng')
+    render(MoveDialogTestHost, { page: guidesPage, pages: samplePages, onmove: async () => ({ ok: true }) })
+    await fireEvent.click(screen.getByRole('button', { name: 'Move to' }))
+    await tick()
+    expect(screen.getByText(/Engineering \/ Guides/)).toBeTruthy()
+    clearTreeCache()
+    vi.unstubAllGlobals()
   })
 
   it('builds Position options for siblings (First, After each sibling) and excludes moved page', async () => {
