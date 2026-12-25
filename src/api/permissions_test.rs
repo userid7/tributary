@@ -1094,7 +1094,7 @@ async fn spec_section_8_permission_table() {
             ran += 1;
         }
     }
-    assert_eq!(ran, 91 * ACTORS.len());
+    assert_eq!(ran, 92 * ACTORS.len());
 }
 
 #[tokio::test]
