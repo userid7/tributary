@@ -3,7 +3,6 @@
   import Header from '../parts/Header.svelte'
   import SearchResults from '../parts/SearchResults.svelte'
   import SearchField from '../ui/SearchField.svelte'
-  import Button from '../ui/Button.svelte'
   import { api } from '../app/api.js'
   import { route, go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
@@ -137,12 +136,12 @@
           label={t.queryLabel}
           placeholder={t.queryPlaceholder}
           shortcut=""
+          enterkeyhint="search"
           bind:value={query}
           oninput={onInput}
           onsubmit={onSubmit}
         />
       </div>
-      <Button type="submit" variant="primary">{t.submit}</Button>
     </form>
 
     <SearchResults
@@ -180,18 +179,6 @@
     line-height: var(--t-h2-lh);
     letter-spacing: var(--t-h2-ls);
     font-weight: 700;
-  }
-
-  .form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-2);
-  }
-
-  .field {
-    flex: 1;
-    min-width: var(--menu-min-w);
   }
 
   @media (max-width: 639px) {

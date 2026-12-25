@@ -170,6 +170,9 @@ describe('Search screen (/search)', () => {
 
     render(App)
     const input = await screen.findByRole('searchbox', { name: 'Search query' })
+    // Results update as you type, so there is no Search button; the phone keyboard says "search" (DESIGN 7.1 P14).
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull()
+    expect(input.getAttribute('enterkeyhint')).toBe('search')
     await fireEvent.input(input, { target: { value: 'runbook' } })
     await vi.advanceTimersByTimeAsync(160)
 
@@ -236,4 +239,16 @@ describe('Search screen (/search)', () => {
       await screen.findByText('No result has all these words. Showing the results with most of them.'),
     ).toBeTruthy()
   })
+
+  it('offers no Space select when you can see only one space', async () => {
+    visit('/search?q=roll')
+    as((url) => {
+      if (url === '/api/spaces') return json(200, { spaces: [spaces[0]] })
+      if (String(url).startsWith('/api/search')) return json(200, { results: [hit], has_more: false })
+    })
+    render(App)
+    expect(await screen.findByText(hit.title)).toBeTruthy()
+    expect(screen.queryByLabelText('Space')).toBeNull()
+  })
+
 })

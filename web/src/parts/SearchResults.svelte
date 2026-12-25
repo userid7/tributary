@@ -43,14 +43,16 @@
         {t.count(results.length, hasMore)}
       {/if}
     </p>
-    <div class="filter">
-      <Select
-        label={t.spaceLabel}
-        value={space}
-        options={spaceOptions}
-        onchange={(e) => onspacechange?.(e.currentTarget.value)}
-      />
-    </div>
+    {#if spaces.length > 1}
+      <div class="filter">
+        <Select
+          label={t.spaceLabel}
+          value={space}
+          options={spaceOptions}
+          onchange={(e) => onspacechange?.(e.currentTarget.value)}
+        />
+      </div>
+    {/if}
   </div>
 
   {#if status === 'ready' && results.length > 0 && partial}
@@ -117,6 +119,11 @@
     gap: var(--s-3);
     padding-bottom: var(--s-3);
     border-bottom: 1px solid var(--line);
+  }
+
+  /* Nothing to say yet and one space: no empty ruled strip. */
+  .bar:has(.count:empty):not(:has(.filter)) {
+    display: none;
   }
 
   .count {
