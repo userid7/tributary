@@ -216,11 +216,58 @@ New tokens: `--font-wordmark: 'Source Serif 4', Georgia, serif` and `--t-wordmar
 - No uppercase labels with wide letter-spacing (R-06).
 - Reading width is at most 72 characters (content column 720 px).
 - **Only the sizes in this table.** Nothing below 13 px.
-- **Headings sit with what follows them:** h2 has 40 px above and 12 px below, h3 32 and 8. Equal space above and below makes headings float.
+- **Headings sit with what follows them:** h2 has 32 px above and 12 px below, h3 24 and 8, h4 16 and 8 (40, 32 and 24 above until the spacing round, §4.3). Equal space above and below makes headings float.
 
 ### 4.3 Spacing and density
 
 A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchanged.
+
+**Spacing round (TRIB-100, 2026-12-25).** The audit with measurements at 360, 390, 820, 1280 and 1440 px is `.scratch/mobile-round/SPACING.md`. The scale was right and almost every value in `web/src` already used it; what drifted were the roles: the same job (page margin, section gap, heading gap, panel padding, row padding) was done with three or four different steps from screen to screen. So this round names the roles once, in `tokens.css`, and every screen and part uses the role, never a bare step, for these jobs. No colour, font or radius changes; §7.1's S, P and D rules stand, and these sit beside them.
+
+**One scale, one extra step.**
+- `--s-0` (2 px) joins the scale below `--s-1`, for inline chips (inline code, kbd, mentions, highlights, the editor's chips) and one-off optical nudges of an icon against text. Never for layout. Why: ten places already needed 2 px and wrote it as `calc(var(--s-1) / 2)` or raw `2px`; a named step is one scale, not a second one.
+- `--s-8` (64) stays though only sizes use it today: the scale is the vocabulary, and removing a step would renumber nothing useful.
+- A value that lines up one thing with another (an indent equal to an avatar or tile plus a gap, a stream line on an avatar's centre) is written from those size tokens plus a step, never as a sum of steps that happens to match: `calc(var(--avatar-md) + var(--s-3))`, not `calc(var(--s-5) + var(--s-4) + var(--s-3))`. Why: the sum breaks silently when the avatar or tile size changes.
+
+**Spacing roles** (tokens in `tokens.css`; the breakpoint values are set there with `@media (min-width: 640px)` and `(min-width: 1024px)` on `:root`, so no screen repeats a breakpoint for them):
+
+| Role token | Under 640 | 640 to 1023 | 1024 and up | Why |
+|---|---|---|---|---|
+| `--page-x`, page side margin | 16 (`--s-4`) | 24 (`--s-5`) | 32 (`--s-6`) | A phone needs its width for text; a tablet without the sidebar gets a step more; desktop keeps 32 beside the sidebar. Replaces `--main-pad-x` and `--main-pad-x-mobile`. |
+| `--page-top`, header (or space bar) to the first line | 16 (`--s-4`) | 24 (`--s-5`) | 24 (`--s-5`) | 20 px was off the scale; 16 on a phone matches the side margin, 24 gives desktop air under the header. Replaces `--main-pad-top`. |
+| `--header-x`, header side padding | 16 | 24 | 16 | Under 1024 there is no sidebar, so the wordmark sits on the page's left edge; from 1024 it lines up with the sidebar's icons (8 sidebar padding + 8 row padding). |
+| `--column-gap`, between two columns | 48 (`--s-7`) | 48 | 48 | One gap for the page and its right rail, Home's two columns and the ticket text and its field panel (56, 56 and 32 before). Replaces `--rail-gap`. |
+| `--section-gap`, between sections of a screen | 32 (`--s-6`) | 48 (`--s-7`) | 48 | The rhythm break of RHYTHM 2: a new part of the screen. It is the biggest gap on a screen and phones take one step less (S15). |
+| `--block-gap`, between related blocks in a section | 16 (`--s-4`) | 16 | 16 | Title row to text, filters to table, Sub-tasks to Links, field to field. Clearly smaller than a section gap, so blocks read as one section. |
+| `--head-gap`, a section heading to its content | 12 (`--s-3`) | 12 | 12 | Headings sit with what follows them (§4.2): smaller than the block gap. For `--t-h2` to `--t-h4` headings (Attachments, Comments, Top-level pages, Change password, Recent changes). |
+| `--group-gap`, inside a heading group | 8 (`--s-2`) | 8 | 8 | Breadcrumbs to title, key row to title, title to its meta line; and a small heading (`--t-ui` or `--t-small`: sidebar sections, rail blocks, field groups, day labels, a report card's question) to its content. The tightest outside a component, because these lines are one thing. |
+| `--panel-pad`, card and panel padding | 12 (`--s-3`) | 16 (`--s-4`) | 16 | One padding for boxed panels: the ticket field panel, report cards, empty-state boxes, sprint boxes' empty line, epic rows' box. A phone box gives back 8 px of width. |
+| `--row-pad-y` / `--row-pad-x`, one-line rows in a box or with a hover tint | 8 / 12 | 8 / 12 | 8 / 12 | Table cells (§5.17), the space home page list, space rows, Home's assigned rows, sprint and backlog rows: 36 px with one line. 12 at the sides clears the box edge. |
+| `--item-pad-y`, multi-line rows of an unboxed list | 12 (`--s-3`) | 12 | 12 | Recent changes, search results, inbox rows: rows of two to four lines divided by hairlines. Search results move from 16 to 12 so every list breathes the same. |
+| `--field-gap`, between form fields | 16 (`--s-4`) | 16 | 16 | Unchanged, now named. Label to control and control to hint stay `--s-1` inside the field primitives. |
+| `--control-gap`, between buttons in a group | 8 (`--s-2`) | 8 | 8 | Title actions, dialog footers, the save bar, filter rows, sprint headers (the save bar, the editor's actions and the backlog header used 12). Segmented controls (toolbar, choice group) keep 4 inside the component. |
+
+Dialogs keep their own padding (24, 16 as a sheet under 800 px): one component, so no role token.
+
+**The ladder: related things sit closer.** Inside a component 4 to 12; heading group 8; heading to content 12; related blocks 16; sections 32 on a phone and 48 from 640. Every step up is at least the one below plus a step, so the eye groups by distance before it reads a word. Why: the audit measured heading-to-content at 8, 12 and 16 and section gaps from 24 to 112 px, so distance said nothing about structure.
+
+**Sections own no outer space (S15, made general).** The parent stack sets `gap: var(--section-gap)`. A section that starts with a `--line` divider (Attachments, Comments on the page view and the ticket) draws the line at its top with `padding-top: var(--section-gap)` and no `margin-top`, so the line sits in the middle of 2 x the section gap (96 px on desktop, 64 on a phone). A section without a divider (Space home's blocks, Space settings' Details, Export and Delete, Profile's two forms, Home's Unread, Assigned and Recent blocks, the rail's blocks) is just the gap. Why: on the page view Attachments and Comments added 48 px margin to the page's own gap, so the text and the comments sat 112 px apart while the ticket, built after S15, sat 96 apart.
+
+**One left edge per screen.** Measured: under the header a phone had the wordmark at 16, the space bar's icon at 24 and the text at 16; a tablet had 16, 40 and 32.
+- **E1.** Breadcrumbs, the title, section headings, tables, panels, lists and form fields all start at `--page-x`. Why: one edge is what makes a column of different things read as one page.
+- **E2.** A box sits on the edge; its content is inset by `--panel-pad` or `--row-pad-x`. The box's border is the edge.
+- **E3.** Rows with a hover or unread tint in an unboxed list (space rows, Home's assigned rows, inbox rows, the rail's file links) pull back by their side padding (`margin-inline: calc(-1 * var(--row-pad-x))`), so their text sits on the edge and the tint reaches into the margin. The phone margin (16) is wider than the pull (12), so the tint stays on screen. Why: Home's space tile sat 12 px right of its heading.
+- **E4.** A ghost button or ghost mini that starts a line pulls back by its side padding (12, or 8 for mini), so its label or icon sits on the edge: More fields, Show trashed files, Show all activity, the space bar's button, the first tab of a tab row (settings, Administration, ticket views). Toggles with `aria-pressed` (Watch) are not pulled: their border appears when pressed and must not move the row. Why: these labels sat 8 or 9 px right of everything else.
+- **E5.** The header follows `--header-x` (above), and the space bar uses `--page-x`, so under 1024 the wordmark, the space bar's icon and the text share one edge.
+- Pulling back never shrinks a target: the 44 px touch size is the button's own box (R-03).
+
+**Content headings, on the scale.** In page text (`content.css`), h2 has 32 above and 12 below (was 40 and 12), h3 24 and 8 (was 32 and 8), h4 16 and 8 (was 24 and 8); h1 inside content keeps 32 and 16. Why: 40 was off the scale, and an in-text h2 must stay below the 48 px section gap, so a heading in the text never looks like a new part of the screen.
+
+**Titles (S14, finished here).** The tidy-up round left Page view at 28 px on phones and Search, Edit page, New page, History, Diff, Inbox, Notification settings, Connect an agent and the Administration screens at 18 or 22 px at every width. One `h1` rule in `base.css` sets the title size (`--t-h2` under 640, `--t-title` from 640) and screens drop their own `h1` sizes; `.content h1`, the sign-in column's h1 (§5.14) and Home's block headings keep their own rules. Why: one rule cannot drift, and it costs no JavaScript.
+
+**Phones** take the tighter steps above (page 16, top 16, section 32, panel 12) and keep 44 px targets; nothing else changes at the breakpoint, because row and field spacing is already compact.
+
+**Build rule.** Spacing in a component or screen uses a role token for a role above and a `--s-*` step for everything inside a component. No raw `px` or `rem` in `padding`, `margin`, `gap` or `inset`, except a `-1px` margin (the visually hidden pattern, or a border laid over its neighbour's). Check: `grep -rnE "(padding|margin|gap|inset)[a-z-]*\s*:[^;]*[0-9.]+(px|rem)" web/src --include=*.svelte --include=*.css` lists only `-1px` margins (`dev/Showcase` aside).
 
 | Thing | Size | Was |
 |---|---|---|
@@ -233,9 +280,9 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 | Board card padding | 12 px (`--s-3`) | new |
 | Board column gap | 12 px | new |
 
-- **Inside components:** 4 to 12.
-- **Between related blocks:** 16 to 24.
-- **Between sections of a page** (content, then backlinks, then comments): 48, with a `--line` divider. That bigger gap is the rhythm break that says "new part of the page" (RHYTHM 2).
+- **Inside components:** 4 to 12 (`--s-1` to `--s-3`).
+- **Between related blocks:** 16 (`--block-gap`; it was "16 to 24" before the spacing round).
+- **Between sections of a page** (content, then attachments, then comments): `--section-gap`, 48 from 640 px and 32 under it, with a `--line` divider where the section has one. That bigger gap is the rhythm break that says "new part of the page" (RHYTHM 2).
 - **Why this density:** close to v0.1, a little tighter in lists and buttons, so current users feel at home and a sprint board still fits a laptop screen. The owner found Ledger's 13 px and 28 px rows too dense.
 
 ### 4.4 Radius, borders, elevation
@@ -280,8 +327,8 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 | Header | 48 px, `--surface`, 1 px `--line` bottom. Left to right: the serif wordmark, the search field (centred, up to 420 px), bell with the berry badge, account menu (§5.2, §7.1 D1; the theme toggle lives in it). |
 | Sidebar | 248 px (`--sidebar-w`), `--chrome`, 1 px `--line` right. Space header, then labelled sections, then the foot rows (below). |
 | Content column | 720 px max |
-| Right rail | 224 px, 56 px gap from the content, sticky |
-| Main padding | 20 px top, 32 px sides (16 px under 860 px) |
+| Right rail | 224 px, `--column-gap` (48 px; 56 until the spacing round) from the content, sticky |
+| Main padding | `--page-top` and `--page-x` (§4.3): 16 top and 16 sides under 640 px, 24 and 24 from 640, 24 and 32 from 1024. Every screen, Administration included (it switched at 860 px until the spacing round). |
 
 **Sidebar contents, top to bottom:**
 1. **Space header:** a 32 px `--action` tile (`--r-2`) with the space's first letter in `--on-action`, the space name (15 px, 600, `--ink`) and "Space · 42 pages" (13 px, `--ink-muted`). A 1 px `--line` under it. The tile and name open the space switcher.
@@ -292,7 +339,7 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 - **Browser tab title** (one helper, `app/title.svelte.js`): most specific part first, then the app name, joined with a middle dot and spaces, never a dash. Home is "Tributary" alone. A page: "<page title> · <space name> · Tributary"; Edit, History and Compare versions put their word before the page title ("Edit · Deploys · Engineering · Tributary"). A ticket: "<KEY> <ticket title> · Tributary". Other space screens: "Board · <space name> · Tributary" (also Backlog, Sprint report, Epics, Tickets, New page, Space settings and its tabs). Others: "Search · Tributary", "Inbox · Tributary", "My tickets", "Profile", "Connect an agent", "Notification settings", "Log in", "Users · Admin" and so on. An unknown route is "Page not found · Tributary". The title follows the route; a screen that knows the page or ticket title passes it with `setDetail`.
 - **Repeated app name (fix round 4):** when the part before the app name is the app name itself (a space called "Tributary"), the app name is not added again: "Tickets · Tributary", not "Tickets · Tributary · Tributary".
 - **Ticket activity wording (fix round 4):** a priority change names the priorities as the rest of the screen does: "changed priority from Highest to Medium", "set priority to Low". A restore reads "restored version 1", not "edited the text".
-- **Section headers** in the sidebar: 13 px, 600, `--ink-muted`, sentence case, 18 px above, a 1 px `--line` hairline under them with 6 px between. This hairline is what gives the frame its structure without a darker column.
+- **Section headers** in the sidebar: 13 px, 600, `--ink-muted`, sentence case, 16 px above (`--s-4`), a 1 px `--line` hairline under them with 4 px between (`--s-1`; the text said 18 and 6 until the spacing round, which were off the scale and never built). This hairline is what gives the frame its structure without a darker column.
 - **Rows:** 30 px, 8 px side padding, `--r-2`, a 16 px icon in `--ink-muted` before every nav label, `--hover` on hover. Selected: `--sel-bg`, `--action` text and icon, weight 600; a count or sprint name on the right turns `--action` too.
 - **Section headers in content** (right rail blocks, "Sub-tasks", "Activity", ticket field groups): `--t-ui`, 600, `--ink-muted`, 8 px below.
 - **Tables:** see §5.17 (filled `--sunken` header row, 36 px rows).
@@ -529,7 +576,7 @@ Fixed already:
 
 **Tidy-up round (§7.1 D6):** the wide column (up to 720 px, left) holds Unread for you, Assigned to you and Recent changes; the narrow column (280 px, right) holds Your spaces. On phone: Unread, Assigned, Your spaces, Recent changes. The lines below describe the earlier layout where D6 does not change them.
 
-Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), 56 px apart; on phone they stack, spaces first. No sidebar.
+Two columns: **Your spaces** (344 px) and **Recent changes** (up to 720 px), `--column-gap` apart (48 px; 56 until the spacing round); on phone they stack, spaces first. No sidebar.
 - Space row: the 28 px space tile, name (600), and on the right your role and the page count (the Mono key is gone, §7.1 S7). The whole row is a link.
 - Change row: page title as an `--action` link with "in <space>" muted (only when you can see more than one space), the summary on one muted line cut with an ellipsis, then the compact actor line (§5.3). Grouped under day labels (Today, Yesterday, or date), "Show older changes" at the end.
 - Built in ticket 31: when the user has spaces, Home shows the two-column layout (`Your spaces` and `Recent changes`, stacking on narrow screens with spaces first), 300 ms delayed loading rows, error retry, and an empty state ("No changes yet. Edits by you and your team will show up here. Open a space to create the first page."). An empty site keeps only the empty-site state. The page count in the space row arrives separately.
@@ -626,7 +673,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 **Watch button.** Ghost, `aria-pressed`. Off: the label "Watch", the crossed eye icon, no border. On (UX round): the label "Watching", the open eye icon, `--sel-bg` fill, `--action` text and a 1 px `--action` border. The fill alone is 1.18:1 against the page, so the border carries the state: `--action` on `--surface` is 8.3:1 in light and 8.5:1 in dark (3:1 needed for a component boundary). The same rule applies to any ghost button with `aria-pressed` (`Button`). Pressing it says what changed in a toast, naming the thing: "Watching. You'll get a notification when someone else edits or comments." or "Stopped watching. You won't get notifications for this page." ("this ticket" on a ticket view). The rail's Watchers line follows ("You and 2 others").
 
 **Attachments on the page view.**
-- A section under the page text, above Comments, with the §4.3 48 px gap and `--line` divider: an h2 "Attachments" with the count in `--ink-muted` ("3 files", "1 file"), then the list, then for editors the hint "Drop files anywhere on this page, or paste an image while editing. Up to 25 MB per file." (the number is the server's `TRIB_MAX_UPLOAD_MB`).
+- A section under the page text, above Comments, with the §4.3 section gap (`--section-gap` above and below the `--line` divider): an h2 "Attachments" with the count in `--ink-muted` ("3 files", "1 file"), then the list, then for editors the hint "Drop files anywhere on this page, or paste an image while editing. Up to 25 MB per file." (the number is the server's `TRIB_MAX_UPLOAD_MB`).
 - **No files: no section at all** for viewers and editors. A space admin still sees the section with "No files on this page." so the trashed files stay reachable. Editors attach with Attach file in the title row or by dropping a file anywhere on the page; the section appears with the first upload.
 - **List:** a box with a 1 px `--line` border and `--r-2`, one row per file: a 40 px `--sunken` tile with the file extension in Mono (PNG, PDF, MD; no thumbnails, so nothing is drawn from a file the browser hasn't checked), the file name as an `--action` link (images open the preview, other files download), then one muted 13 px line: size in Mono, uploader (with the key mark of §5.3 when the attachment's `via` is set), relative time with the exact time in `title`. On the right: ghost mini **Preview** for images, and for editors a 28 px trash icon button labelled "Move <name> to trash".
 - **Move to trash:** the inline confirm (§5.18) under the row: "Move <name> to the trash? Links to it on this page stop working." with Cancel (focused) and **Move to trash**. Then a toast "Moved <name> to the trash." For a space admin the toast carries the action **Restore**.
@@ -1014,6 +1061,7 @@ Precise, plain, helpful. Write like a careful colleague, not a marketing page.
 - **No CSS framework.** No Tailwind, no component library. The CSS for phase 1 should stay under about 25 KB before gzip.
 - **Fonts (M4 restyle, ticket 03).** Self-hosted WOFF2 only, no font CDN, so the CSP stays same-origin. `web/src/styles/fonts.css` declares the `@font-face` rules and points at the files inside `@fontsource-variable/public-sans` (latin and latin-ext, family name `Public Sans`, weight range 400 to 700), `@fontsource/red-hat-mono` (400, latin and latin-ext) and `@fontsource/source-serif-4` (600, latin only, wordmark only). Own `@font-face` rules were used instead of the packages' CSS because the variable package's CSS also pulls in the Vietnamese file. The two Atkinson packages are removed in the same change. The wordmark ships the full latin file, not the subset (§4.2).
 - **Token changes (M4).** Existing token names keep their meaning and take the values in §4.1, §4.3 and §4.4. New tokens: `--font-wordmark`, `--t-wordmark`, `--t-wordmark-lh` and `--t-wordmark-ls` only. No token is renamed.
+- **Token changes (spacing round, §4.3).** New: `--s-0` and the role tokens `--page-x`, `--page-top`, `--header-x`, `--column-gap`, `--section-gap`, `--block-gap`, `--head-gap`, `--group-gap`, `--panel-pad`, `--row-pad-y`, `--row-pad-x`, `--item-pad-y`, `--field-gap`, `--control-gap`. Renamed, because their names described a place and not the role: `--main-pad-x` and `--main-pad-x-mobile` become `--page-x` (one token with breakpoint values), `--main-pad-top` becomes `--page-top`, `--rail-gap` becomes `--column-gap`.
 
 ## 10. Open decisions
 
