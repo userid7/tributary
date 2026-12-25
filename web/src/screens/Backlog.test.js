@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
+import { localDay } from '../app/board.js'
 import { session } from '../app/session.svelte.js'
 import { layout, unlayout, at, down, move, up } from '../app/dnd.test.helper.js'
 
@@ -215,7 +216,7 @@ describe('Backlog', () => {
 
   it('shows the server refusal when starting a sprint another tab already blocked', async () => {
     setup({
-      sprints: [s16],
+      sprints: [{ ...s16, starts_on: '2026-01-05', ends_on: '2026-01-16' }],
       active: [],
       post: (url) => (url.endsWith('/sprints/9/start') ? json(422, { code: 'invalid', message: 'Sprint 14 is running. Complete it before starting another.' }) : undefined),
     })
@@ -226,6 +227,48 @@ describe('Backlog', () => {
     expect(await within(dialog).findByText('Sprint 14 is running. Complete it before starting another.')).toBeTruthy()
     expect(sends('PATCH').length).toBe(0)
     expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  const at28 = { ...s16, starts_on: '2099-12-28', ends_on: '2099-12-31' }
+
+  it('asks before starting a sprint ahead of its start date; Cancel and Escape go back to Start sprint', async () => {
+    setup({ sprints: [at28], active: [] })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    const start = within(box('Sprint 16')).getByRole('button', { name: 'Start sprint' })
+    for (const leave of [(strip) => fireEvent.click(within(strip).getByRole('button', { name: 'Cancel' })), (strip) => fireEvent.keyDown(strip, { key: 'Escape' })]) {
+      start.focus()
+      await fireEvent.click(start)
+      const strip = screen.getByRole('group', { name: 'Sprint 16 is set to start on Dec 28. Start it today?' })
+      expect(document.activeElement.textContent.trim()).toBe('Cancel')
+      await leave(strip)
+      await waitFor(() => expect(document.activeElement).toBe(start))
+      expect(screen.queryByRole('group', { name: /Start it today/ })).toBeNull()
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sends('POST').length + sends('PATCH').length).toBe(0)
+  })
+
+  it('Start today moves the start date to today, starts, and focuses Complete sprint', async () => {
+    setup({
+      sprints: [at28],
+      active: [],
+      patch: () => json(200, { sprint: at28 }),
+      post: (url, body, set) => (url.endsWith('/sprints/9/start') ? (set([{ ...at28, state: 'active' }]), json(200, { sprint: at28 })) : undefined),
+    })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    await fireEvent.click(within(box('Sprint 16')).getByRole('button', { name: 'Start sprint' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Start today' }))
+    await waitFor(() => expect(document.activeElement.textContent.trim()).toBe('Complete sprint'))
+    expect(sends('PATCH').at(-1).body).toEqual({ starts_on: localDay() })
+    expect(sends('POST').at(-1).url).toBe('/api/spaces/eng/sprints/9/start')
+  })
+
+  it('asks nothing on the start date or after it', async () => {
+    setup({ sprints: [{ ...s16, starts_on: localDay(), ends_on: '2099-12-31' }], active: [] })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    await fireEvent.click(within(box('Sprint 16')).getByRole('button', { name: 'Start sprint' }))
+    expect(await screen.findByRole('dialog', { name: 'Start Sprint 16?' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: /Start it today/ })).toBeNull()
   })
 
   it('Complete sprint from the backlog moves the unfinished tickets where chosen', async () => {

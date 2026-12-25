@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import SprintBox from './SprintBox.svelte'
   import SprintDialog from './SprintDialog.svelte'
   import CompleteSprintDialog from './CompleteSprintDialog.svelte'
@@ -14,7 +14,7 @@
   import { quick } from '../app/strings/quickCreate.js'
   import { watchCreateKey, createTicket } from '../app/tickets.js'
   import { quickCreate } from '../app/quickCreate.js'
-  import { spaceApi, fetchTickets, sortSprints, activeSprint, totalsOf } from '../app/board.js'
+  import { spaceApi, fetchTickets, sortSprints, activeSprint, totalsOf, today } from '../app/board.js'
 
   // The backlog (SPEC 17.8): the running sprint, the planned sprints, then the open tickets that are in no
   // sprint, each with its ticket count and points. Drag a row onto another box, or use its Move to menu;
@@ -42,6 +42,7 @@
   let planned = $derived(sprints.filter((s) => s.state === 'planned'))
   const inBox = (s) => tickets.filter((x) => (x.sprint ?? null) === (s?.id ?? null) && (s || x.status.category !== 'done'))
   let ticking = 0
+  let focusStarted = null // the sprint whose Complete sprint button takes focus once its tickets are back
 
   async function loadTickets() {
     const mine = ++ticking
@@ -60,6 +61,12 @@
     tickets = [...openRes.tickets, ...activeRes.tickets.filter((x) => !seen.has(x.id))].filter((x) => x.type !== 'epic')
     truncated = openRes.truncated
     listStatus = 'ready'
+    if (focusStarted) {
+      const id = focusStarted
+      focusStarted = null
+      await tick()
+      document.querySelector(`[data-drop="${id}"] header > button:last-of-type`)?.focus()
+    }
   }
 
   async function refreshSprints() {
@@ -107,9 +114,8 @@
     sprintOpen = true
   }
 
-  async function saveSprint(values) {
+  async function saveSprint(values, { mode, sprint } = dialog) {
     const base = `${spaceApi(spaceKey)}/sprints`
-    const { mode, sprint } = dialog
     let res
     if (mode === 'create') res = await api.post(base, values)
     else {
@@ -120,6 +126,22 @@
     if (!res.ok) return { ok: false, status: res.status, message: res.message }
     await refreshSprints()
     return { ok: true }
+  }
+
+  // "Start today" on a sprint planned for later: the start date becomes today, then it starts. One with
+  // no end date still needs it, so it goes to the dialog.
+  async function startToday(sprint) {
+    const starts_on = today()
+    if (!sprint.ends_on) return openSprint('start', { ...sprint, starts_on })
+    moveError = ''
+    // The Start sprint button goes away and the tickets reload: loadTickets moves focus after that.
+    focusStarted = sprint.id
+    const res = await saveSprint({ starts_on }, { mode: 'start', sprint })
+    if (!res.ok) {
+      focusStarted = null
+      moveError = t.notStarted(res.status === 422 ? res.message : null)
+      await refreshSprints()
+    }
   }
 
   // The Create ticket row of a box: the ticket joins that sprint (or the backlog) and shows in the list at once.
@@ -190,6 +212,7 @@
         blockedBy={active && active.id !== s.id ? active.name : null}
         reportHref={`/s/${enc}/tickets/sprints/${s.id}`}
         onstart={() => openSprint('start', s)}
+        onstartearly={() => startToday(s)}
         onedit={() => openSprint('edit', s)}
         oncomplete={openComplete}
         onmove={moveTo}
