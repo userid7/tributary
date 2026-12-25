@@ -25,6 +25,7 @@ export const profile = {
   displayNameMissing: 'Enter a display name.',
   email: 'Email',
   emailPlaceholder: 'you@company.com',
+  emailInvalid: 'Enter an email like you@company.com.',
   save: 'Save profile',
   saving: 'Saving…',
   saved: 'Profile saved.',

@@ -110,6 +110,31 @@ describe('Profile', () => {
     expect(calls.find(([m]) => m === 'PATCH')[2]).toEqual({ display_name: 'Alice B', email: 'alice@example.com' })
   })
 
+  it('marks the Email field for a bad address and focuses it (DESIGN 5.10)', async () => {
+    backend()
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) =>
+      init?.method === 'PATCH' ? json(422, { code: 'invalid', message: 'enter an email like you@company.com' }) : real(url, init),
+    )
+    render(App)
+    await screen.findByRole('heading', { name: 'Profile' })
+    await type('Email', 'bad')
+    await fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(await screen.findByText('Enter an email like you@company.com.')).toBeTruthy()
+    const email = screen.getByLabelText('Email')
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(email))
+    expect(screen.queryByText('Profile not saved.')).toBeNull()
+  })
+
+  it('has one primary button: Connect an agent is secondary (DESIGN 7.1 S1)', async () => {
+    backend()
+    const { container } = render(App)
+    await screen.findByRole('button', { name: 'Connect an agent' })
+    const primaries = [...container.querySelectorAll('[data-variant="primary"]')].map((b) => b.textContent.trim())
+    expect(primaries).toEqual(['Save profile'])
+  })
+
   it('needs the current password, shows a wrong one under its field, and notes other sessions end', async () => {
     backend({ password: (b) => (b.current_password === 'right one' ? json(200, { ok: true, sessions_ended: 2 }) : json(422, { code: 'wrong_password', message: 'x' })) })
     render(App)

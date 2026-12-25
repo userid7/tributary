@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Header from '../parts/Header.svelte'
   import NewPasswordFields from '../parts/NewPasswordFields.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
@@ -15,6 +15,7 @@
   let displayName = $state(session.user?.display_name ?? '')
   let email = $state(session.user?.email ?? '')
   let nameError = $state(undefined)
+  let emailError = $state(undefined)
   let profileAlert = $state(undefined)
   let saving = $state(false)
 
@@ -39,15 +40,21 @@
     event.preventDefault()
     if (saving) return
     profileAlert = undefined
+    emailError = undefined
     nameError = displayName.trim() ? undefined : t.displayNameMissing
     if (nameError) return
     saving = true
+    const form = event.target
     const res = await saveProfile(displayName, email)
     saving = false
     if (res.ok) {
       displayName = res.data.user.display_name
       email = res.data.user.email ?? ''
       pushToast({ message: t.saved })
+    } else if (res.code === 'invalid' && /email/i.test(res.message)) {
+      emailError = t.emailInvalid
+      await tick()
+      form.querySelector('[name="email"]').focus()
     } else if (res.code === 'invalid') {
       profileAlert = { title: t.saveFailedTitle, message: res.message }
     } else {
@@ -97,6 +104,7 @@
       autocomplete="email"
       placeholder={t.emailPlaceholder}
       bind:value={email}
+      error={emailError}
     />
     <div><Button type="submit" variant="primary" loading={saving}>{saving ? t.saving : t.save}</Button></div>
   </form>
@@ -155,7 +163,21 @@
   }
 
   .nav-link {
+    position: relative;
     color: var(--action);
+  }
+
+  /* 44 px tap area without moving anything. */
+  @media (pointer: coarse) {
+    .nav-link::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0;
+      width: 100%;
+      height: var(--touch-target);
+      transform: translateY(-50%);
+    }
   }
 
   .form {

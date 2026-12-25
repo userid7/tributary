@@ -233,6 +233,23 @@
     text-decoration: none;
   }
 
+  /* 44 px tap area without moving the row. */
+  @media (pointer: coarse) {
+    .user-link {
+      position: relative;
+    }
+
+    .user-link::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--touch-target));
+      height: var(--touch-target);
+      transform: translate(-50%, -50%);
+    }
+  }
+
   .user-link:hover {
     text-decoration: underline;
   }
