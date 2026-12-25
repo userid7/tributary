@@ -2,7 +2,7 @@
 export const links = {
   heading: 'Links',
   add: 'Link ticket',
-  none: 'No links yet.',
+  none: 'None yet.',
   // The groups in the order they are listed; `phrase` is what the server sends for the other side too.
   groups: [
     { id: 'blocks:out', phrase: 'blocks' },

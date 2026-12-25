@@ -28,7 +28,7 @@ export const comments = {
   errorTitle: "Couldn't load the comments.",
   error: 'Check your connection and try again. The page itself is fine.',
   retry: 'Load comments again',
-  empty: 'No comments yet.',
+  placeholder: 'Ask a question or leave a note for the next reader.',
   list: 'Comments on this page',
 
   deleted: 'Comment deleted',
@@ -57,8 +57,9 @@ export const comments = {
 
   addLabel: 'Add a comment',
   replyBoxLabel: (name) => `Reply to ${name}`,
-  hint: 'Markdown works. Type @ to mention someone. Attach a file, or drop or paste one here. Ctrl+Enter posts.',
-  hintViewer: 'Markdown works. Type @ to mention someone. Ctrl+Enter posts.',
+  hint: 'Markdown and @mentions work.',
+  hintDrop: 'Drop or paste a file here.',
+  hintKeys: 'Ctrl+Enter posts.',
   post: 'Post comment',
   postReply: 'Post reply',
   posting: 'Posting…',

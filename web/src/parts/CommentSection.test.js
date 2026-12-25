@@ -91,7 +91,7 @@ describe('CommentSection', () => {
     expect(onretry).toHaveBeenCalled()
     second.unmount()
     show({ threads: [] })
-    expect(screen.getByText('No comments yet.')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Ask a question or leave a note for the next reader.')).toBeTruthy()
   })
 
   it('edits your own comment, keeps the text when saving fails, and closes when it works', async () => {

@@ -49,7 +49,7 @@
 <section class="comments" aria-labelledby={`comments-${uid}`}>
   <h2 id={`comments-${uid}`} class="heading" tabindex="-1">
     {t.heading}
-    {#if status === 'ready'}<span class="count">{count}</span>{/if}
+    {#if status === 'ready' && count > 0}<span class="count">{count}</span>{/if}
   </h2>
 
   {#if status === 'loading'}
@@ -57,9 +57,7 @@
   {:else if status === 'error'}
     <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: onretry }} />
   {:else}
-    {#if threads.length === 0}
-      <p class="empty">{t.empty}</p>
-    {:else}
+    {#if threads.length > 0}
       {#if openThreads.length > 0}
         <ol class="list" aria-label={t.list}>
           {#each openThreads as thread (thread.id)}
@@ -80,7 +78,7 @@
         </div>
       {/if}
     {/if}
-    <CommentComposer label={t.addLabel} bind:value={text} {me} {attach} {people} {quote} {onclearquote} draftId={draftBase ? `${draftBase}:new` : undefined} onpost={(markdown) => onpost?.(null, markdown)} />
+    <CommentComposer label={t.addLabel} placeholder={threads.length === 0 ? t.placeholder : undefined} bind:value={text} {me} {attach} {people} {quote} {onclearquote} draftId={draftBase ? `${draftBase}:new` : undefined} onpost={(markdown) => onpost?.(null, markdown)} />
   {/if}
 </section>
 
@@ -126,12 +124,5 @@
 
   .resolved .list {
     align-self: stretch;
-  }
-
-  .empty {
-    margin: 0;
-    font-size: var(--t-ui);
-    line-height: var(--t-ui-lh);
-    color: var(--ink-muted);
   }
 </style>

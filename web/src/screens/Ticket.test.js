@@ -88,6 +88,13 @@ function open({ role = 'editor', extra = () => undefined, children = () => json(
   return render(App)
 }
 
+const trashFromMore = async () => {
+  await fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  await fireEvent.click(await screen.findByRole('menuitem', { name: 'Move to trash' }))
+}
+
+const openFields = async () => fireEvent.click(await screen.findByRole('button', { name: /^More fields/ }))
+
 describe('Ticket view', () => {
   beforeEach(() => {
     clearTreeCache()
@@ -104,7 +111,10 @@ describe('Ticket view', () => {
     expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/s/eng/t/42/edit')
     expect(screen.getByRole('link', { name: /^ENG-43/ }).getAttribute('href')).toBe('/s/eng/t/43')
     const activity = await screen.findByRole('region', { name: 'Activity' })
-    await waitFor(() => expect(within(activity).getAllByRole('listitem')).toHaveLength(4))
+    const all = await within(activity).findByRole('button', { name: 'Show all activity (4)' })
+    expect(within(activity).getAllByRole('listitem')).toHaveLength(3)
+    await fireEvent.click(all)
+    expect(all.getAttribute('aria-expanded')).toBe('true')
     const lines = within(activity).getAllByRole('listitem').map((li) => li.textContent.replace(/\s+/g, ' '))
     expect(lines[0]).toContain('edited the text (v2)')
     expect(lines[1]).toContain('commented')
@@ -137,7 +147,7 @@ describe('Ticket view', () => {
 
   it('Move to trash asks first, trashes the ticket page and opens the list; an admin can Undo', async () => {
     open(trashed('admin', () => json(200, { page: body().page, restored_to_top_level: false })))
-    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    await trashFromMore()
     const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
     expect(within(dialog).getByText(/Move ENG-42 "Login fails" to the trash\? Its 1 sub-task goes with it\./)).toBeTruthy()
     expect(calls.filter((u) => u === '/api/spaces/eng/pages/7')).toHaveLength(0)
@@ -152,7 +162,7 @@ describe('Ticket view', () => {
 
   it('an editor can trash a ticket but gets no Undo (only a space admin restores); a refusal stays in the dialog', async () => {
     open(trashed('editor', () => json(403, { code: 'forbidden', message: 'no' })))
-    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    await trashFromMore()
     const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
     expect(await screen.findByText('Moved "Login fails" to the trash.')).toBeTruthy()
@@ -160,11 +170,30 @@ describe('Ticket view', () => {
 
     document.body.innerHTML = ''
     open({ extra: (url, init) => (url === '/api/spaces/eng/pages/7' && init?.method === 'DELETE' ? json(500, { code: 'x', message: 'boom' }) : undefined) })
-    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    await trashFromMore()
     const again = await screen.findByRole('dialog', { name: 'Move to trash' })
     await fireEvent.click(within(again).getByRole('button', { name: 'Move to trash' }))
     expect(await within(again).findByText('Ticket not moved to trash.')).toBeTruthy()
     expect(location.pathname).toBe('/s/eng/t/42')
+  })
+
+  it('folds Reporter, Type and empty fields under More fields, and stays open after an edit', async () => {
+    open()
+    const panel = await screen.findByRole('region', { name: 'Ticket fields' })
+    const fold = within(panel).getByRole('button', { name: /^More fields \(\d+\)$/ })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(fold.getAttribute('aria-controls')).toBe(panel.id)
+    expect(within(panel).queryByText('Reporter')).toBeNull()
+    expect(within(panel).queryByText('Due')).toBeNull()
+    expect(within(panel).getByRole('button', { name: 'Edit points' })).toBeTruthy()
+    await fireEvent.click(fold)
+    expect(within(panel).getByText('Reporter')).toBeTruthy()
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Edit points' }))
+    const input = within(panel).getByLabelText('Points')
+    await fireEvent.input(input, { target: { value: '5' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await within(panel).findByText('5')
+    expect(within(panel).getByText('Reporter')).toBeTruthy()
   })
 
   it('a viewer sees the fields read-only: no Edit link, no field buttons, a plain status', async () => {
@@ -289,7 +318,7 @@ describe('Ticket view', () => {
     a.unmount()
     document.body.innerHTML = ''
     const b = open({ ticket: epicTicket })
-    await screen.findByText('No tickets in this epic yet.')
+    await screen.findByText('None yet.', { selector: '.children .none' })
     b.unmount()
     document.body.innerHTML = ''
     open({ ticket: epicTicket, children: () => json(500, { code: 'storage', message: 'x' }) })
@@ -313,6 +342,7 @@ describe('Ticket view', () => {
 
   it('says "Not saved" when the connection fails', async () => {
     open({ patch: () => json(500, { code: 'storage', message: 'internal server error' }) })
+    await openFields()
     await fireEvent.click(await screen.findByRole('button', { name: 'Edit due' }))
     await fireEvent.input(screen.getByLabelText('Due'), { target: { value: '2026-12-31' } })
     await fireEvent.keyDown(screen.getByLabelText('Due'), { key: 'Enter' })
@@ -360,6 +390,8 @@ describe('Custom fields on the ticket view', () => {
   it('shows every field in order by kind, and "Not set" for an empty one', async () => {
     open({ ticket: withCustom(), patch: withCustom() })
     await screen.findByRole('button', { name: 'Edit environment' })
+    expect(screen.queryByRole('button', { name: 'Edit customer' })).toBeNull()
+    await openFields()
     expect(screen.getByRole('button', { name: 'Edit environment' }).textContent).toContain('dev')
     expect(screen.getByRole('button', { name: 'Edit estimate' }).textContent).toContain('3.5')
     expect(screen.getByRole('button', { name: 'Edit customer' }).textContent).toContain('Not set')
@@ -369,6 +401,7 @@ describe('Custom fields on the ticket view', () => {
 
   it('edits text in place: Enter saves, and emptying it clears the value', async () => {
     open({ ticket: withCustom(), patch: withCustom() })
+    await openFields()
     await fireEvent.click(await screen.findByRole('button', { name: 'Edit customer' }))
     const input = screen.getByLabelText('Customer')
     await fireEvent.input(input, { target: { value: ' Acme ' } })

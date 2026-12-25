@@ -763,3 +763,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Ticket views (D3).** The sidebar lists Board (with the running sprint's name, from `GET .../sprints`), Backlog, List, Epics and Reports; `TicketsNav` shows only under 1024 px. New icons in `parts/sidebarIcons.js`: board, backlog, table, epics, chart, sidebar.
 - **Space settings (D7).** Keeps the sidebar (`SpaceTree` loaded with `import()`, for the budget) and has no Back link.
 - **Titles (S14, S1).** Space home, Space settings and Profile use `--t-title`, `--t-h2` under 640 px. Change password is secondary.
+
+### Built (tidy-up round: T-3)
+
+- **Ticket title row (TRIB-97).** `TicketHeader` shows Watch, More and Edit. More holds History, Download Markdown, Print or save as PDF and Move to trash (`danger`, last). Under 1024 px (`app/ticketNarrow.svelte.js`, `stacked.on`; a test sets it) the status leads the action row, Watch is a More item and the field panel has no status. `parts/TicketStatus.svelte` is the status picker or lozenge both places use. The key row's copy button is `CopyButton` with an `icon` snippet: the label is hidden text and still the button's name.
+- **Folded fields.** `TicketFields` always shows Assignee, Priority, Sprint and Epic (and Parent on a sub-task); Points, Labels, Due and custom fields when set; the rest under "More fields (N)". `beforeprint` opens them all, so paper keeps every field. Under 1024 px the panel has no box and `FieldRow` rows are 44 px with `--field-label-w-phone`.
+- **Compact sections.** Empty Sub-tasks, Links and an epic's tickets are one row ("None yet." and a ghost mini plus button). Activity shows the newest three and "Show all activity (N)". `Ticket.svelte` owns the section gaps (16 px between Sub-tasks and Links, 32 or 48 px between sections) and drops the comments' own top margin.
+- **Comment box.** `Textarea` `hint` may be a snippet, so the drop and Ctrl+Enter sentences carry `keys-only`. No avatar under 1024 px, actions aligned right; with no comments the heading has no count and the field's placeholder is the empty line.
+- **Showcase:** `showcase/TicketTidyShowcase.svelte`.

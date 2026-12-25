@@ -7,6 +7,7 @@
   import { ticketPath } from '../app/tickets.js'
   import { progress } from '../app/ticketLookups.js'
   import { epics as e, children as t } from '../app/strings/ticketEpics.js'
+  import { view } from '../app/strings/ticketScreen.js'
 
   // "Tickets in this epic" on an epic's ticket view: the progress, then a row per ticket.
   // `status` is loading, ready or error; `rows` are list rows; `onretry` reloads after an error.
@@ -14,16 +15,18 @@
 </script>
 
 <section class="children" aria-labelledby="epic-children-heading">
-  <h2 id="epic-children-heading" class="heading">{t.heading}</h2>
+  <div class="head">
+    <h2 id="epic-children-heading" class="heading">{t.heading}</h2>
+    {#if status === 'ready' && rows.length === 0}<span class="none">{view.none}</span>{/if}
+  </div>
   {#if status === 'loading'}
     <p class="msg" role="status">{t.loading}</p>
   {:else if status === 'error'}
     <p class="msg error" role="alert">{t.error}</p>
     {#if onretry}<div><Button size="mini" onclick={onretry}>{e.retry}</Button></div>{/if}
-  {:else}
+  {:else if rows.length}
     <EpicProgress stats={progress(rows)} label={e.progressLabel(epicKey)} />
-    {#if rows.length}
-      <ul class="list">
+    <ul class="list">
         {#each rows as r (r.id)}
           <li class="row">
             <TicketTypeIcon type={r.type} />
@@ -32,8 +35,7 @@
             <StatusLozenge name={r.status.name} category={r.status.category} />
           </li>
         {/each}
-      </ul>
-    {/if}
+    </ul>
   {/if}
 </section>
 
@@ -52,6 +54,14 @@
     color: var(--ink-muted);
   }
 
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    min-height: var(--s-6);
+  }
+
+  .none,
   .msg {
     margin: 0;
     font-size: var(--t-ui);

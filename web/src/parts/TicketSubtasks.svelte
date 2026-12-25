@@ -3,6 +3,7 @@
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import StatusLozenge from './StatusLozenge.svelte'
   import Button from '../ui/Button.svelte'
+  import Icon from '../ui/Icon.svelte'
   import { ticketPath } from '../app/tickets.js'
   import { view as t } from '../app/strings/ticketScreen.js'
 
@@ -13,11 +14,10 @@
 <section class="subtasks" aria-labelledby="subtasks-heading">
   <div class="head">
     <h2 id="subtasks-heading" class="heading">{t.subtasks}</h2>
-    {#if canAdd}<Button size="mini" onclick={onadd}>{t.addSubtask}</Button>{/if}
+    {#if subtasks.length === 0}<span class="empty">{t.none}</span>{/if}
+    {#if canAdd}<span class="add"><Button size="mini" variant="ghost" onclick={onadd}><Icon name="plus" size={12} />{t.addSubtask}</Button></span>{/if}
   </div>
-  {#if subtasks.length === 0}
-    <p class="empty">{t.noSubtasks}</p>
-  {:else}
+  {#if subtasks.length > 0}
     <ul class="list">
       {#each subtasks as s (s.id)}
         <li class="row">
@@ -41,8 +41,12 @@
   .head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--s-3);
+    min-height: var(--s-6);
+  }
+
+  .add {
+    margin-left: auto;
   }
 
   .heading {
@@ -54,7 +58,6 @@
   }
 
   .empty {
-    margin: 0;
     font-size: var(--t-ui);
     color: var(--ink-muted);
   }

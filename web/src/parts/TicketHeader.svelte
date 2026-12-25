@@ -4,20 +4,24 @@
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import Button from '../ui/Button.svelte'
   import CopyButton from '../ui/CopyButton.svelte'
+  import Icon from '../ui/Icon.svelte'
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
   import MenuLink from './MenuLink.svelte'
   import WatchButton from './WatchButton.svelte'
+  import TicketStatus from './TicketStatus.svelte'
+  import { stacked } from '../app/ticketNarrow.svelte.js'
   import { ticketPath } from '../app/tickets.js'
   import { key as kt } from '../app/strings/tickets.js'
   import { pickers as pt } from '../app/strings/ticketView.js'
   import { view as t } from '../app/strings/ticketScreen.js'
   import { actions as at } from '../app/strings/pageActions.js'
 
-  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with Watch, History, Move to trash,
-  // More (Download Markdown, Print or save as PDF) and Edit. A ticket is a page underneath, so Watch uses the page's watch route; `onwatch` gets the new
+  // Breadcrumbs, the key row (type icon, key, copy) and the title row with Watch, More and Edit (DESIGN 7.1 S2, P3).
+  // More holds History, Download Markdown, Print or save as PDF and Move to trash last; under 1024 px it also
+  // holds Watch, and the status sits at the start of the row. A ticket is a page underneath, so Watch uses the page's watch route; `onwatch` gets the new
   // `{ watching, watchers }` and `ontrash` opens the confirmation.
-  let { ticket, page, spaceKey, canEdit = false, onwatch, ontrash } = $props()
+  let { ticket, page, spaceKey, canEdit = false, statuses = [], onpatch = undefined, onwatch, ontrash } = $props()
   let busy = $state(false)
 
   async function toggle() {
@@ -61,10 +65,11 @@
 </script>
 
 <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
+{#snippet copyIcon(copied)}<Icon name={copied ? 'check' : 'copy'} />{/snippet}
 <div class="key-row">
   <TicketTypeIcon type={ticket.type} />
   <TicketKey ticketKey={ticket.key} strong />
-  <CopyButton text={ticket.key} label={kt.copy} copiedLabel={kt.copied} size="mini" />
+  <CopyButton text={ticket.key} label={`${kt.copy} ${ticket.key}`} copiedLabel={kt.copied} size="mini" icon={copyIcon} />
 </div>
 {#if ticket.type === 'subtask' && ticket.parent}
   <p class="parent">
@@ -75,17 +80,21 @@
 {/if}
 <div class="title-row">
   <h1 class="title">{page.title}</h1>
-  <div class="title-actions">
-    <WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} onLabel={t.watching} ontoggle={toggle} />
-    <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
-    {#if canEdit}<Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>{/if}
-    <Menu label={at.more} variant="ghost" align="end">
-      <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/tickets/${ticket.number}/markdown`} download>{at.downloadMarkdown}</MenuLink>
-      <MenuItem onclick={() => print()}>{at.print}</MenuItem>
-    </Menu>
-    {#if canEdit}
-      <Button variant="primary" href={`${ticketPath(spaceKey, ticket.number)}/edit`}>{t.edit}</Button>
-    {/if}
+  <div class="action-row">
+    {#if stacked.on}<TicketStatus {ticket} {statuses} {canEdit} {onpatch} />{/if}
+    <div class="title-actions">
+      {#if !stacked.on}<WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} onLabel={t.watching} ontoggle={toggle} />{/if}
+      <Menu label={at.more} variant="ghost" align="end">
+        {#if stacked.on}<MenuItem disabled={busy} onclick={toggle}>{page.watching ? t.stopWatching : t.watch}</MenuItem>{/if}
+        <MenuLink href={`${pagePath}/history`}>{t.history}</MenuLink>
+        <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/tickets/${ticket.number}/markdown`} download>{at.downloadMarkdown}</MenuLink>
+        <MenuItem onclick={() => print()}>{at.print}</MenuItem>
+        {#if canEdit}<MenuItem danger onclick={ontrash}>{t.moveToTrash}</MenuItem>{/if}
+      </Menu>
+      {#if canEdit}
+        <Button variant="primary" href={`${ticketPath(spaceKey, ticket.number)}/edit`}>{t.edit}</Button>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -130,18 +139,38 @@
     gap: var(--s-3);
   }
 
+  .action-row,
   .title-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--s-2);
+  }
+
+  .title-actions {
+    margin-left: auto;
+  }
+
+  @media (max-width: 1023px) {
+    .action-row {
+      flex-basis: 100%;
+    }
   }
 
   .title {
     margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
     font-weight: 700;
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 639px) {
+    .title {
+      font-size: var(--t-h2);
+      line-height: var(--t-h2-lh);
+      letter-spacing: var(--t-h2-ls);
+    }
   }
 </style>

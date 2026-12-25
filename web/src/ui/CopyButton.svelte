@@ -9,6 +9,7 @@
     variant = 'ghost',
     size = 'default',
     disabled = false,
+    icon = undefined, // snippet(copied) drawn instead of the words; `label` stays the button's name
     oncopy = undefined,
   } = $props()
 
@@ -38,9 +39,13 @@
   })
 </script>
 
-<span class="copy-wrap">
+<span class="copy-wrap" class:icon-only={icon}>
   <Button {variant} {size} {disabled} onclick={handleClick}>
-    {copied ? copiedLabel : label}
+    {#if icon}
+      {@render icon(copied)}<span class="sr-only">{copied ? copiedLabel : label}</span>
+    {:else}
+      {copied ? copiedLabel : label}
+    {/if}
   </Button>
   <span class="sr-only" aria-live="polite">{copied ? copiedLabel : ''}</span>
 </span>
@@ -61,5 +66,11 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+  }
+
+  @media (pointer: coarse) {
+    .icon-only > :global(.btn) {
+      min-width: var(--touch-target);
+    }
   }
 </style>

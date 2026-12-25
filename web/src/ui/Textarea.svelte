@@ -54,7 +54,7 @@
     {onclick}
   ></textarea>
   {#if hint}
-    <p id={hintId} class="hint">{hint}</p>
+    <p id={hintId} class="hint">{#if typeof hint === 'function'}{@render hint()}{:else}{hint}{/if}</p>
   {/if}
   {#if error}
     <p id={errorId} class="error" role="alert">{error}</p>

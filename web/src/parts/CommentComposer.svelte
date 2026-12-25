@@ -34,6 +34,7 @@
     uploads = $bindable([]), // unfinished uploads; the Showcase presets them
     note = $bindable(''),
     autofocus = false,
+    placeholder = undefined,
     draftId = undefined,
     quote = undefined, // the text this comment is on (a comment on selected text); the box opens with it
     onclearquote = undefined,
@@ -259,8 +260,14 @@
   }
 </script>
 
+{#snippet hint()}
+  {t.hint}
+  {#if attach}<span class="keys-only">{t.hintDrop}</span>{/if}
+  <span class="keys-only">{t.hintKeys}</span>
+{/snippet}
+
 <div class="composer">
-  <Avatar name={me?.display_name ?? ''} size={30} decorative />
+  <span class="face"><Avatar name={me?.display_name ?? ''} size={30} decorative /></span>
   <div class="col">
     {#if ds?.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restore} ondiscard={() => ds.discard()} />{/if}
     {#if quote}
@@ -279,9 +286,10 @@
     >
       <Textarea
         {label}
+        {placeholder}
         bind:value
         bind:element
-        hint={attach ? t.hint : t.hintViewer}
+        {hint}
         error={emptyError || undefined}
         readonly={busy}
         oninput={() => {
@@ -370,7 +378,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--s-2);
+  }
+
+  /* The field is full width on a phone (DESIGN 7.1 P6). */
+  @media (max-width: 1023px) {
+    .face {
+      display: none;
+    }
   }
 
   .upload {

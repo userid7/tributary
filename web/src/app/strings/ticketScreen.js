@@ -14,9 +14,10 @@ export const view = {
   history: 'History',
   watch: 'Watch',
   watching: 'Watching',
+  stopWatching: 'Stop watching',
   moveToTrash: 'Move to trash',
   addSubtask: 'Add sub-task',
   subtasks: 'Sub-tasks',
-  noSubtasks: 'No sub-tasks yet.',
+  none: 'None yet.',
   noText: 'No description yet.',
 }
