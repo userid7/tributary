@@ -24,7 +24,7 @@
 <section class="panel">
   <h2>Ticket trash, watch and Undo</h2>
   <p class="note">
-    The ticket title row with Watch, History, Move to trash (editor only), the More menu (Download Markdown, Print or save as PDF) and Edit, the ticket wording of the confirm dialog, the Undo toast (space admins, 10 s) and a trashed ticket with its key. Sample content.
+    The ticket title row with Watch, the More menu (History, Download Markdown, Print or save as PDF, Move to trash for editors) and Edit (under 1024 px the status, More and Edit), the ticket wording of the confirm dialog, the Undo toast (space admins, 10 s) and a trashed ticket with its key. Sample content.
   </p>
 
   <div class="group">
@@ -32,7 +32,7 @@
     <TicketHeader {ticket} {page} spaceKey="eng" canEdit onwatch={() => {}} ontrash={() => (plainOpen = true)} />
   </div>
   <div class="group">
-    <h3>Title row, viewer (Watch only)</h3>
+    <h3>Title row, viewer (Watch and More)</h3>
     <TicketHeader {ticket} page={{ ...page, watching: true }} spaceKey="eng" onwatch={() => {}} />
   </div>
 
