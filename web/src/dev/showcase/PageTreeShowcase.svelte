@@ -127,9 +127,9 @@
   </div>
 
   <div class="group">
-    <h3>Drawer (phone and tablet trigger)</h3>
+    <h3>Space bar and drawer (phone and tablet)</h3>
     <p class="note">
-      Click Pages to open the focus-trapped drawer. Press Escape or choose a page to close and return focus.
+      The space bar names the space. Press it to open the focus-trapped drawer (close button top right). Press Escape or choose a page to close and return focus.
     </p>
     <PageTree
       spaceKey="eng"

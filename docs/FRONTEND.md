@@ -755,3 +755,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Keyboard hints (S10).** Put the class `keys-only` (in `styles/base.css`) on visible text that names a shortcut: under `(hover: none) and (pointer: coarse)` it is hidden from the eye and still read. The header search's `/` key uses it.
 - **Tokens.** `--row-phone-h` is 60 px (a phone ticket or backlog row), `--board-col-w` 220 px, new `--key-name-max` 240 px.
 - **History and Diff.** No Back to page button in the History title row; the tick boxes are 24 px (44 px to a finger); Compare is secondary until two versions are ticked, then primary. The Diff breadcrumb reads "History", not "Back to history".
+
+### Built (tidy-up round: T-2)
+
+- **Header (D1).** `Header` shows the bell and `HeaderMenu`; its plain theme, name and Log out row is now only for signed-out screens (no `profileHref`). `HeaderMenu` is the Menu under 800 px and the account button ("Account menu, <name>") from 800 px, where it drops the Inbox row. Its rows are a list built from the session, so a mode without accounts can leave rows out. It draws nothing signed out and wide.
+- **Space bar (P1).** Under 1024 px `PageTree` shows a button with the space name ("<space>: pages and tickets") that opens the drawer; the close button sits beside the space header. `Breadcrumbs` hides its first crumb (the space) under 1024 px by CSS.
+- **Ticket views (D3).** The sidebar lists Board (with the running sprint's name, from `GET .../sprints`), Backlog, List, Epics and Reports; `TicketsNav` shows only under 1024 px. New icons in `parts/sidebarIcons.js`: board, backlog, table, epics, chart, sidebar.
+- **Space settings (D7).** Keeps the sidebar (`SpaceTree` loaded with `import()`, for the budget) and has no Back link.
+- **Titles (S14, S1).** Space home, Space settings and Profile use `--t-title`, `--t-h2` under 640 px. Change password is secondary.

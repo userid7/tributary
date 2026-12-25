@@ -28,11 +28,22 @@
     </div>
 
     <div class="group">
+      <h3>Ticket views: icons, the running sprint on Board, List current</h3>
+      <div class="frame rows">
+        <SidebarLink href="/_showcase" icon="board" label="Board" note="Sprint 14" />
+        <SidebarLink href="/_showcase" icon="backlog" label="Backlog" />
+        <SidebarLink href="/_showcase" icon="table" label="List" current />
+        <SidebarLink href="/_showcase" icon="epics" label="Epics" />
+        <SidebarLink href="/_showcase" icon="chart" label="Reports" />
+      </div>
+    </div>
+
+    <div class="group">
       <h3>Rows: default, current, with a note, long label</h3>
       <div class="frame rows">
         <SidebarLink href="/_showcase" icon="clock" label="Recent changes" />
         <SidebarLink href="/_showcase" icon="trash" label="Trash" current />
-        <SidebarLink href="/_showcase" icon="list" label="Tickets" note="Sprint 14" />
+        <SidebarLink href="/_showcase" icon="board" label="Board" note="Sprint 14" />
         <SidebarLink href="/_showcase" icon="sliders" label="Space settings and every other thing admins can change" />
       </div>
     </div>

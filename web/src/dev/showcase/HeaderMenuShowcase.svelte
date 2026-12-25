@@ -16,7 +16,7 @@
 </script>
 
 <section class="panel">
-  <h2>Header at phone width and its Menu</h2>
+  <h2>Header Menu and account menu</h2>
   <p class="note">
     Under 800 px the right side of the bar is one Menu button (DESIGN 5.2): theme, Inbox with its unread count, Profile,
     Administration and Log out sit inside it. Each frame is 360 px wide, the narrowest width the app supports, and draws the menu whatever the window width.
@@ -46,6 +46,30 @@
       <div class="bar">
         <span class="wordmark">Tributary</span>
         <HeaderMenu forced open={true} demo={signInBar} />
+      </div>
+    </div>
+  </div>
+  <p class="note">
+    From 800 px, signed in, the same component is the account button (DESIGN 7.1 D1): initials, name and chevron, without
+    the Inbox row the bell covers. Closed, open for a site admin, and open for a long name without Administration.
+  </p>
+  <div class="frames">
+    <div class="frame">
+      <div class="bar">
+        <span class="wordmark">Tributary</span>
+        <HeaderMenu forced account demo={signedInBar} />
+      </div>
+    </div>
+    <div class="frame tall">
+      <div class="bar">
+        <span class="wordmark">Tributary</span>
+        <HeaderMenu forced account open={true} demo={signedInBar} />
+      </div>
+    </div>
+    <div class="frame tall">
+      <div class="bar">
+        <span class="wordmark">Tributary</span>
+        <HeaderMenu forced account open={true} demo={{ ...signedInBar, adminHref: undefined, name: 'Maximiliana Wolfeschlegelsteinhausen' }} />
       </div>
     </div>
   </div>
