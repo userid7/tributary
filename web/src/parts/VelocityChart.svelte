@@ -19,7 +19,7 @@
 
   let list = $derived(data?.sprints ?? [])
   let unit = $derived(data?.unit === 'points' ? 'points' : 'tickets')
-  let shown = $derived(status === 'ready' && !list.some((s) => s.completed > 0) ? 'empty' : status)
+  let shown = $derived(status === 'ready' && list.length === 0 ? 'empty' : status)
   let n = $derived(list.length)
   let w = $derived(Math.max(width, M.l + M.r + n * GROUP))
   let axis = $derived(scale(Math.max(1, ...list.flatMap((s) => [s.committed, s.completed]))))
@@ -32,7 +32,10 @@
     if (!n) return ''
     if (n === 1) return t.one(list[0].name, fmt(list[0].completed), fmt(list[0].committed), unit)
     const done = list.map((s) => s.completed)
-    return t.many(n, fmt(done.reduce((a, b) => a + b, 0) / n), fmt(Math.min(...done)), fmt(Math.max(...done)), unit)
+    const avg = fmt(done.reduce((a, b) => a + b, 0) / n)
+    // One number when every sprint did the same: "between 0 and 0" reads like a bug.
+    if (Math.min(...done) === Math.max(...done)) return t.manySame(n, avg, unit)
+    return t.many(n, avg, fmt(Math.min(...done)), fmt(Math.max(...done)), unit)
   })
   const bars = (s, i) => {
     const mid = M.l + slot * (i + 0.5)

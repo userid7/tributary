@@ -21,6 +21,7 @@ export const velocity = {
   chart: (unit) => `Committed and completed ${unit} per sprint`,
   one: (name, done, all, unit) => `${name}: ${done} ${unit} done of ${all} committed.`,
   many: (k, avg, min, max, unit) => `Last ${k} sprints: ${avg} ${unit} done on average, between ${min} and ${max}.`,
+  manySame: (k, avg, unit) => `Last ${k} sprints: ${avg} ${unit} done in each.`,
   tip: (name, what, v, unit) => `${name}, ${what}: ${v} ${unit}`,
 }
 
