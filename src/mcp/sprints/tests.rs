@@ -525,3 +525,34 @@ async fn read(f: &Fixture, id: PageId) -> (String, Option<String>) {
     .await
     .unwrap()
 }
+
+#[tokio::test]
+async fn a_key_with_an_unknown_prefix_names_the_prefixes() {
+    let f = world(Role::Editor).await;
+    call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "One" }),
+    )
+    .await;
+    for (tool, args) in [
+        ("update_ticket", json!({ "ticket": "ENGINEERING-1" })),
+        ("read_page", json!({ "ticket": "ENGINEERING-1" })),
+        (
+            "restore_version",
+            json!({ "ticket": "ENGINEERING-1", "version": 1 }),
+        ),
+        (
+            "link_tickets",
+            json!({ "from": "ENGINEERING-1", "to": "ENG-1", "kind": "blocks" }),
+        ),
+    ] {
+        let v = call(&f, tool, args).await;
+        assert!(
+            failure(&v).contains("No ticket ENGINEERING-1. Ticket keys here start with ENG."),
+            "{tool}: {v}"
+        );
+    }
+    let v = call(&f, "read_page", json!({ "ticket": "ENG-99" })).await;
+    assert!(failure(&v).starts_with("Not found."), "{v}");
+}

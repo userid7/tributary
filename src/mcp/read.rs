@@ -8,7 +8,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
-use super::tickets::TicketFields;
+use super::tickets::{TicketFields, key_hint};
 use super::{Wiki, tool_error};
 use crate::domain::{Error, PageId, pages, search, sections, tickets};
 use crate::store::{PageRef, TreeNode};
@@ -377,7 +377,8 @@ impl Wiki {
                 (Some(key), None, None, None) => self
                     .db
                     .read(move |tx| {
-                        let t = tickets::get_ticket_by_key(tx, &user, &key)?;
+                        let t = tickets::get_ticket_by_key(tx, &user, &key);
+                        let t = key_hint(tx, &user, &key, t)?;
                         let fields = TicketFields::of(&t);
                         let tref = ticket_ref(&t);
                         Ok((t.page, Some(fields), Some(tref)))

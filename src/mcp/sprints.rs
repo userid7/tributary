@@ -9,8 +9,8 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
 use super::Wiki;
-use super::tickets::{CALL_LIST_SPRINTS, SprintRow, sprint_row};
-use super::write::write_error;
+use super::tickets::{CALL_LIST_SPRINTS, SprintRow, key_hint, sprint_row};
+use super::write::{ticket_number, write_error};
 use crate::api::now;
 use crate::domain::spaces::{self, Role};
 use crate::domain::tickets::{self, MoveTo, SprintView};
@@ -280,7 +280,10 @@ impl Wiki {
             .write(move |tx| {
                 let id = match (p.page_id, p.ticket) {
                     (Some(id), None) => PageId(id),
-                    (None, Some(key)) => tickets::find_by_key(tx, &user, &key)?.1.page_id,
+                    (None, Some(k)) => {
+                        let found = tickets::find_by_key(tx, &user, &k);
+                        key_hint(tx, &user, &k, found)?.1.page_id
+                    }
                     _ => {
                         return Err(Error::BadRequest(
                             "Give page_id or ticket, one of the two.".into(),
@@ -300,19 +303,12 @@ impl Wiki {
                             ),
                             e => e,
                         })?;
-                let number = tickets::ticket_refs(tx, &[id])?.get(&id).map(|t| t.number);
+                let number = ticket_number(tx, id)?;
                 Ok((view, saved, number))
             })
             .await
             .map_err(write_error)?;
-        let url = match number {
-            Some(n) => self.ticket_url(&view.space_key, n),
-            None => format!(
-                "{}{}",
-                self.base_url,
-                pages::page_path(&view.space_key, view.page.id, &view.page.slug)
-            ),
-        };
+        let url = self.view_url(&view, number);
         let message = if saved {
             format!(
                 "Restored version {version} as version {}.",

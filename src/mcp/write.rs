@@ -15,6 +15,7 @@ use crate::domain::pages::{self, PageView};
 use crate::domain::sections::{self, SectionOp};
 use crate::domain::spaces::Role;
 use crate::domain::templates;
+use crate::domain::tickets;
 use crate::store::{Tx, User};
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -122,13 +123,28 @@ fn name_the_page(tx: &mut dyn Tx, user: &User, space: &str, title: &str, e: Erro
     }
 }
 
+/// The ticket number when the page is a ticket. Call only after the page's permission check.
+pub(super) fn ticket_number(tx: &mut dyn Tx, id: PageId) -> crate::domain::Result<Option<i64>> {
+    Ok(tickets::ticket_refs(tx, &[id])?.get(&id).map(|t| t.number))
+}
+
 impl Wiki {
-    pub(super) fn saved(&self, v: &PageView) -> Json<Saved> {
-        let path = pages::page_path(&v.space_key, v.page.id, &v.page.slug);
+    /// The link for people: the ticket screen when `number` is set, the page otherwise.
+    pub(super) fn view_url(&self, v: &PageView, number: Option<i64>) -> String {
+        match number {
+            Some(n) => self.ticket_url(&v.space_key, n),
+            None => {
+                let path = pages::page_path(&v.space_key, v.page.id, &v.page.slug);
+                format!("{}{path}", self.base_url)
+            }
+        }
+    }
+
+    pub(super) fn saved(&self, v: &PageView, number: Option<i64>) -> Json<Saved> {
         Json(Saved {
             page_id: v.page.id.0,
             version: v.page.version,
-            url: format!("{}{path}", self.base_url),
+            url: self.view_url(v, number),
             mentions_without_access: v.mentions_without_access.clone(),
         })
     }
@@ -182,7 +198,7 @@ impl Wiki {
             })
             .await
             .map_err(write_error)?;
-        Ok(self.saved(&view))
+        Ok(self.saved(&view, None))
     }
 
     #[tool(
@@ -205,7 +221,7 @@ impl Wiki {
             .write(move |tx| {
                 let id = PageId(p.page_id);
                 let key = pages::page_space_key(tx, &user, id, Role::Editor)?;
-                pages::update_page(
+                let view = pages::update_page(
                     tx,
                     &user,
                     &key,
@@ -219,7 +235,9 @@ impl Wiki {
                 )
                 .map_err(|e| {
                     name_the_page(tx, &user, &key, p.title.as_deref().unwrap_or_default(), e)
-                })
+                })?;
+                let number = ticket_number(tx, id)?;
+                Ok((view, number))
             })
             .await;
         if let Err(Error::Conflict { current }) = saved {
@@ -236,7 +254,8 @@ impl Wiki {
                 ));
             }
         }
-        Ok(self.saved(&saved.map_err(write_error)?))
+        let (view, number) = saved.map_err(write_error)?;
+        Ok(self.saved(&view, number))
     }
 
     #[tool(
@@ -252,12 +271,12 @@ impl Wiki {
             EditSectionOp::Replace => SectionOp::Replace,
             EditSectionOp::Append => SectionOp::Append,
         };
-        let view = self
+        let (view, number) = self
             .db
             .write(move |tx| {
                 let id = PageId(p.page_id);
                 let key = pages::page_space_key(tx, &user, id, Role::Editor)?;
-                sections::edit_section(
+                let view = sections::edit_section(
                     tx,
                     &user,
                     &key,
@@ -269,11 +288,13 @@ impl Wiki {
                     p.base_version,
                     &client,
                     now(),
-                )
+                )?;
+                let number = ticket_number(tx, id)?;
+                Ok((view, number))
             })
             .await
             .map_err(write_error)?;
-        Ok(self.saved(&view))
+        Ok(self.saved(&view, number))
     }
 
     #[tool(
