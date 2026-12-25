@@ -26,6 +26,13 @@ describe('titleOf and titleParts', () => {
     expect(title('/admin/audit')).toBe('Audit log · Admin · Tributary')
   })
 
+  it('does not repeat the app name when the space is called like the app', () => {
+    const space = 'Tributary'
+    expect(title('/s/trib/tickets', { space })).toBe('Tickets · Tributary')
+    expect(title('/s/trib', { space })).toBe('Tributary')
+    expect(title('/s/trib/p/7-deploys', { space, detail: 'Deploys' })).toBe('Deploys · Tributary')
+  })
+
   it('space routes add the space name, pages and tickets add their own title', () => {
     const space = 'Engineering'
     expect(title('/s/eng', { space })).toBe('Engineering · Tributary')

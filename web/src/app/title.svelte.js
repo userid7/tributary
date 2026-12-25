@@ -40,7 +40,12 @@ export function titleParts(path, ctx = {}) {
   return [t.notFound]
 }
 
-export const titleOf = (parts) => [...parts.filter(Boolean), t.app].join(' · ')
+export const titleOf = (parts) => {
+  const all = [...parts.filter(Boolean), t.app]
+  // A space called like the app would repeat it: "Tickets · Tributary", not "... · Tributary · Tributary".
+  if (all.length > 1 && all.at(-2).toLowerCase() === t.app.toLowerCase()) all.pop()
+  return all.join(' · ')
+}
 
 /** Sets document.title for the route. Reads reactive state, so call it inside an $effect. */
 export function applyTitle(path, status) {
