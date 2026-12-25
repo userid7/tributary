@@ -91,14 +91,17 @@ impl ServerHandler for Wiki {
     /// bad key stays a JSON-RPC error.
     async fn call_tool(
         &self,
-        request: CallToolRequestParams,
+        mut request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let known = self.tool_router.has_route(&request.name);
         if let Some(tool) = self.tool_router.get(&request.name) {
-            let none = JsonObject::new();
-            let args = request.arguments.as_ref().unwrap_or(&none);
-            if let Some(message) = missing_param(tool, args).or_else(|| wrong_type(tool, args)) {
+            let args = request.arguments.get_or_insert_default();
+            space_alias(tool, args);
+            if let Some(message) = unknown_param(tool, args)
+                .or_else(|| missing_param(tool, args))
+                .or_else(|| wrong_type(tool, args))
+            {
                 return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
             }
         }
@@ -212,6 +215,52 @@ fn client_label(name: &str, version: &str) -> String {
         "" => name,
         v => format!("{name} {v}"),
     }
+}
+
+/// Page tools name the space `space`, ticket and sprint tools `space_key`. Either spelling is
+/// renamed to the one the tool's schema has.
+fn space_alias(tool: &Tool, args: &mut JsonObject) {
+    let Some(props) = tool
+        .input_schema
+        .get("properties")
+        .and_then(|p| p.as_object())
+    else {
+        return;
+    };
+    for (name, other) in [("space", "space_key"), ("space_key", "space")] {
+        if props.contains_key(name)
+            && !args.contains_key(name)
+            && let Some(value) = args.remove(other)
+        {
+            args.insert(name.to_string(), value);
+        }
+    }
+}
+
+/// An argument the tool does not take is refused, so a misspelled one is never silently dropped.
+fn unknown_param(tool: &Tool, args: &JsonObject) -> Option<String> {
+    let props = tool
+        .input_schema
+        .get("properties")
+        .and_then(|p| p.as_object());
+    let name = args
+        .keys()
+        .find(|k| !props.is_some_and(|p| p.contains_key(*k)))?;
+    let takes: Vec<&str> = props
+        .into_iter()
+        .flat_map(|p| p.keys())
+        .map(String::as_str)
+        .collect();
+    if matches!(name.as_str(), "space" | "space_key")
+        && (takes.contains(&"space") || takes.contains(&"space_key"))
+    {
+        return Some("Give space or space_key, not both.".into());
+    }
+    let takes = match takes.as_slice() {
+        [] => "It takes no arguments.".to_string(),
+        t => format!("It takes: {}.", t.join(", ")),
+    };
+    Some(format!("{} does not take `{name}`. {takes}", tool.name))
 }
 
 /// A short message for the first required parameter that is absent, with the schema's own
