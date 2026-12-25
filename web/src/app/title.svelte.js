@@ -57,7 +57,11 @@ export function applyTitle(path, status) {
     if (!space) loadSpaceInfo(k)
   }
   const mine = detail.path === path ? detail.text : ''
-  document.title = titleOf(status === 'must_change' ? [t.choosePassword] : titleParts(path, { space, detail: mine }))
+  // The title says what is shown: not found for Administration to others, Details to non space admins.
+  let shown = session.user?.is_site_admin === false && path.startsWith('/admin') ? '/-' : path
+  const role = key && spaceInfo(decodeURIComponent(key))?.role
+  if (role && role !== 'admin') shown = shown.replace(/settings.*/, 'settings')
+  document.title = titleOf(status === 'must_change' ? [t.choosePassword] : titleParts(shown, { space, detail: mine }))
 }
 
 /** Keeps the tab title in step with the route for the life of the app. */

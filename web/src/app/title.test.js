@@ -93,6 +93,16 @@ describe('the tab title in the app', () => {
     unmount()
   })
 
+  it('says what is shown when the person may not see the screen (F28)', async () => {
+    history.replaceState(null, '', '/s/eng/settings/members')
+    route.path = '/s/eng/settings/members'
+    const { unmount } = render(Host)
+    await waitFor(() => expect(document.title).toBe('Space settings · Engineering · Tributary'))
+    route.path = '/admin/users'
+    await waitFor(() => expect(document.title).toBe('Page not found · Tributary'))
+    unmount()
+  })
+
   it('the forced password screen has its own title', async () => {
     render(Host, { status: 'must_change' })
     await waitFor(() => expect(document.title).toBe('Choose a new password · Tributary'))
