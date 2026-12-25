@@ -129,6 +129,7 @@
   --suggest-w: 340px;
   --suggest-max-h: 320px;
   --key-mark: var(--target-min);
+  --key-name-max: 240px;
   --tip-w: 240px;
   --tip-w-mobile: 200px;
   --badge-h: 18px;

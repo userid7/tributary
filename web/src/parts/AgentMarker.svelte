@@ -87,7 +87,7 @@
   <span class="tip" aria-hidden="true">
     <span>
       {t.madeBy}
-      <span class="mono">{keyName}</span>
+      <span class="key">{keyName}</span>
       {isMe ? t.withYourKey : owner ? t.withOwnerKey(owner) : t.withKey}
     </span>
     {#if client}
@@ -115,8 +115,7 @@
     min-width: var(--key-mark);
     min-height: var(--key-mark);
     padding: 0 var(--s-1);
-    font: 400 var(--t-small) var(--font-mono);
-    overflow-wrap: anywhere;
+    font: 400 var(--t-small) var(--font-sans);
     text-align: left;
     border: 0;
     border-radius: var(--r-1);
@@ -126,6 +125,18 @@
     transition:
       background-color var(--motion-fast),
       color var(--motion-fast);
+  }
+
+  .mark > :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .via {
+    min-width: 4ch;
+    max-width: var(--key-name-max);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mark:hover,
@@ -178,6 +189,11 @@
 
   .mono {
     font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .key {
+    font-weight: 600;
     overflow-wrap: anywhere;
   }
 
