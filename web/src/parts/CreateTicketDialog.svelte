@@ -193,7 +193,7 @@
   }
 </script>
 
-<Dialog bind:open title={heading} initialFocus={`#${uid}-title`} {onclose} {footer}>
+<Dialog bind:open sheet title={heading} initialFocus={`#${uid}-title`} {onclose} {footer}>
   <form id={`${uid}-form`} class="form" onsubmit={submit} novalidate>
     {#if alert}<FormAlert title={alert.title} message={alert.message} />{/if}
     {#if ds.offered}<DraftNotice at={ds.offered.savedAt} onrestore={restoreDraft} ondiscard={() => ds.discard()} />{/if}

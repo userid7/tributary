@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
+  import SaveBar from '../parts/SaveBar.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
@@ -216,11 +217,11 @@
       {:else}
         <Loading variant="rows" label={t.loadingEditor} />
       {/if}
-      <div class="actions">
+      <SaveBar>
         <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.busy : t.submit}</Button>
         <Button href={parent ? `${base}/p/${parent.id}-${parent.slug}` : base}>{t.cancel}</Button>
         <p class="state" role="status">{ds && ds.state !== 'clean' ? ss[ds.state] : ''}</p>
-      </div>
+      </SaveBar>
     </form>
   {/if}
   </main>
@@ -260,13 +261,6 @@
     margin: 0;
     font-size: var(--t-small);
     color: var(--ink-muted);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-3);
   }
 
   .state {

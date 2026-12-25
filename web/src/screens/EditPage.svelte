@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
+  import SaveBar from '../parts/SaveBar.svelte'
   import Input from '../ui/Input.svelte'
   import Button from '../ui/Button.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
@@ -302,11 +303,11 @@
       {/if}
       <Input label={t.summary} name="summary" autocomplete="off" hint={t.summaryHint} bind:value={summary} />
       {#if !conflict}
-        <div class="actions">
+        <SaveBar>
           <Button type="submit" variant="primary" loading={busy} disabled={!editor}>{busy ? t.saving : t.save}</Button>
           <Button href={viewHref}>{t.cancel}</Button>
           <p class="state" role="status">{ds && ds.state !== 'clean' ? ss[ds.state] : ''}</p>
-        </div>
+        </SaveBar>
       {/if}
     </form>
   {/if}

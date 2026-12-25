@@ -10,6 +10,7 @@
     id = undefined,
     name = undefined,
     disabled = false,
+    enterkeyhint = undefined,
     oninput = undefined,
     onsubmit = undefined,
   } = $props()
@@ -47,6 +48,7 @@
     type="search"
     {placeholder}
     {disabled}
+    {enterkeyhint}
     bind:value
     class="control"
     {oninput}

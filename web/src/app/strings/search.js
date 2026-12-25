@@ -7,7 +7,6 @@ export const search = {
   heading: 'Search',
   queryLabel: 'Search query',
   queryPlaceholder: 'Search titles and text',
-  submit: 'Search',
   spaceLabel: 'Space',
   allSpaces: 'All spaces',
   count: (n, hasMore) =>

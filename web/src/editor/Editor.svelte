@@ -193,6 +193,9 @@
       content: markdown,
       contentType: 'markdown',
       editorProps: {
+        // The caret stays clear of the sticky save bar (DESIGN 7.1 P10).
+        scrollThreshold: { top: 0, right: 0, bottom: 80, left: 0 },
+        scrollMargin: { top: 0, right: 0, bottom: 80, left: 0 },
         attributes: {
           // `content` is the page view's class, so both share content.css.
           class: 'content editor-surface',

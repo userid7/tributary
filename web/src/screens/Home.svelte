@@ -159,6 +159,9 @@
           />
         </div>
       {/if}
+      {#if Assigned}
+        <div class="assigned-col"><Assigned /></div>
+      {/if}
       <section class="spaces-col" aria-labelledby="spaces-heading">
         <div class="top">
           <h1 id="spaces-heading" class="heading">{t.heading}</h1>
@@ -167,7 +170,6 @@
           {/if}
         </div>
         <SpaceList {spaces} label={t.heading} />
-        {#if Assigned}<Assigned />{/if}
       </section>
 
       <section class="recent-col" aria-labelledby="recent-heading">
@@ -179,6 +181,7 @@
         {:then { default: RecentChanges }}
           <RecentChanges
             {changes}
+            showSpace={spaces.length > 1}
             status={recentStatus}
             hasMore={Boolean(nextCursor)}
             {loadingMore}
@@ -203,23 +206,30 @@
     padding: var(--main-pad-top) var(--main-pad-x);
   }
 
+  /* DESIGN 7.1 D6: what is about you on the left, your spaces on the right. */
   .columns {
     display: grid;
-    grid-template-columns: minmax(0, calc(var(--content-max) / 2)) minmax(0, var(--content-max));
+    grid-template-columns: minmax(0, var(--content-max)) var(--home-side-w);
+    grid-template-rows: auto auto 1fr;
     grid-template-areas:
-      'spaces unread'
-      'spaces recent';
+      'unread spaces'
+      'assigned spaces'
+      'recent spaces';
     column-gap: var(--rail-gap);
     align-items: start;
   }
 
   .spaces-col {
     grid-area: spaces;
-    max-width: calc(var(--content-max) / 2);
   }
 
   .unread-col {
     grid-area: unread;
+  }
+
+  .assigned-col {
+    grid-area: assigned;
+    min-width: 0;
   }
 
   .recent-col {
@@ -243,11 +253,13 @@
     font-weight: 600;
   }
 
-  @media (max-width: 899px) {
+  @media (max-width: 1023px) {
     .columns {
       grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
       grid-template-areas:
         'unread'
+        'assigned'
         'spaces'
         'recent';
     }

@@ -1,14 +1,13 @@
 <script>
   import { roles } from '../app/strings/spaces.js'
 
-  // One space on Home: tile, name, key, and your role. The whole row is a link.
+  // One space on Home: tile, name and your role (no key, DESIGN 7.1 S7). The whole row is a link.
   let { space } = $props()
 </script>
 
 <a class="row" href={`/s/${space.key}`}>
   <span class="tile" aria-hidden="true">{space.name.charAt(0).toUpperCase()}</span>
   <span class="name">{space.name}</span>
-  <span class="key">{space.key}</span>
   <span class="role">{roles[space.role] ?? space.role}</span>
 </a>
 
@@ -50,12 +49,6 @@
     font-weight: 600;
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .key {
-    font-family: var(--font-mono);
-    font-size: var(--t-small);
-    color: var(--ink-muted);
   }
 
   .role {

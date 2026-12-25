@@ -31,6 +31,7 @@
   import WritingShowcase from './showcase/WritingShowcase.svelte'
   import MoveShowcase from './showcase/MoveShowcase.svelte'
   import RecentShowcase from './showcase/RecentShowcase.svelte'
+  import TidyT4Showcase from './showcase/TidyT4Showcase.svelte'
   import SpaceRecentShowcase from './showcase/SpaceRecentShowcase.svelte'
   import TicketsHeadShowcase from './showcase/TicketsHeadShowcase.svelte'
   import MobileShowcase from './showcase/MobileShowcase.svelte'
@@ -258,6 +259,7 @@
   <WritingShowcase />
   <MoveShowcase />
   <RecentShowcase />
+  <TidyT4Showcase />
   <SpaceRecentShowcase />
   <TicketsHeadShowcase />
   <MobileShowcase />

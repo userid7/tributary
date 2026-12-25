@@ -1,6 +1,5 @@
 <script>
   import Button from '../ui/Button.svelte'
-  import Icon from '../ui/Icon.svelte'
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
   import WatchButton from './WatchButton.svelte'
@@ -14,10 +13,10 @@
   import { pageView as pv } from '../app/strings/pages.js'
   import { actions as t } from '../app/strings/pageActions.js'
 
-  // The page view's title-row actions. Page imports this alongside its data fetch, so it is there when the
-  // title row renders and the Page first load stays in budget (FRONTEND rule 11). Wide: every button in a row.
-  // Under 800 px (DESIGN 7): Edit page and one More menu with the rest. History, New page, Move to and Move
-  // to trash show only when `pagePath` is given; `onmove` and `ondelete` open Page's dialogs.
+  // The page view's title-row actions (DESIGN 7.1 S2, D2). Page imports this alongside its data fetch, so it
+  // is there when the title row renders and the Page first load stays in budget (FRONTEND rule 11). Wide: Watch,
+  // More, Edit page. Under 800 px: Edit page and More, with Watch as its first item. History, New page, Move
+  // to, Move to trash and Edit page show only when `pagePath` is given; `onmove` and `ondelete` open Page's dialogs.
   let { page, spaceKey, canEdit, watchLabel, watchingLabel = undefined, attachLabel, onwatch, onattach, onfiles, pagePath = undefined, onmove = undefined, ondelete = undefined } = $props()
   let busy = $state(false)
   let input = $state(null)
@@ -85,44 +84,29 @@
   }
 </script>
 
-{#snippet extras()}
-  {#if inline.anchor}<MenuItem onclick={() => inline.compose++}>{t.commentOnSelection}</MenuItem>{/if}
-  {#if canEdit}<MenuItem onclick={toggleTemplate}>{page.template ? t.stopTemplate : t.useTemplate}</MenuItem>{/if}
-  <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/markdown`} download>{t.downloadMarkdown}</MenuLink>
-  <MenuItem onclick={() => print()}>{t.print}</MenuItem>
+{#snippet edit()}
+  {#if canEdit && pagePath}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
 {/snippet}
-{#if narrow.on && pagePath}
-  {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
-  <Menu label={t.more} align="end">
-    <MenuItem onclick={toggle}>{page.watching ? t.stopWatching : watchLabel}</MenuItem>
-    {#if canEdit}<MenuItem onclick={attach}>{attachLabel}</MenuItem>{/if}
-    <MenuItem onclick={() => go(`${pagePath}/history`)}>{pv.history}</MenuItem>
-    {@render extras()}
-    {#if canEdit}
+{#if narrow.on}{@render edit()}{:else}<WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} onLabel={watchingLabel} ontoggle={toggle} />{/if}
+<Menu label={t.more} variant={narrow.on ? 'secondary' : 'ghost'} align="end">
+  {#if narrow.on}<MenuItem onclick={toggle}>{page.watching ? t.stopWatching : watchLabel}</MenuItem>{/if}
+  {#if pagePath}<MenuItem onclick={() => go(`${pagePath}/history`)}>{pv.history}</MenuItem>{/if}
+  {#if canEdit}
+    <MenuItem onclick={attach}>{attachLabel}</MenuItem>
+    {#if pagePath}
       <MenuItem onclick={onmove}>{pv.moveTo}</MenuItem>
       <MenuItem onclick={() => go(`${base}/new?parent=${page.id}`)}>{pv.newPage}</MenuItem>
-      <MenuItem danger onclick={ondelete}>{pv.moveToTrash}</MenuItem>
     {/if}
-  </Menu>
-{:else}
-  <WatchButton watching={Boolean(page.watching)} {busy} label={watchLabel} onLabel={watchingLabel} ontoggle={toggle} />
-  {#if canEdit}
-    <Button variant="ghost" onclick={attach}>
-      <Icon name="paperclip" />
-      {attachLabel}
-    </Button>
+    <MenuItem onclick={toggleTemplate}>{page.template ? t.stopTemplate : t.useTemplate}</MenuItem>
   {/if}
-  {#if pagePath}
-    <Button variant="ghost" href={`${pagePath}/history`}>{pv.history}</Button>
-    {#if canEdit}
-      <Button variant="ghost" onclick={onmove}>{pv.moveTo}</Button>
-      <Button href={`${base}/new?parent=${page.id}`}>{pv.newPage}</Button>
-      <Button variant="destructive" onclick={ondelete}>{pv.moveToTrash}</Button>
-    {/if}
-    <Menu label={t.more} variant="ghost" align="end">{@render extras()}</Menu>
-    {#if canEdit}<Button variant="primary" href={`${pagePath}/edit`}>{pv.edit}</Button>{/if}
+  <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/pages/${page.id}/markdown`} download>{t.downloadMarkdown}</MenuLink>
+  <MenuItem onclick={() => print()}>{t.print}</MenuItem>
+  {#if inline.anchor}
+    <MenuItem onclick={() => inline.compose++}><span>{t.commentOnSelection} <span class="keys-only">{t.commentShortcut}</span></span></MenuItem>
   {/if}
-{/if}
+  {#if canEdit && pagePath}<MenuItem danger onclick={ondelete}>{pv.moveToTrash}</MenuItem>{/if}
+</Menu>
+{#if !narrow.on}{@render edit()}{/if}
 {#if canEdit}<input bind:this={input} type="file" multiple class="sr-file" onchange={pick} aria-hidden="true" tabindex="-1" />{/if}
 
 <style>

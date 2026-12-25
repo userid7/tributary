@@ -29,14 +29,14 @@ const spaces = [
 describe('Home', () => {
   beforeEach(() => visit('/'))
 
-  it('lists the visible spaces with name, key and your role as links', async () => {
+  it('lists the visible spaces with name and your role as links, without the key', async () => {
     as(member, (url) => url === '/api/spaces' && json(200, { spaces }))
     render(App)
     const list = await screen.findByRole('list', { name: 'Your spaces' })
     const rows = within(list).getAllByRole('link')
     expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/s/eng', '/s/ops'])
     expect(rows[0].textContent).toContain('Engineering')
-    expect(rows[0].textContent).toContain('eng')
+    expect(rows[0].textContent).not.toContain('eng')
     expect(rows[0].textContent).toContain('Admin')
     expect(rows[1].textContent).toContain('Viewer')
     expect(screen.queryByRole('button', { name: 'Create space' })).toBeNull()

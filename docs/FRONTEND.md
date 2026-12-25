@@ -771,3 +771,12 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Compact sections.** Empty Sub-tasks, Links and an epic's tickets are one row ("None yet." and a ghost mini plus button). Activity shows the newest three and "Show all activity (N)". `Ticket.svelte` owns the section gaps (16 px between Sub-tasks and Links, 32 or 48 px between sections) and drops the comments' own top margin.
 - **Comment box.** `Textarea` `hint` may be a snippet, so the drop and Ctrl+Enter sentences carry `keys-only`. No avatar under 1024 px, actions aligned right; with no comments the heading has no count and the field's placeholder is the empty line.
 - **Showcase:** `showcase/TicketTidyShowcase.svelte`.
+
+### Built (tidy-up round: T-4)
+
+- **Page title row (S2, D2).** `PageActions` draws Watch, More and Edit page (under 800 px: Edit page and More, Watch first inside). More holds History, Attach file, Move to, New page, template, Download Markdown, Print, Comment on selection (its shortcut text is `keys-only`) and Move to trash last as `danger`. From 800 px the row does not wrap.
+- **Editor (P10).** The formatting toolbar is one row that scrolls sideways. `parts/SaveBar.svelte` is the sticky bottom bar of Edit page and New page (safe area padding, `scroll-padding-bottom` while it is on screen); `Editor.svelte` gives ProseMirror the matching scroll margin.
+- **Create ticket (P11).** `ui/Dialog` takes `sheet`: under 800 px it fills the screen with the footer at the bottom.
+- **Home (D6).** Wide from 1024 px: Unread, Assigned and Recent in the wide column, Your spaces in the `--home-side-w` (280 px) column; one column below, in the order Unread, Assigned, Your spaces, Recent. `AssignedBlock` rows are ticket rows (one line, two under 800 px). Space rows have no key; "in <space>" shows only with more than one space.
+- **Search (P14).** No Search button, `ui/SearchField` takes `enterkeyhint`, and the Space select shows only with more than one space.
+- **Folded runs (S16).** The folded row names up to three titles and "and N more"; an opened run's rows drop the actor line (`ChangeRow` `inRun`).

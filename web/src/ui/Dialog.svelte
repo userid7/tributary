@@ -8,6 +8,7 @@
     closeLabel = 'Close',
     initialFocus = undefined,
     onclose = undefined,
+    sheet = false, // full screen under 800 px (DESIGN 5.25, 7.1 P11)
     children,
     footer = undefined,
   } = $props()
@@ -110,7 +111,7 @@
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={handleBackdropClick}>
+  <div class="backdrop" data-sheet={sheet ? 'true' : undefined} onclick={handleBackdropClick}>
     <div
       bind:this={dialogEl}
       class="dialog"
@@ -201,5 +202,24 @@
     flex-wrap: wrap; /* three actions (Log out with drafts) wrap on a phone */
     justify-content: flex-end;
     gap: var(--s-2);
+  }
+
+  @media (max-width: 799px) {
+    [data-sheet] {
+      padding: 0;
+    }
+
+    [data-sheet] .dialog {
+      max-width: none;
+      height: 100dvh;
+      max-height: 100dvh;
+      padding: var(--s-4) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom));
+      border: 0;
+      border-radius: 0;
+    }
+
+    [data-sheet] .body {
+      flex: 1;
+    }
   }
 </style>

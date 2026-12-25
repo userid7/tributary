@@ -27,15 +27,15 @@ const props = (over = {}) => ({
 })
 
 describe('PageActions', () => {
-  it('shows every action in a row on a wide screen', async () => {
+  it('shows Watch, More and Edit page on a wide screen; More holds the rest with Move to trash last', async () => {
     render(PageActions, props())
-    for (const name of ['Watch', 'Attach file', 'History', 'Move to', 'New page', 'Move to trash', 'Edit page']) {
-      expect(screen.getByRole(name === 'History' || name === 'New page' || name === 'Edit page' ? 'link' : 'button', { name })).toBeTruthy()
-    }
-    // More holds the writing extras; the other actions stay in the row.
+    expect(screen.getAllByRole('button').map((b) => b.textContent.trim())).toEqual(['Watch', 'More'])
+    expect(screen.getByRole('link', { name: 'Edit page' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'History' })).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    const extras = await screen.findAllByRole('menuitem')
-    expect(extras.map((i) => i.textContent.trim())).toEqual(['Use as a template', 'Download Markdown', 'Print or save as PDF'])
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((i) => i.textContent.trim())).toEqual(['History', 'Attach file', 'Move to', 'New page', 'Use as a template', 'Download Markdown', 'Print or save as PDF', 'Move to trash'])
+    expect(items.at(-1).getAttribute('data-danger')).toBe('true')
   })
 
   it('under 800 px keeps Edit page and one More menu holding the other actions', async () => {
@@ -48,7 +48,7 @@ describe('PageActions', () => {
     expect(more.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(more)
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent.trim())).toEqual(['Watch', 'Attach file', 'History', 'Use as a template', 'Download Markdown', 'Print or save as PDF', 'Move to', 'New page', 'Move to trash'])
+    expect(items.map((i) => i.textContent.trim())).toEqual(['Watch', 'History', 'Attach file', 'Move to', 'New page', 'Use as a template', 'Download Markdown', 'Print or save as PDF', 'Move to trash'])
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to' }))
     expect(p.onmove).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())

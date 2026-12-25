@@ -84,6 +84,9 @@ describe('Edit page', () => {
     expect(editorEl().querySelector('strong').textContent).toBe('world')
     expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'What changed (optional)' })).toBeTruthy()
+    // Save page and Cancel sit in the sticky bar (DESIGN 7.1 P10).
+    expect(screen.getByRole('button', { name: 'Save page' }).closest('.save-bar')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Cancel' }).closest('.save-bar')).toBeTruthy()
   })
 
   it('saves title, Markdown, summary and the base version, then shows the new version', async () => {
