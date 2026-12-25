@@ -124,14 +124,14 @@
   }
 
   .area.low {
-    fill: var(--chart-low);
+    fill: var(--chart-todo);
   }
 
   .area.mid {
-    fill: var(--chart-mid);
+    fill: var(--chart-progress);
   }
 
   .area.high {
-    fill: var(--chart-high);
+    fill: var(--chart-done);
   }
 </style>
