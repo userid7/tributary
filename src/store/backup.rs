@@ -55,11 +55,12 @@ pub fn backup(data_dir: &Path, dest: &Path) -> Result<BackupSummary, BackupError
         )));
     }
     require_empty_dir(dest)?;
-    sql::vacuum_into(&db, &dest.join(DB_NAME)).map_err(BackupError::Failed)?;
+    sql::vacuum_into(&db, &dest.join(DB_NAME))
+        .map_err(|e| BackupError::Failed(format!("Cannot copy the database: {e}")))?;
     // After the database copy: every file row in it already has its file on disk.
     let (files, hard_linked) = copy_tree(&data_dir.join(FILES_DIR), &dest.join(FILES_DIR), true)?;
     let db_bytes = fs::metadata(dest.join(DB_NAME))
-        .map_err(|e| io_err("cannot read", dest, e))?
+        .map_err(|e| io_err("Cannot read", dest, e))?
         .len();
     Ok(BackupSummary {
         db_bytes,
@@ -75,15 +76,15 @@ pub fn require_empty_dir(dir: &Path) -> Result<(), BackupError> {
         Ok(mut entries) => {
             if entries.next().is_some() {
                 return Err(BackupError::Refused(format!(
-                    "{} is not empty. Choose a folder that does not exist yet.",
+                    "The folder {} is not empty. Pick an empty folder.",
                     dir.display()
                 )));
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            fs::create_dir_all(dir).map_err(|e| io_err("cannot create", dir, e))?;
+            fs::create_dir_all(dir).map_err(|e| io_err("Cannot create", dir, e))?;
         }
-        Err(e) => return Err(io_err("cannot read", dir, e)),
+        Err(e) => return Err(io_err("Cannot read", dir, e)),
     }
     Ok(())
 }
@@ -94,7 +95,7 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
     let backup_db = src.join(DB_NAME);
     if !backup_db.is_file() {
         return Err(BackupError::Refused(format!(
-            "{} has no {DB_NAME}. Give the folder that `trib backup` wrote.",
+            "There is no {DB_NAME} in {}. Give the folder that `trib backup` wrote.",
             src.display()
         )));
     }
@@ -104,7 +105,10 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
         ))
     })?;
     let live_db = data_dir.join(DB_NAME);
-    if live_db.is_file() && !sql::is_unused(&live_db).map_err(BackupError::Failed)? {
+    if live_db.is_file()
+        && !sql::is_unused(&live_db)
+            .map_err(|e| BackupError::Failed(format!("Cannot check the database: {e}")))?
+    {
         // shortcut: the lock is dropped before the move, so a server started in between is not caught; fine for a manual command.
         return Err(BackupError::Refused(
             "Stop trib serve first, then run restore again.".into(),
@@ -112,12 +116,12 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
     }
 
     // Copy next to the live data first: if that breaks, the live data was never touched.
-    fs::create_dir_all(data_dir).map_err(|e| io_err("cannot create", data_dir, e))?;
+    fs::create_dir_all(data_dir).map_err(|e| io_err("Cannot create", data_dir, e))?;
     let staged_db = data_dir.join(format!("{DB_NAME}.restoring"));
     let staged_files = data_dir.join(format!("{FILES_DIR}.restoring"));
     let staged = (|| {
         remove_tree(&staged_files)?;
-        fs::copy(&backup_db, &staged_db).map_err(|e| io_err("cannot copy", &backup_db, e))?;
+        fs::copy(&backup_db, &staged_db).map_err(|e| io_err("Cannot copy", &backup_db, e))?;
         copy_tree(&src.join(FILES_DIR), &staged_files, false)
     })();
     let (files, _) = match staged {
@@ -134,17 +138,17 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
     for name in [DB_NAME, "tributary.db-wal", "tributary.db-shm", FILES_DIR] {
         let from = data_dir.join(name);
         if from.exists() {
-            fs::create_dir_all(&aside).map_err(|e| io_err("cannot create", &aside, e))?;
-            fs::rename(&from, aside.join(name)).map_err(|e| io_err("cannot move", &from, e))?;
+            fs::create_dir_all(&aside).map_err(|e| io_err("Cannot create", &aside, e))?;
+            fs::rename(&from, aside.join(name)).map_err(|e| io_err("Cannot move", &from, e))?;
             moved = true;
         }
     }
-    fs::rename(&staged_db, &live_db).map_err(|e| io_err("cannot put in place", &live_db, e))?;
+    fs::rename(&staged_db, &live_db).map_err(|e| io_err("Cannot put in place", &live_db, e))?;
     let live_files = data_dir.join(FILES_DIR);
     fs::rename(&staged_files, &live_files)
-        .map_err(|e| io_err("cannot put in place", &live_files, e))?;
+        .map_err(|e| io_err("Cannot put in place", &live_files, e))?;
     let db_bytes = fs::metadata(&live_db)
-        .map_err(|e| io_err("cannot read", &live_db, e))?
+        .map_err(|e| io_err("Cannot read", &live_db, e))?
         .len();
     Ok(RestoreSummary {
         db_bytes,
@@ -155,7 +159,7 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
 
 fn remove_tree(p: &Path) -> Result<(), BackupError> {
     match fs::remove_dir_all(p) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err("cannot remove", p, e)),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err("Cannot remove", p, e)),
         _ => Ok(()),
     }
 }
@@ -164,19 +168,19 @@ fn remove_tree(p: &Path) -> Result<(), BackupError> {
 /// live. With `link`, hard-links each file and falls back to a copy where the file system refuses.
 /// Returns the file count and whether every file was linked.
 fn copy_tree(from: &Path, to: &Path, link: bool) -> Result<(u64, bool), BackupError> {
-    fs::create_dir_all(to).map_err(|e| io_err("cannot create", to, e))?;
+    fs::create_dir_all(to).map_err(|e| io_err("Cannot create", to, e))?;
     let (mut count, mut all_linked) = (0, link);
     let entries = match fs::read_dir(from) {
         Ok(e) => e,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((0, link)),
-        Err(e) => return Err(io_err("cannot read", from, e)),
+        Err(e) => return Err(io_err("Cannot read", from, e)),
     };
     for entry in entries {
-        let entry = entry.map_err(|e| io_err("cannot read", from, e))?;
+        let entry = entry.map_err(|e| io_err("Cannot read", from, e))?;
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         let kind = entry
             .file_type()
-            .map_err(|e| io_err("cannot read", &src, e))?;
+            .map_err(|e| io_err("Cannot read", &src, e))?;
         if kind.is_dir() {
             if entry.file_name() == "tmp" {
                 continue;
@@ -186,7 +190,7 @@ fn copy_tree(from: &Path, to: &Path, link: bool) -> Result<(u64, bool), BackupEr
             all_linked &= linked;
         } else if kind.is_file() {
             if !(link && fs::hard_link(&src, &dst).is_ok()) {
-                fs::copy(&src, &dst).map_err(|e| io_err("cannot copy", &src, e))?;
+                fs::copy(&src, &dst).map_err(|e| io_err("Cannot copy", &src, e))?;
                 all_linked = false;
             }
             count += 1;
@@ -322,7 +326,20 @@ mod tests {
         let Err(BackupError::Refused(m)) = backup(&data, &full) else {
             panic!("a folder with files must be refused");
         };
-        assert!(m.contains("not empty"), "{m}");
+        assert_eq!(
+            m,
+            format!(
+                "The folder {} is not empty. Pick an empty folder.",
+                full.display()
+            )
+        );
+        let Err(BackupError::Refused(m)) = restore(&data, Path::new("nosuchdir"), "x") else {
+            panic!("a folder without a database must be refused");
+        };
+        assert_eq!(
+            m,
+            "There is no tributary.db in nosuchdir. Give the folder that `trib backup` wrote."
+        );
         assert!(full.join("x.txt").exists() && !full.join(DB_NAME).exists());
 
         let empty = root.join("empty");

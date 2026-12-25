@@ -5,6 +5,7 @@ use crate::domain::PageId;
 use crate::domain::auth::Client;
 use crate::domain::pages;
 use crate::domain::spaces::{Role, set_member_role};
+use crate::domain::tickets;
 use crate::mcp::tests::{Fixture, failure, fixture, mcp};
 
 /// Bob is an editor in `eng` (and has a page there); the key is named "Claude Code".
@@ -599,4 +600,50 @@ async fn create_page_from_a_built_in_or_a_template_page_fills_the_placeholders()
     );
     let (_, res) = call(&f, "create_page", json!({ "space": "eng", "title": "Y" })).await;
     assert_eq!(failure(&res), "Give markdown, a template, or both.");
+}
+
+#[tokio::test]
+async fn both_page_tools_answer_the_ticket_url_for_a_ticket() {
+    let (f, _) = editor().await;
+    let id =
+        f.db.write(|tx| {
+            let a = tx.user_by_name("alice")?.unwrap();
+            tickets::set_settings(
+                tx,
+                &a,
+                "eng",
+                Some(true),
+                Some("ENG"),
+                &Client::web(None),
+                6,
+            )?;
+            let t = tickets::create_ticket(
+                tx,
+                &a,
+                "eng",
+                tickets::NewTicket {
+                    title: "A ticket".into(),
+                    ..Default::default()
+                },
+                &Client::web(None),
+                7,
+            )?;
+            Ok(t.page.page.id.0)
+        })
+        .await
+        .unwrap();
+    for (tool, args) in [
+        (
+            "update_page",
+            json!({ "page_id": id, "base_version": 1, "markdown": "one" }),
+        ),
+        (
+            "edit_section",
+            json!({ "page_id": id, "op": "append", "markdown": "two" }),
+        ),
+    ] {
+        let (_, v) = call(&f, tool, args).await;
+        let url = v["result"]["structuredContent"]["url"].as_str().unwrap();
+        assert!(url.ends_with("/s/eng/t/1"), "{tool}: {v}");
+    }
 }

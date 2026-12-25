@@ -518,12 +518,9 @@ async fn ticket_markdown_is_the_exports_note_and_the_page_route_points_to_it() {
         send(&app, "GET", path, &nobody, None).await.0,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        send(&app, "GET", "/api/spaces/eng/tickets/9/markdown", &vw, None)
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
+    let (status, v) = call(&app, "GET", "/api/spaces/eng/tickets/9/markdown", &vw, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(v["message"], "There is no ticket 9 in this space.");
 
     // The page route for a ticket's page id says where to go.
     let (s, v) = call(

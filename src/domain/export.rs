@@ -171,7 +171,7 @@ fn minute(ts: i64) -> String {
 }
 
 /// The "## Comments" section a note ends with, or nothing when the page has no comments: each
-/// comment as "**Name**, date UTC" (", resolved" when it is), the text it is on as a quote, then
+/// comment as "**Name**, date UTC" ("**Name** via Key, date UTC" from an agent key; ", resolved" when it is), the text it is on as a quote, then
 /// its Markdown; replies follow their parent as "Reply from **Name**, date UTC". Oldest first.
 fn comments_section(tx: &mut dyn Tx, plan: &Plan, page: PageId, depth: usize) -> Result<String> {
     let live: Vec<Comment> = tx
@@ -181,8 +181,14 @@ fn comments_section(tx: &mut dyn Tx, plan: &Plan, page: PageId, depth: usize) ->
         .collect();
     let ids: HashSet<CommentId> = live.iter().map(|c| c.id).collect();
     let block = |c: &Comment| {
+        // Made with an agent key: name the key too, as the app does.
+        let via = c
+            .via
+            .as_ref()
+            .map(|v| format!(" via {v}"))
+            .unwrap_or_default();
         let who = format!(
-            "**{}**, {} UTC",
+            "**{}**{via}, {} UTC",
             c.author_display_name,
             minute(c.created_at)
         );
@@ -952,6 +958,16 @@ mod tests {
                         &web(),
                         1_798_198_242,
                     )?;
+                    create_comment(
+                        tx,
+                        &b,
+                        "eng",
+                        notes.id,
+                        None,
+                        "from the agent",
+                        &Client::key(None, "Review5 agent".into()),
+                        1_798_199_500,
+                    )?;
                     let gone = create_comment(
                         tx,
                         &c,
@@ -994,7 +1010,8 @@ mod tests {
                     "Alpha beta gamma\n\n## Comments\n\n\
                      **carol**, 2026-12-25 10:30 UTC, resolved\n\n> beta\n\nfirst **bold**\n\n\
                      Reply from **bob**, 2026-12-25 11:30 UTC\n\nreply text\n\n\
-                     **carol**, 2026-12-25 10:53 UTC\n\nsecond\n"
+                     **carol**, 2026-12-25 10:53 UTC\n\nsecond\n\n\
+                     **bob** via Review5 agent, 2026-12-25 11:51 UTC\n\nfrom the agent\n"
                 ),
                 "{notes}"
             );

@@ -1498,7 +1498,8 @@ pub async fn import_vault(
 pub(super) fn format_domain_err(err: Error) -> String {
     match err {
         Error::Storage(inner) => inner.to_string(),
-        other => other.to_string(),
+        Error::Invalid(m) => m.to_string(),
+        other => format!("The import failed: {other}."),
     }
 }
 

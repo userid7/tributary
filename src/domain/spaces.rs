@@ -115,6 +115,16 @@ pub fn list_spaces(tx: &mut dyn Tx, user: &User) -> Result<Vec<SpaceView>> {
     tx.spaces_for(user.id, user.is_site_admin)
 }
 
+/// Ticket key prefixes of the spaces the user can see, sorted.
+pub fn ticket_prefixes(tx: &mut dyn Tx, user: &User) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for v in list_spaces(tx, user)? {
+        out.extend(tx.ticket_settings(v.space.id)?.prefix);
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// THE effective-role check (SPEC section 8). Read from the store on every call, never
 /// cached. A space you have no role in does not exist for you: `NotFound`, never `Forbidden`.
 pub fn get_space(tx: &mut dyn Tx, user: &User, key: &str) -> Result<SpaceView> {

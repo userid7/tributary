@@ -12,6 +12,7 @@ use super::write::write_error;
 use super::{Wiki, tool_error};
 use crate::api::now;
 use crate::domain::Error;
+use crate::domain::spaces;
 use crate::domain::tickets::{
     self, FieldRef, NewTicket, Patch, SprintRef, SprintView, StatusRef, TicketFilter, TicketPatch,
     TicketView,
@@ -359,6 +360,38 @@ fn priority_of(raw: &str) -> Result<Priority, Error> {
 
 pub(super) const CALL_LIST_SPRINTS: &str = "Call list_sprints to see the sprints.";
 
+/// A key whose prefix no visible space uses (`ENGINEERING-1` for `ENG-1`) names the prefixes
+/// there are, so the agent can retry. Any other miss stays "Not found".
+pub(super) fn key_hint<T>(
+    tx: &mut dyn crate::store::Tx,
+    user: &crate::store::User,
+    key: &str,
+    found: crate::domain::Result<T>,
+) -> crate::domain::Result<T> {
+    let Err(Error::NotFound) = found else {
+        return found;
+    };
+    let Some((prefix, number)) = key.trim().rsplit_once('-') else {
+        return found;
+    };
+    let known = spaces::ticket_prefixes(tx, user)?;
+    if number.is_empty()
+        || !number.bytes().all(|b| b.is_ascii_digit())
+        || known.is_empty()
+        || known.iter().any(|k| k.eq_ignore_ascii_case(prefix))
+    {
+        return found;
+    }
+    Err(Error::BadRequest(
+        format!(
+            "No ticket {}. Ticket keys here start with {}.",
+            key.trim(),
+            known.join(", ")
+        )
+        .into(),
+    ))
+}
+
 /// Says what to do next: "no such status" with the names that exist, "no such person" with the tool
 /// that lists the people, so the agent can retry in one step.
 fn guide_the_agent(
@@ -539,7 +572,8 @@ impl Wiki {
         let view = self
             .db
             .write(move |tx| {
-                let (found, row) = tickets::find_by_key(tx, &user, &p.ticket)?;
+                let found = tickets::find_by_key(tx, &user, &p.ticket);
+                let (found, row) = key_hint(tx, &user, &p.ticket, found)?;
                 let clear = p.clear.unwrap_or_default();
                 let wants = |name: &str| clear.iter().any(|c| c.trim().eq_ignore_ascii_case(name));
                 if let Some(bad) = clear.iter().find(|c| {
@@ -617,7 +651,8 @@ impl Wiki {
             .db
             .write(move |tx| {
                 let kind = link_kind_of(&p.kind)?;
-                let said = tickets::link_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
+                let said = tickets::link_tickets(tx, &user, &p.from, &p.to, kind, &client, now());
+                let said = key_hint(tx, &user, &p.from, said)?;
                 let links = tickets::get_ticket_by_key(tx, &user, &p.from)?.links;
                 Ok((links, said))
             })
@@ -642,7 +677,8 @@ impl Wiki {
             .db
             .write(move |tx| {
                 let kind = link_kind_of(&p.kind)?;
-                tickets::unlink_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
+                let gone = tickets::unlink_tickets(tx, &user, &p.from, &p.to, kind, &client, now());
+                key_hint(tx, &user, &p.from, gone)?;
                 tickets::get_ticket_by_key(tx, &user, &p.from).map(|v| v.links)
             })
             .await

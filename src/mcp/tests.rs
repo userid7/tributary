@@ -290,3 +290,38 @@ async fn skill_md_is_public_markdown() {
     }
     assert!(!crate::mcp::SKILL.contains('\u{2014}'));
 }
+
+#[tokio::test]
+async fn space_has_two_spellings_and_an_unknown_argument_is_refused() {
+    let f = fixture().await;
+    let call = |tool: &str, args: Value| {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        });
+        async { mcp(&f.app, Some(&f.key), &[], body).await.1 }
+    };
+    // A page tool (`space`) and a ticket tool (`space_key`), each with both spellings.
+    for tool in ["page_tree", "list_ticket_fields"] {
+        for name in ["space", "space_key"] {
+            let v = call(tool, json!({ name: "eng" })).await;
+            assert_eq!(v["result"]["isError"], false, "{tool} {name}: {v}");
+        }
+        let v = call(tool, json!({ "space": "eng", "space_key": "eng" })).await;
+        assert_eq!(failure(&v), "Give space or space_key, not both.");
+    }
+    let v = call("create_page", json!({ "space": "eng", "foo": 1 })).await;
+    let text = failure(&v);
+    assert!(
+        text.starts_with("create_page does not take `foo`. It takes: "),
+        "{text}"
+    );
+    for name in ["space", "title", "markdown", "parent_id"] {
+        assert!(text.contains(name), "{text}");
+    }
+    let v = call("list_spaces", json!({ "foo": 1 })).await;
+    assert_eq!(
+        failure(&v),
+        "list_spaces does not take `foo`. It takes no arguments."
+    );
+}
