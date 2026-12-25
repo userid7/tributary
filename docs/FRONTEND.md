@@ -755,3 +755,12 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Keyboard hints (S10).** Put the class `keys-only` (in `styles/base.css`) on visible text that names a shortcut: under `(hover: none) and (pointer: coarse)` it is hidden from the eye and still read. The header search's `/` key uses it.
 - **Tokens.** `--row-phone-h` is 60 px (a phone ticket or backlog row), `--board-col-w` 220 px, new `--key-name-max` 240 px.
 - **History and Diff.** No Back to page button in the History title row; the tick boxes are 24 px (44 px to a finger); Compare is secondary until two versions are ticked, then primary. The Diff breadcrumb reads "History", not "Back to history".
+
+### Built (tidy-up round: T-4)
+
+- **Page title row (S2, D2).** `PageActions` draws Watch, More and Edit page (under 800 px: Edit page and More, Watch first inside). More holds History, Attach file, Move to, New page, template, Download Markdown, Print, Comment on selection (its shortcut text is `keys-only`) and Move to trash last as `danger`. From 800 px the row does not wrap.
+- **Editor (P10).** The formatting toolbar is one row that scrolls sideways. `parts/SaveBar.svelte` is the sticky bottom bar of Edit page and New page (safe area padding, `scroll-padding-bottom` while it is on screen); `Editor.svelte` gives ProseMirror the matching scroll margin.
+- **Create ticket (P11).** `ui/Dialog` takes `sheet`: under 800 px it fills the screen with the footer at the bottom.
+- **Home (D6).** Wide from 1024 px: Unread, Assigned and Recent in the wide column, Your spaces in the `--home-side-w` (280 px) column; one column below, in the order Unread, Assigned, Your spaces, Recent. `AssignedBlock` rows are ticket rows (one line, two under 800 px). Space rows have no key; "in <space>" shows only with more than one space.
+- **Search (P14).** No Search button, `ui/SearchField` takes `enterkeyhint`, and the Space select shows only with more than one space.
+- **Folded runs (S16).** The folded row names up to three titles and "and N more"; an opened run's rows drop the actor line (`ChangeRow` `inRun`).
