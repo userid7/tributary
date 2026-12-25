@@ -44,7 +44,7 @@
   {:else if status === 'error'}
     <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(spaceKey) }} />
   {:else if !enabled}
-    <h1 class="plain">{heading}</h1>
+    <h1>{heading}</h1>
     <EmptyState
       title={t.offTitle}
       cause={space.role === 'admin' ? t.offAdmin : t.offOther}
@@ -54,13 +54,3 @@
     <View {spaceKey} {space} {statuses} bind:sprints {canEdit} {sprintId} />
   {/if}
 </TicketsFrame>
-
-<style>
-  .plain {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-  }
-</style>

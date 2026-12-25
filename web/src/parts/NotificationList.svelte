@@ -22,13 +22,13 @@
   .groups {
     display: flex;
     flex-direction: column;
-    gap: var(--s-5);
+    gap: var(--block-gap);
   }
 
   .day {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
+    gap: var(--group-gap);
   }
 
   .day-label {

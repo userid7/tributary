@@ -192,8 +192,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(var(--s-5) + var(--s-4));
-    height: calc(var(--s-5) + var(--s-4));
+    width: var(--file-tile);
+    height: var(--file-tile);
     border-radius: var(--r-1);
     flex-shrink: 0;
   }
@@ -303,7 +303,7 @@
     .actions {
       width: 100%;
       justify-content: flex-start;
-      padding-left: calc(var(--s-5) + var(--s-4) + var(--s-3));
+      padding-left: calc(var(--file-tile) + var(--s-3));
     }
   }
 </style>

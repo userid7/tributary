@@ -203,7 +203,7 @@
 
 <style>
   .main {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   /* DESIGN 7.1 D6: what is about you on the left, your spaces on the right. */
@@ -215,7 +215,7 @@
       'unread spaces'
       'assigned spaces'
       'recent spaces';
-    column-gap: var(--rail-gap);
+    column-gap: var(--column-gap);
     align-items: start;
   }
 
@@ -237,19 +237,26 @@
     max-width: var(--content-max);
   }
 
+  /* On the block, not the column: an empty column adds no gap. */
+  .unread-col > :global(*),
+  .assigned-col > :global(*) {
+    margin-bottom: var(--section-gap);
+  }
+
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
     min-height: var(--btn-h);
-    margin-bottom: var(--s-3);
+    margin-bottom: var(--head-gap);
   }
 
   .heading {
     margin: 0;
     font-size: var(--t-h3);
     line-height: var(--t-h3-lh);
+    letter-spacing: normal;
     font-weight: 600;
   }
 
@@ -265,14 +272,7 @@
     }
 
     .spaces-col {
-      margin-bottom: var(--s-6);
-    }
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
+      margin-bottom: var(--section-gap);
     }
   }
 </style>

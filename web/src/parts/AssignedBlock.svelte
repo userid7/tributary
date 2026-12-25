@@ -53,8 +53,7 @@
   .block {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
-    margin-bottom: var(--s-5);
+    gap: var(--head-gap);
   }
 
   .top {
@@ -91,7 +90,7 @@
     align-items: center;
     gap: var(--s-2);
     min-height: var(--touch-target);
-    padding: var(--s-2) var(--s-3);
+    padding: var(--row-pad-y) var(--row-pad-x);
     font-size: var(--t-ui);
   }
 

@@ -83,7 +83,7 @@
 
 <Header profileHref="/profile" />
 <main class="main">
-  <h1 class="title">{t.heading}</h1>
+  <h1>{t.heading}</h1>
   <nav aria-label="Your account"><a class="nav-link" href="/profile/notifications">{t.notificationsLink}</a></nav>
 
   <form class="form" onsubmit={submitProfile} novalidate>
@@ -127,19 +127,11 @@
 
 <style>
   .main {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
     max-width: var(--content-max);
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
+    gap: var(--block-gap);
   }
 
   .subheading {
@@ -150,7 +142,12 @@
   }
 
   .subheading {
-    margin-top: var(--s-5);
+    margin-top: calc(var(--section-gap) - var(--block-gap));
+    margin-bottom: calc(var(--head-gap) - var(--block-gap));
+  }
+
+  .main > :global(.panel) {
+    margin-top: calc(var(--section-gap) - var(--block-gap));
   }
 
   .nav-link {
@@ -161,23 +158,10 @@
     max-width: var(--auth-w);
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--field-gap);
   }
 
   .note {
     margin: 0;
-  }
-
-  @media (max-width: 639px) {
-    .title {
-      font-size: var(--t-h2);
-      line-height: var(--t-h2-lh);
-      letter-spacing: var(--t-h2-ls);
-    }
-
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>

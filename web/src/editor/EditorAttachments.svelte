@@ -80,8 +80,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(var(--s-5) + var(--s-4));
-    height: calc(var(--s-5) + var(--s-4));
+    width: var(--file-tile);
+    height: var(--file-tile);
     border-radius: var(--r-1);
     flex-shrink: 0;
     background: var(--sunken);

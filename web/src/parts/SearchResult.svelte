@@ -42,7 +42,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-2);
-    padding: var(--s-4) 0;
+    padding: var(--item-pad-y) 0;
     border-bottom: 1px solid var(--line);
   }
 

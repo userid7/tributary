@@ -90,7 +90,7 @@
 <main class="main">
   <div class="column">
     <div class="top">
-      <h1 class="heading">{t.heading}</h1>
+      <h1>{t.heading}</h1>
       {#if status === 'ready' && items.length > 0}
         <Button variant="secondary" loading={marking} disabled={!hasUnread} onclick={markAll}>
           {marking ? t.marking : t.markAll}
@@ -121,13 +121,13 @@
 
 <style>
   .main {
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .column {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     max-width: var(--content-max);
   }
 
@@ -139,23 +139,9 @@
     min-height: var(--btn-h);
   }
 
-  .heading {
-    margin: 0;
-    font-size: var(--t-h3);
-    line-height: var(--t-h3-lh);
-    font-weight: 600;
-  }
-
   .intro,
   .end {
     margin: 0;
     color: var(--ink-muted);
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>

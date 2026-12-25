@@ -428,7 +428,7 @@
     line-height: var(--t-code-lh);
     background: var(--sunken);
     border-radius: var(--r-1);
-    padding: calc(var(--s-1) / 2) var(--s-1);
+    padding: var(--s-0) var(--s-1);
     white-space: pre-wrap;
   }
 

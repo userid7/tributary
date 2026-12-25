@@ -317,30 +317,22 @@
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-    padding: var(--main-pad-top) var(--main-pad-x);
+    gap: var(--block-gap);
+    padding: var(--page-top) var(--page-x);
   }
 
   .form {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--field-gap);
     max-width: var(--content-max);
-  }
-
-  .heading {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 700;
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-3);
+    gap: var(--control-gap);
   }
 
   .state {
@@ -348,12 +340,5 @@
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
-    }
   }
 </style>

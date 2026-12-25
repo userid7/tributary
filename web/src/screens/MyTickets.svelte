@@ -77,7 +77,7 @@
 />
 <main class="main">
   <a class="back" href="/">{t.back}</a>
-  <h1 class="title">{t.heading}</h1>
+  <h1>{t.heading}</h1>
   <div class="filter">
     <Select label={ft.category} options={categoryOptions} value={filters.category} onchange={(e) => change({ ...filters, category: e.currentTarget.value })} />
   </div>
@@ -104,22 +104,14 @@
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-    padding: var(--main-pad-top) var(--main-pad-x);
+    gap: var(--block-gap);
+    padding: var(--page-top) var(--page-x);
   }
 
   .back {
     align-self: flex-start;
     font-size: var(--t-ui);
     color: var(--action);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
   }
 
   .filter {
@@ -145,19 +137,6 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .title {
-      font-size: var(--t-h2);
-      line-height: var(--t-h2-lh);
-      letter-spacing: var(--t-h2-ls);
-    }
-
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

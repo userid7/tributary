@@ -81,7 +81,7 @@
   .rail {
     display: flex;
     flex-direction: column;
-    gap: var(--s-6);
+    gap: var(--section-gap);
   }
 
   .rail-attachments {
@@ -115,6 +115,7 @@
   }
 
   .rail-link {
+    margin-inline: calc(-1 * var(--s-2));
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -152,7 +153,7 @@
 
   @media (max-width: 1179px) {
     .rail {
-      padding-top: var(--s-5);
+      padding-top: var(--section-gap);
       border-top: 1px solid var(--line);
     }
 

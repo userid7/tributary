@@ -57,7 +57,7 @@
 
   th,
   td {
-    padding: var(--s-2) var(--s-3);
+    padding: var(--row-pad-y) var(--row-pad-x);
     vertical-align: middle;
   }
 
@@ -95,7 +95,7 @@
       flex-wrap: wrap;
       align-items: center;
       gap: var(--s-1) var(--s-2);
-      padding: var(--s-3);
+      padding: var(--panel-pad);
       border-top: 1px solid var(--line);
     }
 

@@ -54,7 +54,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s-3);
-    padding: var(--s-4);
+    padding: var(--panel-pad);
     background: var(--del-bg);
     color: var(--del-ink);
     border: 1px solid var(--del-ink);
@@ -69,7 +69,7 @@
 
   .icon {
     flex-shrink: 0;
-    margin-top: calc(var(--s-1) / 2);
+    margin-top: var(--s-0);
   }
 
   .copy {

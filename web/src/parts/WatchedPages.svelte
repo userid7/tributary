@@ -77,7 +77,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
-    padding: var(--s-2) var(--s-4);
+    padding: var(--row-pad-y) var(--row-pad-x);
     border-bottom: 1px solid var(--line);
   }
 

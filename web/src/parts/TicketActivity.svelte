@@ -54,7 +54,11 @@
   .activity {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--group-gap);
+  }
+
+  .activity > :global(div > button) {
+    margin-left: calc(-1 * var(--s-2));
   }
 
   .heading {

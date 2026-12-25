@@ -86,15 +86,14 @@
   .comments {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-    margin-top: var(--s-7);
-    padding-top: var(--s-7);
+    gap: var(--block-gap);
+    padding-top: var(--section-gap);
     border-top: 1px solid var(--line);
     max-width: var(--content-max);
   }
 
   .heading {
-    margin: 0;
+    margin: 0 0 calc(var(--head-gap) - var(--block-gap));
     font-size: var(--t-h3);
     line-height: var(--t-h3-lh);
     font-weight: 600;
@@ -120,6 +119,10 @@
     flex-direction: column;
     gap: var(--s-2);
     align-items: flex-start;
+  }
+
+  .resolved > :global(button) {
+    margin-left: calc(-1 * var(--s-2));
   }
 
   .resolved .list {

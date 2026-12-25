@@ -193,8 +193,8 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-    padding: var(--main-pad-top) var(--main-pad-x);
+    gap: var(--block-gap);
+    padding: var(--page-top) var(--page-x);
   }
 
   .back {
@@ -203,22 +203,16 @@
     color: var(--action);
   }
 
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-  }
-
   .danger {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--head-gap);
     max-width: var(--content-max);
-    margin-top: var(--s-4);
-    padding-top: var(--s-5);
-    border-top: 1px solid var(--line);
+  }
+
+  .main > :global(.export),
+  .danger {
+    margin-top: calc(var(--section-gap) - var(--block-gap));
   }
 
   .danger-heading {
@@ -246,19 +240,6 @@
 
     .sidebar-slot {
       display: none;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .title {
-      font-size: var(--t-h2);
-      line-height: var(--t-h2-lh);
-      letter-spacing: var(--t-h2-ls);
-    }
-
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

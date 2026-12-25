@@ -43,7 +43,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-2);
-    padding: var(--s-3);
+    padding: var(--panel-pad);
   }
 
   .row + .row {

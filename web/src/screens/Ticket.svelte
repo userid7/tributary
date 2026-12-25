@@ -243,7 +243,7 @@
   .main {
     flex: 1;
     min-width: 0;
-    padding: var(--main-pad-top) var(--main-pad-x);
+    padding: var(--page-top) var(--page-x);
   }
 
   .layout {
@@ -253,8 +253,8 @@
       'head side'
       'body side';
     grid-template-rows: auto 1fr;
-    column-gap: var(--s-6);
-    row-gap: var(--s-4);
+    column-gap: var(--column-gap);
+    row-gap: var(--block-gap);
     align-items: start;
   }
 
@@ -262,7 +262,7 @@
     grid-area: head;
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--group-gap);
   }
 
   .side {
@@ -273,30 +273,14 @@
     grid-area: body;
     display: flex;
     flex-direction: column;
-    gap: var(--s-6);
+    gap: var(--section-gap);
     min-width: 0;
   }
 
   .related {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-  }
-
-  /* The page's section gap, not the comments' own margin (DESIGN 7.1 S15). */
-  .body :global(.comments) {
-    margin-top: 0;
-    padding-top: var(--s-6);
-  }
-
-  @media (min-width: 640px) {
-    .body {
-      gap: var(--s-7);
-    }
-
-    .body :global(.comments) {
-      padding-top: var(--s-7);
-    }
+    gap: var(--block-gap);
   }
 
   .muted {
@@ -316,13 +300,6 @@
         'side'
         'body';
       grid-template-rows: auto;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .main {
-      padding-left: var(--main-pad-x-mobile);
-      padding-right: var(--main-pad-x-mobile);
     }
   }
 </style>

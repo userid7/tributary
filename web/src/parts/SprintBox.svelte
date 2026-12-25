@@ -128,7 +128,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-2) var(--s-3);
+    gap: var(--control-gap);
     padding: var(--s-2) var(--s-3);
     background: var(--chrome);
     border-radius: var(--r-3) var(--r-3) 0 0;
@@ -230,7 +230,7 @@
     align-items: center;
     gap: var(--s-3);
     margin: var(--s-2);
-    padding: var(--s-3);
+    padding: var(--panel-pad);
     min-height: var(--col-empty-h);
     border: 1px dashed var(--line);
     border-radius: var(--r-2);

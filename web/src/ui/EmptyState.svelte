@@ -34,7 +34,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s-3);
-    padding: var(--s-5);
+    padding: var(--panel-pad);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-2);

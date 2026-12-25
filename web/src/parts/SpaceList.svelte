@@ -13,7 +13,7 @@
 <style>
   .list {
     list-style: none;
-    margin: 0;
+    margin: 0 calc(-1 * var(--row-pad-x));
     padding: 0;
     max-width: calc(var(--content-max) / 2);
     border-top: 1px solid var(--line);

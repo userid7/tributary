@@ -101,12 +101,13 @@
 <style>
   .back {
     margin: 0;
+    margin-left: calc(-1 * var(--s-2));
   }
 
   .tickets {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
+    gap: var(--head-gap);
   }
 
   .heading {

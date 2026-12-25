@@ -472,7 +472,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 
 ### Built (`web/`, ticket 31: recent changes on Home)
 
-- **Home (`screens/Home.svelte`):** two-column grid when spaces exist (`Your spaces` and `Recent changes`, `var(--rail-gap)` apart, stacking with spaces first below 900 px; empty site keeps only the empty-site state). First load is 32.9 KB of 35 KB gzipped.
+- **Home (`screens/Home.svelte`):** two-column grid when spaces exist (`Your spaces` and `Recent changes`, `var(--column-gap)` apart, stacking with spaces first below 900 px; empty site keeps only the empty-site state). First load is 32.9 KB of 35 KB gzipped.
 - **Parts (`parts/`):** `ChangeRow` (page title link to `/s/:key/p/:id-:slug`, muted space name, optional summary, and `ActorLine`) and `RecentChanges` (day-grouped feed via `dayBucket` in `app/time.js`, 300 ms delayed `Loading`, `ErrorState` retry, `EmptyState` with next action, and cursor `Show older changes` pagination with load-more error retry).
 - **Strings (`app/strings/recent.js`):** recent-changes copy kept in its own module so other screens' first load stays unchanged.
 - **Showcase:** `dev/showcase/RecentShowcase.svelte` rendered in `dev/Showcase.svelte`.
@@ -514,7 +514,7 @@ Always update DESIGN.md first (CLAUDE.md rule), then the code.
 ### Built (`web/`, ticket 24: wiki links, backlinks and On this page)
 
 - **Parts (`parts/`):** `OnThisPage` (filters `headings` to h2 and h3, renders anchor links on a 1 px `--line` stream line with a 2 px `--action` active mark, hides when empty), `LinkedFrom` (renders visible backlinks with mono `Tag` for cross-space sources and count label, hides when empty per DESIGN 6), and `RightRail` (composes both and hides when both are empty; stacks with a `--line` top border below 1180 px).
-- **Page view (`Page.svelte`):** lays out `.page-layout` as a two-column grid (`minmax(0, var(--content-max)) var(--rail-w)`, `--rail-gap` gap) with a sticky `.rail-slot` at `>= 1180 px` and a single stacked column below `1180 px`. `RightRail` and `strings/rail.js` load lazily via `import()` only when the page has h2/h3 headings or `linked_from`, keeping `Page.svelte` first load at 36.7 KB of 40 KB gzipped.
+- **Page view (`Page.svelte`):** lays out `.page-layout` as a two-column grid (`minmax(0, var(--content-max)) var(--rail-w)`, `--column-gap` gap) with a sticky `.rail-slot` at `>= 1180 px` and a single stacked column below `1180 px`. `RightRail` and `strings/rail.js` load lazily via `import()` only when the page has h2/h3 headings or `linked_from`, keeping `Page.svelte` first load at 36.7 KB of 40 KB gzipped.
 - **Anchor navigation (`app/router.svelte.js`, `Page.svelte`):** `route` tracks `hash` and exports `scrollToHash` (percent-decoding fragments so both `#heading` and `#%5Eblock` scroll to their element `id`); `Page.svelte` preserves `search` and `hash` when correcting a stale slug and scrolls to `route.hash` after the page content mounts.
 - **Strings:** `app/strings/rail.js` holds the rail labels so other screens do not grow.
 - **Showcase:** `dev/showcase/RailShowcase.svelte` rendered in `dev/Showcase.svelte`.
@@ -788,3 +788,10 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Board and backlog (P8, P9, S12, S13).** Under 800 px the sprint header has a More menu, backlog rows and sprint boxes have "⋯" menus, and under 640 px the Filters button leads the column tabs. The class `dots` (`styles/base.css`) draws a `ui/Menu` button as "⋯" and keeps its words as the accessible name.
 - **Audit log (P13, D8).** Under 800 px the fields sit in the Filters sheet; the key mark is compact and the event code of a labelled event shows only in the row's details.
 - **Epics.** The progress words leave out points when no ticket has any.
+
+### Built (spacing round)
+
+- **Spacing roles (TRIB-100).** `tokens.css` holds the role tokens of DESIGN 4.3 with their breakpoints, plus `--s-0`, `--file-tile` and `--dot`. Every screen and frame part pads with `--page-top` and `--page-x`; no screen repeats a breakpoint for them.
+- **Section gaps.** A section has no outer margin of its own; the parent stack sets the gap. Where a stack's gap is the block gap (page view, Space settings, Profile), the parent adds `calc(var(--section-gap) - var(--block-gap))` above the section with `:global()`. Home puts the margin on the block in the column, so an empty column adds no gap.
+- **One left edge.** Ghost buttons that start a line, the space bar's button, Administration's tabs, the space list and the rail's file links pull back by their side padding.
+- **Titles (S14).** One `h1` rule in `styles/base.css`; a screen does not style its `h1`. Home's block headings and `AuthLayout` keep their own.
