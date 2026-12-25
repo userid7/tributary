@@ -30,4 +30,10 @@ describe('VelocityChart', () => {
     await fireEvent.click(err.getByRole('button', { name: 'Try again' }))
     expect(onretry).toHaveBeenCalled()
   })
+
+  it('with nothing completed in any sprint it shows the empty state, not "between 0 and 0"', () => {
+    render(VelocityChart, { data: { unit: 'points', sprints: [sp(1, 'Sprint 1', 15, 0), sp(2, 'Sprint 2', 3, 0)] } })
+    expect(screen.getByText('No finished sprints yet.')).toBeTruthy()
+    expect(screen.queryByText(/between/)).toBeNull()
+  })
 })

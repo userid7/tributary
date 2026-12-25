@@ -19,7 +19,7 @@
 
   let list = $derived(data?.sprints ?? [])
   let unit = $derived(data?.unit === 'points' ? 'points' : 'tickets')
-  let shown = $derived(status === 'ready' && list.length === 0 ? 'empty' : status)
+  let shown = $derived(status === 'ready' && !list.some((s) => s.completed > 0) ? 'empty' : status)
   let n = $derived(list.length)
   let w = $derived(Math.max(width, M.l + M.r + n * GROUP))
   let axis = $derived(scale(Math.max(1, ...list.flatMap((s) => [s.committed, s.completed]))))

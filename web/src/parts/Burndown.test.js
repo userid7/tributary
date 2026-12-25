@@ -71,4 +71,10 @@ describe('Burndown', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onretry).toHaveBeenCalled()
   })
+
+  it('labels a small total with whole numbers only', () => {
+    const { container } = render(Burndown, { sprint, data: data({ total: 5, days: [{ date: '2026-12-14', remaining: 5 }] }), totals, today: '2026-12-15' })
+    const ticks = [...container.querySelectorAll('svg text.tick[text-anchor="end"]')].map((x) => x.textContent).filter((x) => /^[\d.]+$/.test(x))
+    expect(ticks).toEqual(['0', '2', '4', '6'])
+  })
 })
