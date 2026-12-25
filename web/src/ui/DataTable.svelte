@@ -99,7 +99,7 @@
       border-top: 1px solid var(--line);
     }
 
-    tbody tr:first-child {
+    tbody tr:first-child:not(.confirm, .detail) {
       border-top: 0;
     }
 
@@ -109,6 +109,7 @@
 
     tbody tr > td:not([colspan]) {
       position: relative;
+      border-top: 0;
       order: 2;
       flex: 0 0 100%;
       min-width: 0;
