@@ -46,4 +46,12 @@
     font-weight: 700;
     overflow-wrap: anywhere;
   }
+
+  @media (max-width: 639px) {
+    .title {
+      font-size: var(--t-h2);
+      line-height: var(--t-h2-lh);
+      letter-spacing: var(--t-h2-ls);
+    }
+  }
 </style>
