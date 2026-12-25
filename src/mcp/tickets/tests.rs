@@ -502,6 +502,23 @@ async fn an_agent_lists_sprints_and_names_sprints_and_fields() {
         assert!(!failure(&bad).is_empty(), "{args} {bad}");
     }
 
+    // An unknown sprint says which tool lists them, in create_ticket and update_ticket alike.
+    let words = "There is no such sprint in this space. Call list_sprints to see the sprints.";
+    let bad = call(
+        &f,
+        "update_ticket",
+        json!({ "ticket": "ENG-1", "sprint": "Nope" }),
+    )
+    .await;
+    assert_eq!(failure(&bad), words, "{bad}");
+    let bad = call(
+        &f,
+        "create_ticket",
+        json!({ "space_key": "eng", "title": "Other", "sprint": "Nope" }),
+    )
+    .await;
+    assert_eq!(failure(&bad), words, "{bad}");
+
     // A viewer key still reads sprints.
     let v = world(Role::Viewer).await;
     let list = call(&v, "list_sprints", json!({ "space_key": "eng" })).await;
@@ -601,6 +618,26 @@ async fn an_agent_links_tickets_and_reads_the_links_with_read_page() {
             Some("Claude Code".to_string())
         )]
     );
+
+    // Linking what is already linked succeeds, says nothing changed and shows the links.
+    let twice = call(
+        &f,
+        "link_tickets",
+        json!({ "from": "ENG-1", "to": "ENG-2", "kind": "blocks" }),
+    )
+    .await;
+    assert_eq!(twice["result"]["isError"], false, "{twice}");
+    assert_eq!(
+        twice["result"]["structuredContent"]["message"],
+        "ENG-1 already blocks ENG-2. Nothing changed.",
+        "{twice}"
+    );
+    assert_eq!(
+        twice["result"]["structuredContent"]["links"][0]["ticket"],
+        "ENG-2",
+        "{twice}"
+    );
+    assert!(ok["result"]["structuredContent"]["message"].is_null(), "{ok}");
 
     // Errors say what to do next.
     let again = call(

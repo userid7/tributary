@@ -486,6 +486,7 @@ pub enum StatusRef {
 
 pub const NO_SUCH_STATUS: &str = "There is no such status in this space.";
 pub const NO_SUCH_PERSON: &str = "There is no such person.";
+pub const NO_SUCH_SPRINT: &str = "There is no such sprint in this space.";
 
 fn resolve_status<'a>(statuses: &'a [TicketStatus], r: &StatusRef) -> Result<&'a TicketStatus> {
     match r {
@@ -1418,7 +1419,7 @@ fn build_query(
                 tx.sprints(space.id)?
                     .into_iter()
                     .find(|sp| sp.name.eq_ignore_ascii_case(&s))
-                    .ok_or(Error::Invalid("There is no such sprint in this space."))?
+                    .ok_or(Error::Invalid(NO_SUCH_SPRINT))?
                     .id
             }
         })),

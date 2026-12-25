@@ -136,8 +136,11 @@ async fn start_sprint_by_name_or_id_refuses_a_second_active_sprint_and_names_it(
     )
     .await;
     let msg = failure(&refused);
-    assert!(msg.contains("Alpha (active) is the active sprint"), "{msg}");
-    assert!(msg.contains("complete_sprint"), "{msg}");
+    assert_eq!(
+        msg,
+        "Alpha is already running. Complete it before starting another.",
+        "{msg}"
+    );
 
     // An unknown name lists the sprints that exist; an active one cannot start again.
     let unknown = call(
@@ -148,7 +151,7 @@ async fn start_sprint_by_name_or_id_refuses_a_second_active_sprint_and_names_it(
     .await;
     assert!(
         failure(&unknown).contains(
-            "no sprint called Gamma in this space. Sprints: Alpha (active), Beta (planned)."
+            "There is no such sprint in this space. Call list_sprints to see the sprints. Sprints: Alpha (active), Beta (planned)."
         ),
         "{unknown}"
     );

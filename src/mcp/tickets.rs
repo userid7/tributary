@@ -220,6 +220,9 @@ pub struct LinkTickets {
 pub struct LinksChanged {
     /// The links of `from` now.
     links: Vec<LinkOut>,
+    /// Set when nothing was done, for example "ENG-1 already blocks ENG-2. Nothing changed."
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -354,6 +357,8 @@ fn priority_of(raw: &str) -> Result<Priority, Error> {
     ))
 }
 
+pub(super) const CALL_LIST_SPRINTS: &str = "Call list_sprints to see the sprints.";
+
 /// Says what to do next: "no such status" with the names that exist, "no such person" with the tool
 /// that lists the people, so the agent can retry in one step.
 fn guide_the_agent(
@@ -375,6 +380,9 @@ fn guide_the_agent(
                 }
                 Err(_) => Error::Invalid(m),
             }
+        }
+        Error::Invalid(m) if m == tickets::NO_SUCH_SPRINT => {
+            Error::BadRequest(format!("{m} {CALL_LIST_SPRINTS}").into())
         }
         Error::Invalid(m) if m == tickets::NO_SUCH_PERSON => {
             Error::BadRequest(format!("{m} Call list_people to see who is in the space.").into())
@@ -597,7 +605,7 @@ impl Wiki {
     }
 
     #[tool(
-        description = "Link two tickets of one space: `from` `kind` `to`, such as ENG-1 blocks ENG-2 (kind is blocks, relates or duplicates; to say \"is blocked by\", swap from and to). Needs the editor role. Both tickets get a history entry. Returns the links of `from`. Remove one with unlink_tickets."
+        description = "Link two tickets of one space: `from` `kind` `to`, such as ENG-1 blocks ENG-2 (kind is blocks, relates or duplicates; to say \"is blocked by\", swap from and to). Needs the editor role. Both tickets get a history entry. Returns the links of `from`; a link that already exists is not an error: nothing changes and `message` says so. Remove one with unlink_tickets."
     )]
     async fn link_tickets(
         &self,
@@ -605,17 +613,19 @@ impl Wiki {
         Parameters(p): Parameters<LinkTickets>,
     ) -> Result<Json<LinksChanged>, ErrorData> {
         let (user, client) = self.acting(&context).await?;
-        let links = self
+        let (links, message) = self
             .db
             .write(move |tx| {
                 let kind = link_kind_of(&p.kind)?;
-                tickets::link_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
-                tickets::get_ticket_by_key(tx, &user, &p.from).map(|v| v.links)
+                let said = tickets::link_tickets(tx, &user, &p.from, &p.to, kind, &client, now())?;
+                let links = tickets::get_ticket_by_key(tx, &user, &p.from)?.links;
+                Ok((links, said))
             })
             .await
             .map_err(write_error)?;
         Ok(Json(LinksChanged {
             links: links.iter().map(link_out).collect(),
+            message,
         }))
     }
 
@@ -639,6 +649,7 @@ impl Wiki {
             .map_err(write_error)?;
         Ok(Json(LinksChanged {
             links: links.iter().map(link_out).collect(),
+            message: None,
         }))
     }
 

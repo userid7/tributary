@@ -9,7 +9,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
 use super::Wiki;
-use super::tickets::{SprintRow, sprint_row};
+use super::tickets::{CALL_LIST_SPRINTS, SprintRow, sprint_row};
 use super::write::write_error;
 use crate::api::now;
 use crate::domain::spaces::{self, Role};
@@ -107,7 +107,8 @@ fn pick<'a>(list: &'a [SprintView], wanted: &str) -> Result<&'a SprintView, Erro
         .ok_or_else(|| {
             Error::BadRequest(
                 format!(
-                    "There is no sprint called {wanted} in this space. Sprints: {}.",
+                    "{} {CALL_LIST_SPRINTS} Sprints: {}.",
+                    tickets::NO_SUCH_SPRINT,
                     names(list, |_| true)
                 )
                 .into(),
@@ -176,11 +177,15 @@ impl Wiki {
                 tickets::start_sprint(tx, &user, &p.space_key, target.sprint.id, &client, now())
                     .map_err(|e| match e {
                         Error::Invalid(m) if m == tickets::ACTIVE_SPRINT_RUNNING => {
-                            let running = names(&list, |v| v.sprint.state == SprintState::Active);
+                            let running: Vec<_> = list
+                                .iter()
+                                .filter(|v| v.sprint.state == SprintState::Active)
+                                .map(|v| v.sprint.name.as_str())
+                                .collect();
                             Error::BadRequest(
                                 format!(
-                                    "{running} is the active sprint. Complete it with complete_sprint, then start {}.",
-                                    target.sprint.name
+                                    "{} is already running. Complete it before starting another.",
+                                    running.join(", ")
                                 )
                                 .into(),
                             )

@@ -110,7 +110,7 @@ describe('TicketLinks', () => {
   it('Enter picks the first match, a refusal is shown and Escape closes the picker', async () => {
     stub((url) => {
       if (url.startsWith('/api/search?')) return json(200, { results: [{ id: 1, title: 'Fix login', ticket: { key: 'ENG-9', type: 'bug' } }] })
-      return json(400, { code: 'bad_request', message: 'ENG-7 already blocks ENG-9. Nothing to do.' })
+      return json(400, { code: 'bad_request', message: 'ENG-7 already blocks ENG-9. Nothing changed.' })
     })
     render(TicketLinks, { links: [], spaceKey: 'eng', ticket, canEdit: true })
     await fireEvent.click(screen.getByRole('button', { name: 'Link ticket' }))
@@ -118,7 +118,7 @@ describe('TicketLinks', () => {
     await fireEvent.input(field, { target: { value: 'ENG-9' } })
     await screen.findByRole('list', { name: 'Tickets found' })
     await fireEvent.keyDown(field, { key: 'Enter' })
-    expect((await screen.findByRole('alert')).textContent).toBe('ENG-7 already blocks ENG-9. Nothing to do.')
+    expect((await screen.findByRole('alert')).textContent).toBe('ENG-7 already blocks ENG-9. Nothing changed.')
     expect(JSON.parse(calls[1].body)).toEqual({ kind: 'blocks', to: 'ENG-9' })
     await fireEvent.keyDown(field, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByLabelText('Find a ticket')).toBeNull())
