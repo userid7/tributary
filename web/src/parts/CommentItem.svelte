@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Button from '../ui/Button.svelte'
   import Textarea from '../ui/Textarea.svelte'
@@ -51,12 +51,19 @@
   let resolveError = $state('')
   let canResolve = $derived(Boolean(comment.anchor && onresolve && (resolvable || isMine)))
 
-  async function toggleResolve() {
+  // The thread leaves this list when it is resolved (or reopened), taking the focused button with it: focus
+  // goes to the next thread's first control, or to the Comments heading when there is none (DESIGN 5.24).
+  async function toggleResolve(event) {
+    const item = event.target.closest('li.thread')
+    const next = item?.nextElementSibling
+    const heading = item?.closest('section')?.querySelector('h2')
     resolving = true
     resolveError = ''
     const res = await onresolve(!comment.resolved_at)
     resolving = false
-    if (!res?.ok) resolveError = res?.message ?? ''
+    if (!res?.ok) return (resolveError = res?.message ?? '')
+    await tick()
+    ;(next?.isConnected ? next.querySelector('button, a[href]') : heading)?.focus()
   }
 
   $effect(() => {

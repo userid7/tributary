@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Input from '../ui/Input.svelte'
   import Popover from '../ui/Popover.svelte'
@@ -15,6 +16,7 @@
   let { spaceKey, filters, onchange } = $props()
 
   let saveOpen = $state(false)
+  let saveRoot = $state(null) // the Save filter button's wrapper: focus returns to its button after a save
   let listOpen = $state(false)
   let name = $state('')
   let saveError = $state('')
@@ -63,6 +65,8 @@
     }
     saveOpen = false
     pushToast({ message: t.saved(res.data.filter.name), duration: 5000 })
+    await tick()
+    saveRoot?.querySelector('button')?.focus()
   }
 
   function open(f) {
@@ -90,12 +94,14 @@
   }
 </script>
 
+<span class="wrap" bind:this={saveRoot}>
 <Popover bind:open={saveOpen} label={t.save} panelLabel={t.saveLabel}>
   <form class="save" onsubmit={save}>
     <Input label={t.name} hint={t.nameHint} bind:value={name} error={saveError} autocomplete="off" />
     <Button type="submit" variant="primary" loading={saving} disabled={!name.trim()}>{saving ? t.saving : t.saveSubmit}</Button>
   </form>
 </Popover>
+</span>
 
 <Popover bind:open={listOpen} label={t.list} panelLabel={t.listLabel}>
   <div class="saved">
@@ -134,6 +140,10 @@
 </Popover>
 
 <style>
+  .wrap {
+    display: contents;
+  }
+
   .save,
   .saved {
     display: flex;

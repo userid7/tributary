@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Menu from '../ui/Menu.svelte'
   import MenuItem from '../ui/MenuItem.svelte'
@@ -12,7 +13,7 @@
   import { priorities, priorityOrder } from '../app/strings/tickets.js'
   import { bulk as t } from '../app/strings/ticketBulk.js'
 
-  // The bar above the ticket list while tickets are selected (SPEC 17.6e): how many, a menu each for Status,
+  // The bar after the ticket list, sticky at the bottom of the screen, while tickets are selected (SPEC 17.6e): how many, a menu each for Status,
   // Assignee, Sprint and Priority, Move to trash and Clear. `rows` are the selected rows (they carry the earlier
   // values Undo sends back); `ondone` is called after the server changed tickets so the list reloads, and the
   // selection is cleared by `onclear`. Its choices (statuses, sprints) load with the bar.
@@ -26,6 +27,10 @@
   let busy = $state(false)
   let confirming = $state(false)
   let open = $state({ status: false, assignee: false, sprint: false, priority: false })
+
+  // The select-all box of the table (the first box of the phone list): where focus goes once the bar is gone.
+  // It is looked up when needed because the list reloads after a change and the table is drawn again.
+  const focusList = () => document.querySelector('.pick input')?.focus()
 
   $effect(() => {
     const base = `/api/spaces/${encodeURIComponent(spaceKey)}`
@@ -52,12 +57,16 @@
     pushToast({
       message: done(picked.length),
       duration: 10000,
+      focus: true,
+      onescape: focusList,
       action: {
         label: t.undo,
         onclick: async () => {
           const ok = await bulkUndo(spaceKey, picked, field)
-          if (!ok) pushToast({ message: t.undoFailed })
-          ondone()
+          pushToast({ message: ok ? t.undone : t.undoFailed, duration: ok ? 5000 : undefined })
+          await ondone()
+          await tick()
+          focusList()
         },
       },
     })
@@ -78,31 +87,33 @@
     }
     pushToast({ message: t.trashed(picked.length), duration: 10000 })
     onclear()
-    ondone()
+    await ondone()
+    await tick()
+    focusList()
   }
 </script>
 
 <div class="bar" role="group" aria-label={t.bar}>
-  <p class="count" role="status">{t.selected(rows.length)}</p>
-  <Menu bind:open={open.status} label={t.status}>
+  <p class="count">{t.selected(rows.length)}</p>
+  <Menu up bind:open={open.status} label={t.status}>
     {#each statuses as s (s.id)}
       <MenuItem disabled={busy} onclick={() => apply('status', s.id, (n) => t.moved(n, s.name))}>{s.name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.assignee} label={t.assignee}>
+  <Menu up bind:open={open.assignee} label={t.assignee}>
     <MenuItem disabled={busy} onclick={() => apply('assignee', session.user?.username, (n) => t.assigned(n, t.you))}>{t.assignToMe}</MenuItem>
     <MenuItem disabled={busy} onclick={() => apply('assignee', null, (n) => t.assigned(n, null))}>{t.unassign}</MenuItem>
     {#each people as p (p.username)}
       <MenuItem disabled={busy} onclick={() => apply('assignee', p.username, (n) => t.assigned(n, p.display_name))}>{p.display_name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.sprint} label={t.sprint}>
+  <Menu up bind:open={open.sprint} label={t.sprint}>
     <MenuItem disabled={busy} onclick={() => apply('sprint', null, (n) => t.sprinted(n, null))}>{t.noSprint}</MenuItem>
     {#each sprints as s (s.id)}
       <MenuItem disabled={busy} onclick={() => apply('sprint', s.id, (n) => t.sprinted(n, s.name))}>{s.name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.priority} label={t.priority}>
+  <Menu up bind:open={open.priority} label={t.priority}>
     {#each priorityOrder as p (p)}
       <MenuItem disabled={busy} onclick={() => apply('priority', p, (n) => t.prioritised(n, priorities[p]))}>{priorities[p]}</MenuItem>
     {/each}
@@ -123,9 +134,8 @@
     align-items: center;
     gap: var(--s-2);
     padding: var(--s-2) var(--s-3);
-    border: 1px solid var(--line);
-    border-radius: var(--r-2);
-    background: var(--sunken);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
   }
 
   .count {

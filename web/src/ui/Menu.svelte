@@ -1,7 +1,7 @@
 <script>
   import Popover from './Popover.svelte'
 
-  let { label, variant = 'secondary', size = 'default', align = 'start', open = $bindable(false), children } = $props()
+  let { label, variant = 'secondary', size = 'default', align = 'start', up = false, open = $bindable(false), children } = $props()
 
   function onpanelkeydown(event) {
     const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]:not(:disabled)')]
@@ -25,7 +25,7 @@
   }
 </script>
 
-<Popover bind:open {label} {variant} {size} {align} panelRole="menu" initialFocus='[role="menuitem"]:not(:disabled)' {onpanelkeydown}>
+<Popover bind:open {label} {variant} {size} {align} {up} panelRole="menu" initialFocus='[role="menuitem"]:not(:disabled)' {onpanelkeydown}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="items" {onclick}>{@render children?.()}</div>
 </Popover>

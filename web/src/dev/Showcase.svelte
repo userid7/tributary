@@ -41,6 +41,7 @@
   import TicketRowsShowcase from './showcase/TicketRowsShowcase.svelte'
   import TicketLinksShowcase from './showcase/TicketLinksShowcase.svelte'
   import TicketBulkShowcase from './showcase/TicketBulkShowcase.svelte'
+  import ToastStatesShowcase from './showcase/ToastStatesShowcase.svelte'
   import SavedFiltersShowcase from './showcase/SavedFiltersShowcase.svelte'
   import HistoryShowcase from './showcase/HistoryShowcase.svelte'
   import TrashShowcase from './showcase/TrashShowcase.svelte'
@@ -266,6 +267,7 @@
   <TicketRowsShowcase />
   <TicketLinksShowcase />
   <TicketBulkShowcase />
+  <ToastStatesShowcase />
   <SavedFiltersShowcase />
   <HistoryShowcase />
   <TrashShowcase />

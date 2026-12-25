@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import TicketTable from './TicketTable.svelte'
+import ToastHost from '../ui/ToastHost.svelte'
 import { toasts, clearToasts } from '../ui/toast.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { narrow } from '../app/viewport.svelte.js'
@@ -38,6 +39,8 @@ function stub(bulk = () => json(200, { ok: true, count: 2, numbers: [1, 2] })) {
     return json(404, { code: 'not_found', message: 'x' })
   })
 }
+// The bar's own count; the hidden live region repeats it.
+const barCount = (text) => within(screen.getByRole('group', { name: 'Change the selected tickets' })).getByText(text)
 const bulkCalls = () => calls.filter((c) => c.url === '/api/spaces/eng/tickets/bulk')
 
 function show(over = {}) {
@@ -65,39 +68,109 @@ describe('bulk edit in the ticket list', () => {
     show()
     expect(screen.queryByRole('group', { name: 'Change the selected tickets' })).toBeNull()
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
-    expect(await screen.findByText('1 selected')).toBeTruthy()
+    await screen.findByRole('group', { name: 'Change the selected tickets' })
+    expect(barCount('1 selected')).toBeTruthy()
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
-    expect(screen.getByText('3 selected')).toBeTruthy()
+    expect(barCount('3 selected')).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Select ENG-3' }).checked).toBe(true)
     await fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByText('3 selected')).toBeNull())
     expect(screen.getByRole('checkbox', { name: 'Select ENG-1' }).checked).toBe(false)
   })
 
+  it('words the trash question for one ticket and for several', async () => {
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    expect(screen.getByText('Move 3 tickets to the trash? A space admin can restore them from the trash.')).toBeTruthy()
+  })
+
   it('selects rows on the phone list too', async () => {
     narrow.on = true
     show()
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
-    expect(await screen.findByText('1 selected')).toBeTruthy()
+    await screen.findByRole('group', { name: 'Change the selected tickets' })
+    expect(barCount('1 selected')).toBeTruthy()
   })
 
   it('moves the selected tickets to a status, confirms in a toast, and Undo sends the earlier values back', async () => {
     const { onchanged } = show()
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-3' }))
-    await screen.findByText('2 selected')
-    await fireEvent.click(screen.getByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0]).toMatchObject({ method: 'POST', body: { numbers: [1, 3], set: { status_id: 2 } } })
     await waitFor(() => expect(toasts[0]?.message).toBe('Moved 2 tickets to In review'))
-    await waitFor(() => expect(screen.queryByText('2 selected')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Change the selected tickets' })).toBeNull())
     expect(onchanged).toHaveBeenCalledTimes(1)
 
     await toasts[0].action.onclick()
     expect(bulkCalls()).toHaveLength(2)
     expect(bulkCalls()[1].body).toEqual({ numbers: [1, 3], set: { status_id: 1 } })
     expect(onchanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('puts the bar after the list, never before the first row, and says where the actions are', async () => {
+    show()
+    const live = screen.getByRole('status')
+    expect(live.textContent).toBe('')
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    const bar = await screen.findByRole('group', { name: 'Change the selected tickets' })
+    const table = screen.getByRole('table')
+    expect(table.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(bar.parentElement.className).toContain('bulk-bar')
+    await waitFor(() => expect(live.textContent).toBe('1 selected. The actions are at the bottom of the list.'))
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
+    await waitFor(() => expect(live.textContent).toBe('2 selected'))
+  })
+
+  it('puts the bar after the phone cards too', async () => {
+    narrow.on = true
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
+    const bar = await screen.findByRole('group', { name: 'Change the selected tickets' })
+    expect(screen.getByRole('list').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('moves focus to Undo after a bulk change, and Undo swaps the toast for "Changed back."', async () => {
+    const { onchanged } = show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    await fireEvent.click(undo)
+    await screen.findByText('Changed back.')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(toasts[0].action).toBeUndefined()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
+    expect(onchanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('says "Not changed back." when Undo fails', async () => {
+    show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    stub(() => json(500, { code: 'internal', message: 'x' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await screen.findByText('Not changed back. Check your connection and try again.')
+  })
+
+  it('Escape in the Undo toast dismisses it and focuses select-all', async () => {
+    show()
+    render(ToastHost)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Status' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'In review' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(document.activeElement).toBe(undo))
+    await fireEvent.keyDown(undo, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
   })
 
   it('assigns to me, to a person of the space, or to nobody', async () => {
@@ -132,7 +205,7 @@ describe('bulk edit in the ticket list', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Priority' }))
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'High' }))
     expect((await screen.findByRole('alert')).textContent).toContain('ENG-3: Already done. Nothing was changed.')
-    expect(screen.getByText('1 selected')).toBeTruthy()
+    expect(barCount('1 selected')).toBeTruthy()
     expect(onchanged).not.toHaveBeenCalled()
     expect(toasts).toHaveLength(0)
   })
@@ -142,11 +215,13 @@ describe('bulk edit in the ticket list', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
     await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
     expect(bulkCalls()).toHaveLength(0)
+    expect(screen.getByText('Move 1 ticket to the trash? A space admin can restore it from the trash.')).toBeTruthy()
     await fireEvent.click(screen.getAllByRole('button', { name: 'Move to trash' }).at(-1))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0].body).toEqual({ numbers: [2], trash: true })
     await waitFor(() => expect(toasts[0]?.message).toBe('Moved 1 ticket to the trash'))
     expect(toasts[0].action).toBeUndefined()
     expect(onchanged).toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
   })
 })

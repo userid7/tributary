@@ -50,6 +50,21 @@ describe('saved filters', () => {
     expect(screen.queryByLabelText('Filter name')).toBeNull()
   })
 
+  it('puts focus back on Save filter after a save, from Enter or from the Save button', async () => {
+    stub((url, init) => (init?.method === 'POST' ? json(201, { filter: { id: 3, name: 'Open bugs', query: 'type=bug', created_at: 3 } }) : json(404, {})))
+    show()
+    const trigger = screen.getByRole('button', { name: 'Save filter' })
+    for (const how of ['enter', 'button']) {
+      await fireEvent.click(trigger)
+      const field = screen.getByLabelText('Filter name')
+      await fireEvent.input(field, { target: { value: 'Open bugs' } })
+      if (how === 'enter') await fireEvent.submit(field.closest('form'))
+      else await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByLabelText('Filter name')).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(trigger))
+    }
+  })
+
   it('shows the refusal, such as a name already used, and keeps the name', async () => {
     stub(() => json(422, { code: 'invalid', message: 'You already have a saved filter with this name.' }))
     show()

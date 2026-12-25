@@ -5,11 +5,39 @@
     message,
     action = undefined,
     dismissLabel = 'Dismiss',
+    focus = false,
+    onescape = undefined,
+    onhold = undefined,
     ondismiss,
   } = $props()
+
+  let root = $state(null)
+  let over = false
+  let inside = false
+  const hold = () => onhold?.(over || inside)
+
+  $effect(() => {
+    if (focus) root?.querySelector('button')?.focus()
+  })
+
+  function onkeydown(e) {
+    if (e.key !== 'Escape') return
+    ondismiss()
+    onescape?.()
+  }
 </script>
 
-<div class="toast" role="status">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div
+  class="toast"
+  role="status"
+  bind:this={root}
+  {onkeydown}
+  onpointerenter={() => ((over = true), hold())}
+  onpointerleave={() => ((over = false), hold())}
+  onfocusin={() => ((inside = true), hold())}
+  onfocusout={() => ((inside = false), hold())}
+>
   <span class="message">{message}</span>
   <div class="actions">
     {#if action}
