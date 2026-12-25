@@ -1,5 +1,7 @@
 //! Bulk edit of tickets (SPEC section 17.6e). Thin: parse, call `domain::tickets::bulk_update`.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
@@ -22,9 +24,20 @@ pub struct BulkBody {
     set: Option<Map<String, Value>>,
     #[serde(default)]
     trash: bool,
+    #[serde(default)]
+    ranks: HashMap<i64, f64>,
 }
 
-fn change_of(set: Option<Map<String, Value>>, trash: bool) -> Result<BulkChange, Error> {
+fn change_of(
+    set: Option<Map<String, Value>>,
+    trash: bool,
+    ranks: HashMap<i64, f64>,
+) -> Result<BulkChange, Error> {
+    if trash && !ranks.is_empty() {
+        return Err(Error::Invalid(
+            "Ranks can only be sent with a status change.",
+        ));
+    }
     match (set, trash) {
         (None, true) => Ok(BulkChange::Trash),
         (Some(m), false) => {
@@ -40,6 +53,7 @@ fn change_of(set: Option<Map<String, Value>>, trash: bool) -> Result<BulkChange,
                 assignee: p.assignee,
                 sprint: p.sprint,
                 priority: p.priority,
+                ranks,
             }))
         }
         _ => Err(Error::Invalid(
@@ -58,12 +72,36 @@ pub async fn bulk(
     let done = st
         .db
         .write(move |tx| {
-            let change = change_of(b.set, b.trash)?;
+            let change = change_of(b.set, b.trash, b.ranks)?;
             tickets::bulk_update(tx, &user, &key, &b.numbers, change, &client, now())
         })
         .await;
     match done {
         Ok(n) => Json(json!({ "ok": true, "count": n.len(), "numbers": n })).into_response(),
         Err(e) => error_response(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(body: Value) -> Result<BulkChange, Error> {
+        let b: BulkBody = serde_json::from_value(body).unwrap();
+        change_of(b.set, b.trash, b.ranks)
+    }
+
+    #[test]
+    fn ranks_arrive_by_ticket_number_and_never_with_trash() {
+        // Through text, as the route reads it: the map keys are JSON strings.
+        let b: BulkBody =
+            serde_json::from_str(r#"{"numbers":[3],"set":{"status_id":1},"ranks":{"3":1536.5}}"#)
+                .unwrap();
+        let Ok(BulkChange::Set(s)) = change_of(b.set, b.trash, b.ranks) else {
+            panic!("a status change");
+        };
+        assert_eq!(s.ranks.get(&3), Some(&1536.5));
+        let refused = parse(json!({ "numbers": [3], "trash": true, "ranks": { "3": 1 } }));
+        assert!(matches!(refused, Err(Error::Invalid(_))));
     }
 }

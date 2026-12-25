@@ -276,3 +276,50 @@ fn trash_moves_the_tickets_and_their_subtasks_and_is_all_or_nothing() {
         .unwrap();
     });
 }
+
+#[test]
+fn a_rank_sent_with_a_status_change_puts_the_card_back_where_it_was() {
+    block_on(async {
+        let w = enabled().await;
+        let c = w.carol.clone();
+        w.db.write(move |tx| {
+            make(tx, &c, 4)?;
+            let rank =
+                |tx: &mut dyn Tx, n| -> Result<f64> { Ok(get_ticket(tx, &c, "eng", n)?.row.rank) };
+            let before = [rank(tx, 1)?, rank(tx, 2)?];
+            bulk_update(tx, &c, "eng", &[1, 2], status("Done"), &web(), 20)?;
+            // Without ranks the cards go to the bottom.
+            bulk_update(tx, &c, "eng", &[2], status("To do"), &web(), 21)?;
+            assert!(rank(tx, 2)? > rank(tx, 4)?);
+            bulk_update(tx, &c, "eng", &[2], status("Done"), &web(), 22)?;
+            let undo = |ranks: [(i64, f64); 2]| {
+                BulkChange::Set(BulkSet {
+                    status: Some(StatusRef::Name("To do".into())),
+                    ranks: ranks.into(),
+                    ..BulkSet::default()
+                })
+            };
+            let back = undo([(1, before[0]), (2, before[1])]);
+            bulk_update(tx, &c, "eng", &[1, 2], back, &web(), 23)?;
+            assert_eq!([rank(tx, 1)?, rank(tx, 2)?], before);
+            // A card already in the column keeps its place.
+            let stray = undo([(1, 1.0), (2, 2.0)]);
+            bulk_update(tx, &c, "eng", &[1, 2], stray, &web(), 24)?;
+            assert_eq!([rank(tx, 1)?, rank(tx, 2)?], before);
+            // Ranks go with a status change only.
+            let wrong = BulkChange::Set(BulkSet {
+                priority: Some(Priority::High),
+                ranks: [(1, 1.0)].into(),
+                ..BulkSet::default()
+            });
+            assert!(matches!(
+                bulk_update(tx, &c, "eng", &[1], wrong, &web(), 25),
+                Err(Error::Invalid(m)) if m.contains("status change")
+            ));
+            assert_eq!(state(tx, &c, 1)?.2, Priority::Medium);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    });
+}

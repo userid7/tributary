@@ -4,7 +4,7 @@
 //! single change. The caller runs it in one transaction, and the first ticket that is refused
 //! stops it with an error that names the ticket, so nothing is applied.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::{Patch, SprintRef, StatusRef, TicketPatch, update_ticket};
 use crate::domain::auth::Client;
@@ -21,6 +21,8 @@ pub struct BulkSet {
     pub assignee: Patch<String>,
     pub sprint: Patch<SprintRef>,
     pub priority: Option<Priority>,
+    /// By ticket number: where a status change puts the card instead of the bottom (Undo).
+    pub ranks: HashMap<i64, f64>,
 }
 
 impl BulkSet {
@@ -80,6 +82,17 @@ pub fn bulk_update(
             "Choose what to change: status, assignee, sprint or priority.",
         ));
     }
+    if let BulkChange::Set(s) = &change
+        && !s.ranks.is_empty()
+        && (s.status.is_none()
+            || s.priority.is_some()
+            || !matches!(s.assignee, Patch::Keep)
+            || !matches!(s.sprint, Patch::Keep))
+    {
+        return Err(Error::Invalid(
+            "Ranks can only be sent with a status change.",
+        ));
+    }
     let prefix = tx.ticket_settings(space.id)?.prefix.unwrap_or_default();
     let mut seen = HashSet::new();
     let numbers: Vec<i64> = numbers
@@ -106,8 +119,17 @@ pub fn bulk_update(
                     priority: s.priority,
                     ..TicketPatch::default()
                 };
+                let was = tx.ticket(page)?.map(|r| r.status_id);
                 update_ticket(tx, actor, key, n, patch, client, now)
                     .map_err(|e| refuse(&name, e))?;
+                // Only a card that changed column: one already there keeps its place.
+                if let Some(rank) = s.ranks.get(&n)
+                    && let Some(mut row) = tx.ticket(page)?
+                    && Some(row.status_id) != was
+                {
+                    row.rank = *rank;
+                    tx.save_ticket(&row)?;
+                }
             }
             BulkChange::Trash => {
                 // A sub-task whose parent went to the trash a moment ago is already gone.
