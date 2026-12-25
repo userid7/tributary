@@ -23,6 +23,7 @@
   let wasOpen = false
   let skipRefocus = false
 
+  const EDGE = 8
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
   const trigger = () => root?.querySelector('[aria-controls]')
 
@@ -34,6 +35,34 @@
       wasOpen = false
       if (!skipRefocus) trigger()?.focus()
       skipRefocus = false
+    }
+  })
+
+  // Keeps the panel 8 px inside the viewport (DESIGN 7.1 S4): the side `align` asks for when it fits,
+  // else the other side, else pushed in. Measured again when the window or the panel's content changes.
+  function place() {
+    const view = document.documentElement.clientWidth
+    if (!panel || !view) return
+    panel.style.width = panel.style.left = panel.style.right = ''
+    const { width } = panel.getBoundingClientRect()
+    const box = root.getBoundingClientRect()
+    const sides = align === 'end' ? [box.right - width, box.left] : [box.left, box.right - width]
+    const max = view - EDGE - width
+    const left = sides.find((x) => x >= EDGE && x <= max) ?? Math.max(EDGE, Math.min(sides[0], max))
+    panel.style.width = `${width}px`
+    panel.style.left = `${left - box.left}px`
+    panel.style.right = 'auto'
+  }
+
+  $effect(() => {
+    if (!open || !panel) return
+    place()
+    const watch = new MutationObserver(place)
+    watch.observe(panel, { childList: true, subtree: true })
+    window.addEventListener('resize', place)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('resize', place)
     }
   })
 
@@ -99,8 +128,8 @@
     position: absolute;
     top: calc(100% + var(--s-1));
     z-index: 50;
-    min-width: var(--menu-min-w);
-    max-width: var(--popover-max-w);
+    min-width: min(var(--menu-min-w), calc(100vw - var(--s-4)));
+    max-width: min(var(--popover-max-w), calc(100vw - var(--s-4)));
     padding: var(--s-2);
     background: var(--surface);
     color: var(--ink);
