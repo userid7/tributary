@@ -4,14 +4,18 @@
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import Button from '../ui/Button.svelte'
   import CopyButton from '../ui/CopyButton.svelte'
+  import Menu from '../ui/Menu.svelte'
+  import MenuItem from '../ui/MenuItem.svelte'
+  import MenuLink from './MenuLink.svelte'
   import WatchButton from './WatchButton.svelte'
   import { ticketPath } from '../app/tickets.js'
   import { key as kt } from '../app/strings/tickets.js'
   import { pickers as pt } from '../app/strings/ticketView.js'
   import { view as t } from '../app/strings/ticketScreen.js'
+  import { actions as at } from '../app/strings/pageActions.js'
 
-  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with Watch, History, Move to trash
-  // and Edit. A ticket is a page underneath, so Watch uses the page's watch route; `onwatch` gets the new
+  // Breadcrumbs, the key row (type icon, key, Copy key) and the title row with Watch, History, Move to trash,
+  // More (Download Markdown, Print or save as PDF) and Edit. A ticket is a page underneath, so Watch uses the page's watch route; `onwatch` gets the new
   // `{ watching, watchers }` and `ontrash` opens the confirmation.
   let { ticket, page, spaceKey, canEdit = false, onwatch, ontrash } = $props()
   let busy = $state(false)
@@ -24,6 +28,27 @@
     if (next) onwatch(next)
     busy = false
   }
+
+  // Print (Ctrl+P too, DESIGN 5.25): only while printing, the light theme is on, so both themes print as light.
+  $effect(() => {
+    const root = document.documentElement
+    let theme
+    const before = () => {
+      theme = root.dataset.theme
+      root.dataset.theme = 'light'
+    }
+    const after = () => {
+      if (theme !== undefined) root.dataset.theme = theme
+      theme = undefined
+    }
+    addEventListener('beforeprint', before)
+    addEventListener('afterprint', after)
+    return () => {
+      removeEventListener('beforeprint', before)
+      removeEventListener('afterprint', after)
+      after()
+    }
+  })
 
   let base = $derived(`/s/${encodeURIComponent(spaceKey)}`)
   let pagePath = $derived(`${base}/p/${page.id}-${page.slug}`)
@@ -53,8 +78,12 @@
   <div class="title-actions">
     <WatchButton watching={Boolean(page.watching)} {busy} label={t.watch} onLabel={t.watching} ontoggle={toggle} />
     <Button variant="ghost" href={`${pagePath}/history`}>{t.history}</Button>
+    {#if canEdit}<Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>{/if}
+    <Menu label={at.more} variant="ghost" align="end">
+      <MenuLink href={`/api/spaces/${encodeURIComponent(spaceKey)}/tickets/${ticket.number}/markdown`} download>{at.downloadMarkdown}</MenuLink>
+      <MenuItem onclick={() => print()}>{at.print}</MenuItem>
+    </Menu>
     {#if canEdit}
-      <Button variant="destructive" onclick={ontrash}>{t.moveToTrash}</Button>
       <Button variant="primary" href={`${ticketPath(spaceKey, ticket.number)}/edit`}>{t.edit}</Button>
     {/if}
   </div>

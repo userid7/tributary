@@ -462,3 +462,81 @@ async fn markdown_download_has_headers_front_matter_and_the_stored_text() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn ticket_markdown_is_the_exports_note_and_the_page_route_points_to_it() {
+    use crate::domain::export::{Content, export_space};
+    use crate::domain::tickets::{NewTicket, create_ticket, set_settings};
+    use crate::domain::users::Actor;
+
+    let (app, db) = world().await;
+    let (ed, vw, nobody) = (
+        login(&app, "ed").await,
+        login(&app, "vw").await,
+        login(&app, "nobody").await,
+    );
+    let web = crate::domain::auth::Client::web(None);
+    let page_id = db
+        .write(move |tx| {
+            let alice = tx.user_by_name("alice")?.unwrap();
+            set_settings(tx, &alice, "eng", Some(true), None, &web, 2)?;
+            let n = NewTicket {
+                title: "Fix: the <login>".into(),
+                markdown: "Steps.".into(),
+                ..Default::default()
+            };
+            Ok(create_ticket(tx, &alice, "eng", n, &web, 3)?.page.page.id)
+        })
+        .await
+        .unwrap();
+    let path = "/api/spaces/eng/tickets/1/markdown";
+
+    let (s, h, body) = send(&app, "GET", path, &vw, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
+    assert_eq!(
+        h[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"ENG-1 Fix the login.md\""
+    );
+    let export = db
+        .write(|tx| export_space(tx, Actor::Cli, "eng", &Default::default(), 9))
+        .await
+        .unwrap();
+    let note = export
+        .entries
+        .iter()
+        .find(|e| e.path == "tickets/ENG-1 Fix the login.md")
+        .unwrap();
+    let Content::Text(note) = &note.content else {
+        panic!("a ticket note is text")
+    };
+    assert_eq!(&String::from_utf8(body).unwrap(), note);
+    assert!(note.contains("\nkey: \"ENG-1\"\n") && note.ends_with("Steps.\n"));
+
+    assert_eq!(send(&app, "GET", path, &ed, None).await.0, StatusCode::OK);
+    assert_eq!(
+        send(&app, "GET", path, &nobody, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, "GET", "/api/spaces/eng/tickets/9/markdown", &vw, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // The page route for a ticket's page id says where to go.
+    let (s, v) = call(
+        &app,
+        "GET",
+        &format!("/api/spaces/eng/pages/{}/markdown", page_id.0),
+        &vw,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(
+        v["message"],
+        "This is a ticket. Use /api/spaces/eng/tickets/1/markdown."
+    );
+}

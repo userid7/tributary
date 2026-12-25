@@ -342,6 +342,10 @@ pub fn router_with_files(
             get(tickets::get).patch(tickets::patch),
         )
         .route(
+            "/spaces/{key}/tickets/{number}/markdown",
+            get(page_download::ticket_markdown),
+        )
+        .route(
             "/spaces/{key}/tickets/{number}/move",
             post(tickets::move_ticket),
         )

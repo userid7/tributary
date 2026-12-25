@@ -40,7 +40,7 @@ export const details = {
 
 export const exportSpace = {
   heading: 'Export space',
-  note: 'A zip of every page and ticket as Markdown, with attachments. It opens as an Obsidian vault.',
+  note: 'A zip of every page and ticket as Markdown, with attachments, links and comments. History and permissions are not included; use trib backup for a full copy. It opens as an Obsidian vault.',
   action: 'Download zip',
 }
 

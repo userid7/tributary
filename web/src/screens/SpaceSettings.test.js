@@ -471,7 +471,7 @@ describe('Space export', () => {
     render(App)
     expect(await screen.findByRole('heading', { name: 'Export space' })).toBeTruthy()
     expect(
-      screen.getByText('A zip of every page and ticket as Markdown, with attachments. It opens as an Obsidian vault.'),
+      screen.getByText('A zip of every page and ticket as Markdown, with attachments, links and comments. History and permissions are not included; use trib backup for a full copy. It opens as an Obsidian vault.'),
     ).toBeTruthy()
     const link = screen.getByRole('link', { name: 'Download zip' })
     expect(link.getAttribute('href')).toBe('/api/spaces/eng/export.zip')

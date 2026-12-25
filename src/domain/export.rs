@@ -8,11 +8,16 @@ use serde_json::json;
 
 use crate::domain::attachments::encode_filename;
 use crate::domain::auth::Client;
+use crate::domain::comments::CommentAnchor;
+use crate::domain::page_download::Download;
 use crate::domain::spaces::{self, Role};
 use crate::domain::tickets::sprints::date_from_days;
 use crate::domain::users::Actor;
-use crate::domain::{Error, PageId, Result, UserId};
-use crate::store::{NewAuditEvent, TicketQuery, TicketSort, TicketSummary, TreeNode, Tx};
+use crate::domain::{CommentId, Error, PageId, Result, UserId};
+use crate::store::{
+    Comment, LinkKind, NewAuditEvent, Space, TicketQuery, TicketSort, TicketSummary, TreeNode, Tx,
+    User,
+};
 
 pub enum Content {
     Text(String),
@@ -33,30 +38,25 @@ pub struct SpaceExport {
 
 const TICKET_PAGE: usize = 500;
 
-/// Space admins and site admins (and the command line). Audits `space.exported`, so it needs a
-/// write transaction.
-pub fn export_space(
-    tx: &mut dyn Tx,
-    actor: Actor<'_>,
-    key: &str,
-    client: &Client,
-    now: i64,
-) -> Result<SpaceExport> {
-    let (space, actor_id, via) = match actor {
-        Actor::User(u) => {
-            let view = spaces::require_role(tx, u, key, Role::Admin)?;
-            (view.space, Some(u.id), client.label())
-        }
-        Actor::Cli => {
-            if client.web {
-                return Err(Error::Forbidden);
-            }
-            // Site-admin view of a live space; the id is not read.
-            let view = tx.space_for(UserId(0), true, key)?.ok_or(Error::NotFound)?;
-            (view.space, None, "cli".to_string())
-        }
-    };
+/// What every note of one space shares: file stems, attachment names and link rewrites.
+struct Plan {
+    space: Space,
+    nodes: Vec<TreeNode>,
+    tickets: Vec<TicketSummary>,
+    files: Files,
+    renames: HashMap<String, String>,
+    /// Path and folder depth of each page, in order.
+    layout: Vec<(PageId, String, usize)>,
+    /// Key and file stem of each ticket, in the order of `tickets`.
+    names: Vec<(String, String)>,
+    /// Key of each ticket by page id.
+    keys: HashMap<PageId, String>,
+    /// File stem of each ticket by page id.
+    stems: HashMap<PageId, String>,
+    sprints: HashMap<i64, String>,
+}
 
+fn plan(tx: &mut dyn Tx, space: Space) -> Result<Plan> {
     let nodes = tx.tree(space.id)?;
     let tickets = all_tickets(tx, &space)?;
 
@@ -94,42 +94,223 @@ pub fn export_space(
             renames.insert(n.title.clone(), stem.clone());
         }
     }
-    let mut ticket_files = Vec::new();
+    let mut names = Vec::new();
+    let mut keys = HashMap::new();
+    let mut ticket_stems = HashMap::new();
     for t in &tickets {
         let key = format!("{}-{}", t.prefix, t.number);
         let stem = namer.unique("tickets", file_name(&format!("{key} {}", t.title)));
         renames.insert(key.clone(), stem.clone());
-        ticket_files.push((t, key, stem));
+        keys.insert(t.page_id, key.clone());
+        ticket_stems.insert(t.page_id, stem.clone());
+        names.push((key, stem));
     }
-
-    let mut entries = Vec::new();
-    for (id, path, depth) in layout {
-        let page = tx.page(id)?.ok_or(Error::NotFound)?;
-        let author = tx.user(page.created_by)?.map(|u| u.username);
-        let mut head = vec![
-            ("id", page.id.0.to_string()),
-            ("created", iso(page.created_at)),
-            ("updated", iso(page.updated_at)),
-        ];
-        head.extend(author.map(|a| ("author", quote(&a))));
-        let body = rewrite(&page.body, depth, &files.by_sha, &renames);
-        entries.push(Entry {
-            path,
-            content: Content::Text(format!("{}{body}", front_matter(&head))),
-        });
-    }
-
-    let sprints: HashMap<i64, String> = tx
+    let sprints = tx
         .sprints(space.id)?
         .into_iter()
         .map(|s| (s.id, s.name))
         .collect();
-    let keys: HashMap<PageId, String> = ticket_files
-        .iter()
-        .map(|(t, k, _)| (t.page_id, k.clone()))
+    Ok(Plan {
+        space,
+        nodes,
+        tickets,
+        files,
+        renames,
+        layout,
+        names,
+        keys,
+        stems: ticket_stems,
+        sprints,
+    })
+}
+
+/// The links of a ticket as front matter lists of `[[note name]]`, in the order blocks,
+/// blocked_by, relates_to, duplicates, duplicated_by. A kind with no links is left out, and so is
+/// a link to a ticket in the trash.
+fn link_lists(tx: &mut dyn Tx, plan: &Plan, page: PageId) -> Result<Vec<(&'static str, String)>> {
+    let rows = tx.ticket_links(page)?;
+    let mut out = Vec::new();
+    for (name, kind, outward) in [
+        ("blocks", LinkKind::Blocks, Some(true)),
+        ("blocked_by", LinkKind::Blocks, Some(false)),
+        ("relates_to", LinkKind::Relates, None),
+        ("duplicates", LinkKind::Duplicates, Some(true)),
+        ("duplicated_by", LinkKind::Duplicates, Some(false)),
+    ] {
+        let items: Vec<String> = rows
+            .iter()
+            .filter(|l| l.kind == kind && outward.is_none_or(|o| (l.from == page) == o))
+            .filter_map(|l| plan.stems.get(if l.from == page { &l.to } else { &l.from }))
+            .map(|stem| quote(&format!("[[{stem}]]")))
+            .collect();
+        if !items.is_empty() {
+            out.push((name, format!("[{}]", items.join(", "))));
+        }
+    }
+    Ok(out)
+}
+
+/// The text with its comments section under it, a blank line apart. No section, the text as it is.
+fn with_comments(body: &str, section: &str) -> String {
+    if section.is_empty() {
+        body.to_string()
+    } else {
+        format!("{}\n\n{section}", body.trim_end())
+    }
+}
+
+/// `2026-12-25 10:30` in UTC.
+fn minute(ts: i64) -> String {
+    let (day, secs) = (ts.div_euclid(86_400), ts.rem_euclid(86_400));
+    format!(
+        "{} {:02}:{:02}",
+        date_from_days(day),
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
+/// The "## Comments" section a note ends with, or nothing when the page has no comments: each
+/// comment as "**Name**, date UTC" (", resolved" when it is), the text it is on as a quote, then
+/// its Markdown; replies follow their parent as "Reply from **Name**, date UTC". Oldest first.
+fn comments_section(tx: &mut dyn Tx, plan: &Plan, page: PageId, depth: usize) -> Result<String> {
+    let live: Vec<Comment> = tx
+        .comments(page)?
+        .into_iter()
+        .filter(|c| c.deleted_at.is_none())
         .collect();
-    for (t, key, stem) in &ticket_files {
-        let page = tx.page(t.page_id)?.ok_or(Error::NotFound)?;
+    let ids: HashSet<CommentId> = live.iter().map(|c| c.id).collect();
+    let block = |c: &Comment| {
+        let who = format!(
+            "**{}**, {} UTC",
+            c.author_display_name,
+            minute(c.created_at)
+        );
+        let head = match (c.parent_id, c.resolved_at) {
+            (Some(_), _) => format!("Reply from {who}"),
+            (None, Some(_)) => format!("{who}, resolved"),
+            (None, None) => who,
+        };
+        let quote = c
+            .anchor
+            .as_deref()
+            .and_then(CommentAnchor::from_json)
+            .map(|a| format!("> {}\n\n", a.quote))
+            .unwrap_or_default();
+        let text = rewrite(c.body.trim_end(), depth, &plan.files.by_sha, &plan.renames);
+        format!("{head}\n\n{quote}{text}")
+    };
+    let mut blocks = Vec::new();
+    // A reply whose parent was deleted still shows, in its place by date.
+    for top in live
+        .iter()
+        .filter(|c| c.parent_id.is_none_or(|p| !ids.contains(&p)))
+    {
+        blocks.push(block(top));
+        blocks.extend(
+            live.iter()
+                .filter(|r| r.parent_id == Some(top.id))
+                .map(block),
+        );
+    }
+    Ok(if blocks.is_empty() {
+        String::new()
+    } else {
+        format!("## Comments\n\n{}\n", blocks.join("\n\n"))
+    })
+}
+
+/// The whole note of ticket `i` of the plan: front matter and text. The export and the ticket
+/// download both write it.
+fn ticket_note(tx: &mut dyn Tx, plan: &Plan, i: usize) -> Result<String> {
+    let t = &plan.tickets[i];
+    let key = &plan.names[i].0;
+    let page = tx.page(t.page_id)?.ok_or(Error::NotFound)?;
+    let author = tx.user(page.created_by)?.map(|u| u.username);
+    let mut head = vec![
+        ("id", page.id.0.to_string()),
+        ("created", iso(page.created_at)),
+        ("updated", iso(page.updated_at)),
+    ];
+    head.extend(author.map(|a| ("author", quote(&a))));
+    head.push(("key", quote(key)));
+    head.push(("type", quote(t.kind.as_str())));
+    head.push(("status", quote(&t.status)));
+    head.extend(t.assignee.as_ref().map(|(u, _)| ("assignee", quote(u))));
+    head.push(("priority", quote(t.priority.as_str())));
+    let labels: Vec<String> = t.labels.iter().map(|l| quote(l)).collect();
+    head.push(("labels", format!("[{}]", labels.join(", "))));
+    head.extend(
+        t.sprint_id
+            .and_then(|s| plan.sprints.get(&s))
+            .map(|n| ("sprint", quote(n))),
+    );
+    head.extend(t.points.map(|p| ("points", p.to_string())));
+    head.extend(t.due.as_deref().map(|d| ("due", quote(d))));
+    head.extend(t.epic_key.as_deref().map(|e| ("epic", quote(e))));
+    head.extend(
+        t.parent_id
+            .and_then(|p| plan.keys.get(&p))
+            .map(|k| ("parent", quote(k))),
+    );
+    head.extend(link_lists(tx, plan, t.page_id)?);
+    let body = rewrite(&page.body, 1, &plan.files.by_sha, &plan.renames);
+    let comments = comments_section(tx, plan, t.page_id, 1)?;
+    Ok(format!(
+        "{}{}",
+        front_matter(&head),
+        with_comments(&body, &comments)
+    ))
+}
+
+/// Viewers and above: ticket `number` as the export writes its note (front matter, text, links and
+/// comments), with the file name `<KEY-n> <title>.md`.
+pub fn ticket_download(tx: &mut dyn Tx, actor: &User, key: &str, number: i64) -> Result<Download> {
+    let space = spaces::require_role(tx, actor, key, Role::Viewer)?.space;
+    let row = tx
+        .ticket_by_number(space.id, number)?
+        .ok_or(Error::NotFound)?;
+    let plan = plan(tx, space)?;
+    let i = plan
+        .tickets
+        .iter()
+        .position(|t| t.page_id == row.page_id)
+        .ok_or(Error::NotFound)?;
+    let (key, title) = (&plan.names[i].0, &plan.tickets[i].title);
+    Ok(Download {
+        filename: format!("{}.md", file_name(&format!("{key} {title}"))),
+        body: ticket_note(tx, &plan, i)?,
+    })
+}
+
+/// Space admins and site admins (and the command line). Audits `space.exported`, so it needs a
+/// write transaction.
+pub fn export_space(
+    tx: &mut dyn Tx,
+    actor: Actor<'_>,
+    key: &str,
+    client: &Client,
+    now: i64,
+) -> Result<SpaceExport> {
+    let (space, actor_id, via) = match actor {
+        Actor::User(u) => {
+            let view = spaces::require_role(tx, u, key, Role::Admin)?;
+            (view.space, Some(u.id), client.label())
+        }
+        Actor::Cli => {
+            if client.web {
+                return Err(Error::Forbidden);
+            }
+            // Site-admin view of a live space; the id is not read.
+            let view = tx.space_for(UserId(0), true, key)?.ok_or(Error::NotFound)?;
+            (view.space, None, "cli".to_string())
+        }
+    };
+
+    let plan = plan(tx, space)?;
+    let mut entries = Vec::new();
+    for (id, path, depth) in &plan.layout {
+        let page = tx.page(*id)?.ok_or(Error::NotFound)?;
         let author = tx.user(page.created_by)?.map(|u| u.username);
         let mut head = vec![
             ("id", page.id.0.to_string()),
@@ -137,33 +318,25 @@ pub fn export_space(
             ("updated", iso(page.updated_at)),
         ];
         head.extend(author.map(|a| ("author", quote(&a))));
-        head.push(("key", quote(key)));
-        head.push(("type", quote(t.kind.as_str())));
-        head.push(("status", quote(&t.status)));
-        head.extend(t.assignee.as_ref().map(|(u, _)| ("assignee", quote(u))));
-        head.push(("priority", quote(t.priority.as_str())));
-        let labels: Vec<String> = t.labels.iter().map(|l| quote(l)).collect();
-        head.push(("labels", format!("[{}]", labels.join(", "))));
-        head.extend(
-            t.sprint_id
-                .and_then(|s| sprints.get(&s))
-                .map(|n| ("sprint", quote(n))),
-        );
-        head.extend(t.points.map(|p| ("points", p.to_string())));
-        head.extend(t.due.as_deref().map(|d| ("due", quote(d))));
-        head.extend(t.epic_key.as_deref().map(|e| ("epic", quote(e))));
-        head.extend(
-            t.parent_id
-                .and_then(|p| keys.get(&p))
-                .map(|k| ("parent", quote(k))),
-        );
-        let body = rewrite(&page.body, 1, &files.by_sha, &renames);
+        let body = rewrite(&page.body, *depth, &plan.files.by_sha, &plan.renames);
+        let comments = comments_section(tx, &plan, *id, *depth)?;
         entries.push(Entry {
-            path: format!("tickets/{stem}.md"),
-            content: Content::Text(format!("{}{body}", front_matter(&head))),
+            path: path.clone(),
+            content: Content::Text(format!(
+                "{}{}",
+                front_matter(&head),
+                with_comments(&body, &comments)
+            )),
         });
     }
-    let (n_pages, n_tickets) = (nodes.len(), tickets.len());
+    for (i, (_, stem)) in plan.names.iter().enumerate() {
+        entries.push(Entry {
+            path: format!("tickets/{stem}.md"),
+            content: Content::Text(ticket_note(tx, &plan, i)?),
+        });
+    }
+    let (n_pages, n_tickets) = (plan.nodes.len(), plan.tickets.len());
+    let Plan { space, files, .. } = plan;
     for (sha, name) in files.in_order {
         entries.push(Entry {
             path: format!("attachments/{name}"),
@@ -195,7 +368,7 @@ pub fn export_space(
     })
 }
 
-fn all_tickets(tx: &mut dyn Tx, space: &crate::store::Space) -> Result<Vec<TicketSummary>> {
+fn all_tickets(tx: &mut dyn Tx, space: &Space) -> Result<Vec<TicketSummary>> {
     let mut out = Vec::new();
     loop {
         let batch = tx.list_tickets(&TicketQuery {
@@ -450,6 +623,7 @@ mod tests {
     use crate::domain::pages::{create_page, delete_page};
     use crate::domain::spaces::{create_space, set_member_role};
     use crate::domain::tickets::{NewTicket, create_ticket, set_settings};
+    use crate::store::LinkKind;
     use crate::store::block_on;
     use crate::store::sqlite::Db;
     use crate::store::{Priority, TicketType, User};
@@ -633,6 +807,204 @@ mod tests {
                     && e.detail.contains("\"attachments\":1"),
                 "{}",
                 e.detail
+            );
+        });
+    }
+
+    #[test]
+    fn a_ticket_note_lists_its_links_by_kind_and_leaves_out_trashed_ones() {
+        use crate::domain::tickets::{get_ticket, link_tickets};
+        block_on(async {
+            let w = world().await;
+            let (a, c) = (w.alice.clone(), w.carol.clone());
+            let export =
+                w.db.write(move |tx| {
+                    set_settings(tx, &a, "eng", Some(true), None, &web(), 1)?;
+                    for i in 1..=8 {
+                        let n = NewTicket {
+                            title: format!("T{i}"),
+                            ..Default::default()
+                        };
+                        create_ticket(tx, &c, "eng", n, &web(), 10)?;
+                    }
+                    for (from, to, kind) in [
+                        ("ENG-1", "ENG-2", LinkKind::Blocks),
+                        ("ENG-3", "ENG-1", LinkKind::Blocks),
+                        ("ENG-1", "ENG-4", LinkKind::Relates),
+                        ("ENG-5", "ENG-1", LinkKind::Relates),
+                        ("ENG-1", "ENG-6", LinkKind::Duplicates),
+                        ("ENG-7", "ENG-1", LinkKind::Duplicates),
+                        ("ENG-8", "ENG-1", LinkKind::Blocks),
+                    ] {
+                        link_tickets(tx, &c, from, to, kind, &web(), 20)?;
+                    }
+                    let gone = get_ticket(tx, &c, "eng", 8)?.page.page.id;
+                    delete_page(tx, &c, "eng", gone, &web(), 21)?;
+                    export_space(tx, Actor::User(&a), "eng", &web(), 100)
+                })
+                .await
+                .unwrap();
+
+            let one = text(&export, "tickets/ENG-1 T1.md");
+            let lines: Vec<&str> = one.lines().filter(|l| l.contains("[[")).collect();
+            assert_eq!(
+                lines,
+                [
+                    "blocks: [\"[[ENG-2 T2]]\"]",
+                    "blocked_by: [\"[[ENG-3 T3]]\"]",
+                    "relates_to: [\"[[ENG-4 T4]]\", \"[[ENG-5 T5]]\"]",
+                    "duplicates: [\"[[ENG-6 T6]]\"]",
+                    "duplicated_by: [\"[[ENG-7 T7]]\"]",
+                ],
+                "{one}"
+            );
+            // A ticket with one link has one list; the other kinds are left out.
+            let two = text(&export, "tickets/ENG-2 T2.md");
+            assert!(two.contains("\nblocked_by: [\"[[ENG-1 T1]]\"]\n"), "{two}");
+            assert!(
+                !two.contains("\nblocks:") && !two.contains("relates_to"),
+                "{two}"
+            );
+            let four = text(&export, "tickets/ENG-4 T4.md");
+            assert!(
+                four.contains("\nrelates_to: [\"[[ENG-1 T1]]\"]\n"),
+                "{four}"
+            );
+            // No link, no list.
+            assert!(!text(&export, "tickets/ENG-1 T1.md").contains("ENG-8"));
+        });
+    }
+
+    #[test]
+    fn notes_end_with_their_comments_oldest_first_replies_under_their_parent() {
+        use crate::domain::comments::{
+            anchor_for_quote, create_comment, create_comment_on, delete_comment, resolve_comment,
+        };
+        block_on(async {
+            let w = world().await;
+            let (a, c, b) = (w.alice.clone(), w.carol.clone(), w.bob.clone());
+            let export =
+                w.db.write(move |tx| {
+                    let notes = create_page(
+                        tx,
+                        &c,
+                        "eng",
+                        None,
+                        "Notes",
+                        "Alpha beta gamma",
+                        "",
+                        &web(),
+                        10,
+                    )?
+                    .page;
+                    create_page(
+                        tx,
+                        &c,
+                        "eng",
+                        None,
+                        "Quiet",
+                        "no comments here",
+                        "",
+                        &web(),
+                        10,
+                    )?;
+                    set_settings(tx, &a, "eng", Some(true), None, &web(), 11)?;
+                    let ticket = create_ticket(
+                        tx,
+                        &c,
+                        "eng",
+                        NewTicket {
+                            title: "Fix it".into(),
+                            ..Default::default()
+                        },
+                        &web(),
+                        12,
+                    )?;
+                    let anchor = anchor_for_quote(&notes.body, "beta")?;
+                    let first = create_comment_on(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "first **bold**",
+                        Some(anchor),
+                        &web(),
+                        1_798_194_642,
+                    )?;
+                    create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "second",
+                        &web(),
+                        1_798_196_000,
+                    )?;
+                    create_comment(
+                        tx,
+                        &b,
+                        "eng",
+                        notes.id,
+                        Some(first.id),
+                        "reply text",
+                        &web(),
+                        1_798_198_242,
+                    )?;
+                    let gone = create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "deleted",
+                        &web(),
+                        1_798_199_000,
+                    )?;
+                    delete_comment(tx, &c, "eng", notes.id, gone.id, &web(), 1_798_199_100)?;
+                    resolve_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        first.id,
+                        true,
+                        &web(),
+                        1_798_200_000,
+                    )?;
+                    create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        ticket.page.page.id,
+                        None,
+                        "on the ticket",
+                        &web(),
+                        1_798_194_642,
+                    )?;
+                    export_space(tx, Actor::User(&a), "eng", &web(), 2_000_000_000)
+                })
+                .await
+                .unwrap();
+
+            let notes = text(&export, "Notes.md");
+            assert!(
+                notes.ends_with(
+                    "Alpha beta gamma\n\n## Comments\n\n\
+                     **carol**, 2026-12-25 10:30 UTC, resolved\n\n> beta\n\nfirst **bold**\n\n\
+                     Reply from **bob**, 2026-12-25 11:30 UTC\n\nreply text\n\n\
+                     **carol**, 2026-12-25 10:53 UTC\n\nsecond\n"
+                ),
+                "{notes}"
+            );
+            assert!(!text(&export, "Quiet.md").contains("## Comments"));
+            let ticket = text(&export, "tickets/ENG-1 Fix it.md");
+            assert!(
+                ticket.ends_with(
+                    "\n\n## Comments\n\n**carol**, 2026-12-25 10:30 UTC\n\non the ticket\n"
+                ),
+                "{ticket}"
             );
         });
     }

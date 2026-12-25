@@ -173,7 +173,7 @@
     {:else if status === 'error'}
       <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(params.number) }} />
     {:else}
-      <div class="layout">
+      <div class="layout ticket-view">
         <article class="ticket">
           {#if TicketHead}<TicketHead {ticket} {page} spaceKey={params.key} {canEdit} onwatch={(next) => Object.assign(page, next)} ontrash={openDelete} />{/if}
         </article>

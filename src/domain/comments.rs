@@ -60,7 +60,7 @@ impl CommentAnchor {
         serde_json::to_string(self).unwrap_or_default()
     }
 
-    fn from_json(s: &str) -> Option<CommentAnchor> {
+    pub(crate) fn from_json(s: &str) -> Option<CommentAnchor> {
         serde_json::from_str(s).ok()
     }
 }
