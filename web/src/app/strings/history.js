@@ -52,4 +52,5 @@ export const restore = {
   failTitle: 'Not restored.',
   fail: 'The page is unchanged. Check your connection and try again.',
   done: (from, to) => `Restored v${from} as v${to}`,
+  same: (v) => `Version ${v} is already the current text. Nothing to do.`,
 }

@@ -400,7 +400,7 @@ pub(super) fn sprint_row(v: SprintView) -> SprintRow {
 
 impl Wiki {
     /// The ticket screen, `/s/<space>/t/<number>`; the page URL only redirects there.
-    fn ticket_url(&self, space_key: &str, number: i64) -> String {
+    pub(super) fn ticket_url(&self, space_key: &str, number: i64) -> String {
         format!(
             "{}{}",
             self.base_url,

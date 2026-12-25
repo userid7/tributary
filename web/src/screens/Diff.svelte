@@ -124,7 +124,7 @@
       `/api/spaces/${encodeURIComponent(params.key)}/pages/${id}/versions/${version}/restore`,
     )
     if (res.ok) {
-      pushToast({ message: rt.done(version, res.data.page.version) })
+      pushToast({ message: res.data.unchanged ? rt.same(version) : rt.done(version, res.data.page.version) })
       go(pageHref)
     }
     return res

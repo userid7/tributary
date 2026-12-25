@@ -54,6 +54,14 @@ describe('Restore on the Diff screen', () => {
     expect(location.pathname).toBe('/s/eng/p/7-deploys')
   })
 
+  it('says nothing was saved when that version is already the current text', async () => {
+    setup('editor', json(200, { page: { ...page('editor'), version: 4 }, unchanged: true }))
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Restore version 2' }, { timeout: 2000 }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore v2' }))
+    await waitFor(() => expect(toasts.map((x) => x.message)).toContain('Version 2 is already the current text. Nothing to do.'))
+  })
+
   it('keeps the dialog open and says so when the restore fails', async () => {
     setup('editor', json(500, { code: 'internal', message: 'boom' }))
     render(App)

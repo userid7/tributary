@@ -8,6 +8,9 @@ const sentence = (e) => {
   return t.changed(name, e.old, e.new)
 }
 
+// The summary the server writes for a restore ("Restored from version 1").
+const restoredFrom = (v) => /^Restored from version (\d+)$/.exec(v.summary ?? '')?.[1]
+
 /**
  * events: `events` of the ticket JSON. versions: `versions` of GET .../versions. comments: the
  * threads of GET .../comments. Missing sources (still loading or failed) are just left out.
@@ -24,7 +27,7 @@ export function mergeActivity({ events = [], versions = [], comments = [], pageP
       at: v.created_at,
       who: v.author ?? t.someone,
       via: v.via,
-      text: v.version === 1 ? t.created : t.edited(v.version),
+      text: v.version === 1 ? t.created : restoredFrom(v) ? t.restored(restoredFrom(v)) : t.edited(v.version),
       href: v.version === 1 ? undefined : `${pagePath}/diff?to=${v.version}`,
     })
   for (const th of comments)
