@@ -74,6 +74,19 @@ pub struct Restored {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SprintSaved {
     sprint: SprintRow,
+    /// `complete_sprint` only: what the closed sprint committed to and what got done, the same
+    /// numbers as its row in the Reports velocity chart.
+    #[serde(flatten)]
+    #[schemars(flatten)]
+    velocity: Option<Velocity>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct Velocity {
+    committed: f64,
+    completed: f64,
+    /// `points`, or `count` (tickets) when the space's sprints have no points.
+    unit: &'static str,
 }
 
 fn state_word(s: SprintState) -> &'static str {
@@ -146,6 +159,7 @@ impl Wiki {
             .map_err(write_error)?;
         Ok(Json(SprintSaved {
             sprint: sprint_row(view),
+            velocity: None,
         }))
     }
 
@@ -197,11 +211,12 @@ impl Wiki {
             .map_err(write_error)?;
         Ok(Json(SprintSaved {
             sprint: sprint_row(view),
+            velocity: None,
         }))
     }
 
     #[tool(
-        description = "Complete the active sprint, by its name or id. Needs the editor role. Its tickets that are not done move to the backlog (`move_open_to: \"backlog\"`) or to a planned sprint (its name); done tickets stay in the sprint. Call list_sprints first if you do not know the names."
+        description = "Complete the active sprint, by its name or id. Needs the editor role. Its tickets that are not done move to the backlog (`move_open_to: \"backlog\"`) or to a planned sprint (its name); done tickets stay in the sprint. Answers `committed` and `completed` (in `unit`: points or count), as the Reports velocity chart shows them. Call list_sprints first if you do not know the names."
     )]
     async fn complete_sprint(
         &self,
@@ -209,7 +224,7 @@ impl Wiki {
         Parameters(p): Parameters<CompleteSprint>,
     ) -> Result<Json<SprintSaved>, ErrorData> {
         let (user, client) = self.acting(&context).await?;
-        let view = self
+        let (view, velocity) = self
             .db
             .write(move |tx| {
                 // Refuse a viewer before any name is checked, so the answer is the same as the web's.
@@ -248,7 +263,7 @@ impl Wiki {
                         }
                     }
                 };
-                tickets::close_sprint(
+                let view = tickets::close_sprint(
                     tx,
                     &user,
                     &p.space_key,
@@ -256,12 +271,24 @@ impl Wiki {
                     move_to,
                     &client,
                     now(),
-                )
+                )?;
+                let report = tickets::velocity(tx, &user, &p.space_key)?;
+                let velocity = report
+                    .sprints
+                    .iter()
+                    .find(|r| r.sprint.id == view.sprint.id)
+                    .map(|r| Velocity {
+                        committed: r.committed,
+                        completed: r.completed,
+                        unit: report.unit,
+                    });
+                Ok((view, velocity))
             })
             .await
             .map_err(write_error)?;
         Ok(Json(SprintSaved {
             sprint: sprint_row(view),
+            velocity,
         }))
     }
 

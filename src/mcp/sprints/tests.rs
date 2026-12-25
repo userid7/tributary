@@ -183,11 +183,11 @@ async fn complete_sprint_moves_open_tickets_to_the_backlog_or_a_named_planned_sp
         json!({ "space_key": "eng", "sprint": "Alpha" }),
     )
     .await;
-    for (title, status) in [("Open", "To do"), ("Finished", "Done")] {
+    for (title, status, points) in [("Open", "To do", 5), ("Finished", "Done", 3)] {
         call(
             &f,
             "create_ticket",
-            json!({ "space_key": "eng", "title": title, "status": status, "sprint": "Alpha" }),
+            json!({ "space_key": "eng", "title": title, "status": status, "sprint": "Alpha", "points": points }),
         )
         .await;
     }
@@ -216,6 +216,8 @@ async fn complete_sprint_moves_open_tickets_to_the_backlog_or_a_named_planned_sp
         "{bad}"
     );
 
+    // The report reads a closed sprint as it stood a second before it closed.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let done = call(
         &f,
         "complete_sprint",
@@ -223,6 +225,18 @@ async fn complete_sprint_moves_open_tickets_to_the_backlog_or_a_named_planned_sp
     )
     .await;
     assert_eq!(sprint(&done)["state"], "closed", "{done}");
+    let report =
+        f.db.write(|tx| {
+            let a = tx.user_by_name("alice")?.unwrap();
+            tickets::velocity(tx, &a, "eng")
+        })
+        .await
+        .unwrap();
+    let answer = &done["result"]["structuredContent"];
+    assert_eq!(answer["committed"], 8.0, "{done}");
+    assert_eq!(report.sprints[0].committed, 8.0);
+    assert_eq!(answer["completed"], 3.0, "{done}");
+    assert_eq!(answer["unit"], "points", "{done}");
     let rows = call(
         &f,
         "list_tickets",
