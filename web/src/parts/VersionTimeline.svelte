@@ -54,6 +54,7 @@
           version={v.version}
           versionHref={`${diffBase}?to=${v.version}`}
           at={v.created_at}
+          compact
         />
         {#if v.summary}
           <p class="summary">{v.summary}</p>

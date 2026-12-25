@@ -8,6 +8,8 @@ export const recent = {
   empty: 'Edits by you and your team will show up here.',
   emptyAction: 'Open a space to create the first page.',
   inSpace: (name) => `in ${name}`,
+  newPage: 'New page',
+  newTicket: 'New ticket',
   created: 'Created by',
   edited: 'Edited by',
   via: (client) => `via ${client}`,

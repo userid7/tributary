@@ -17,7 +17,7 @@
   <Avatar {name} decorative />
   <span class="who">
     {#if compact}
-      <span class="name">{#if prefix}<span class="sr">{prefix} </span>{/if}{name}</span>
+      <span class="name">{#if prefix}<span class="sr">{`${prefix} `}</span>{/if}{name}</span>
     {:else}
       <span>{prefix} {name}</span>
     {/if}

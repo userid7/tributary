@@ -84,18 +84,18 @@ describe('Home recent changes', () => {
     expect(link1.getAttribute('href')).toBe('/s/eng/p/14-deploy-guide')
     expect(within(today).getByText('in Engineering')).toBeTruthy()
     expect(within(today).getByText('Add rollback steps')).toBeTruthy()
-    expect(within(today).getByText('Edited by Alice')).toBeTruthy()
+    expect(today.querySelector('.name').textContent).toBe('Edited by Alice')
     expect(
       await within(today).findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
-    expect(within(today).getByText('v3')).toBeTruthy()
+    expect(within(today).getByText(', version 3')).toBeTruthy()
 
     const yesterday = screen.getByRole('region', { name: 'Yesterday' })
     const link2 = within(yesterday).getByRole('link', { name: 'On call' })
     expect(link2.getAttribute('href')).toBe('/s/ops/p/9-on-call')
     expect(within(yesterday).getByText('in Operations')).toBeTruthy()
-    expect(within(yesterday).getByText('Created by Bob')).toBeTruthy()
-    expect(within(yesterday).getByText('v1')).toBeTruthy()
+    expect(yesterday.querySelector('.name').textContent).toBe('Created by Bob')
+    expect(within(yesterday).getByText('New page')).toBeTruthy()
 
     const showMore = screen.getByRole('button', { name: 'Show older changes' })
     await fireEvent.click(showMore)

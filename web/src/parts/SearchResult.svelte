@@ -22,11 +22,7 @@
     {/if}
     <a class="link" {href}><SearchSnippet text={result.title} ranges={result.title_ranges} /></a>
   </h2>
-  <p class="meta">
-    <span>{result.space.name}</span>
-    <span aria-hidden="true">·</span>
-    <span class="key">{result.space.key}</span>
-  </p>
+  <p class="meta">{result.space.name}</p>
   {#if result.snippet?.text}
     <p class="snippet"><SearchSnippet text={result.snippet.text} ranges={result.snippet.ranges} /></p>
   {/if}
@@ -37,6 +33,7 @@
     isMe={Boolean(session.user?.display_name && result.updated_by === session.user.display_name)}
     version={result.version}
     at={result.updated_at}
+    compact
   />
 </article>
 
@@ -77,18 +74,10 @@
   }
 
   .meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-2);
     margin: 0;
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);
-  }
-
-  .key {
-    font-family: var(--font-mono);
   }
 
   .snippet {

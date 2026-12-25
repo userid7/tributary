@@ -165,7 +165,7 @@ describe('History screen', () => {
     const more = await screen.findByRole('button', { name: 'Show older versions' })
     await fireEvent.click(more)
     expect(await screen.findByText('First')).toBeTruthy()
-    expect(screen.getByText('Created by Alice')).toBeTruthy()
+    expect([...document.querySelectorAll('.name')].map((n) => n.textContent)).toContain('Created by Alice')
     expect(screen.queryByRole('button', { name: 'Show older versions' })).toBeNull()
   })
 
