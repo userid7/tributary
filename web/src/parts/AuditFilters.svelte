@@ -134,12 +134,18 @@
     align-items: flex-end;
   }
 
-  @media (max-width: 639px) {
+  /* In the phone's Filters sheet the fields stack. */
+  @media (max-width: 799px) {
+    .filters {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
     .field-event,
     .field-actor,
     .field-space,
     .field-date {
-      flex: 1 1 100%;
+      flex: none;
     }
   }
 </style>

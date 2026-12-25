@@ -6,7 +6,8 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
-  import { states as t } from '../app/strings/audit.js'
+  import { narrow } from '../app/viewport.svelte.js'
+  import { filters as ft, states as t } from '../app/strings/audit.js'
 
   // Fetched alongside the first events, not in the first load: keeps AdminAudit under budget (FRONTEND rule 11).
   const table = import('./AuditTable.svelte')
@@ -118,7 +119,7 @@
   onDestroy(() => clearTimeout(searchTimer))
 </script>
 
-<div class="panel">
+{#snippet fields(inSheet)}
   <AuditFilters
     bind:action
     bind:actor
@@ -127,11 +128,24 @@
     bind:to
     {spaces}
     {showSpace}
-    {hasFilters}
+    hasFilters={!inSheet && hasFilters}
     onchange={applyFilters}
     oninput={scheduleActorSearch}
     onclear={clearFilters}
   />
+{/snippet}
+
+<div class="panel">
+  <!-- Under 800 px the fields sit behind the Filters button, as on the ticket list (DESIGN 7.1 P13). -->
+  {#if narrow.on}
+    {#await import('./FilterSheet.svelte') then { default: FilterSheet }}
+      <FilterSheet filters={{ action, actor: actor.trim(), space: showSpace ? space : '', from, to }} label={ft.label} onclear={hasFilters ? clearFilters : undefined}>
+        {@render fields(true)}
+      </FilterSheet>
+    {/await}
+  {:else}
+    {@render fields(false)}
+  {/if}
 
   {#if status === 'loading'}
     <Loading variant="rows" label={t.loading} />

@@ -46,6 +46,7 @@ export function actionLabel(action) {
 }
 
 export const filters = {
+  label: 'Audit log filters',
   event: 'Event',
   allEvents: 'All events',
   actor: 'Actor',
@@ -109,6 +110,7 @@ export const table = {
   },
   detail: {
     time: 'Time',
+    code: 'Event code',
     ip: 'IP address',
     through: 'Made through',
     client: 'Agent client (as it named itself)',

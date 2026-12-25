@@ -63,7 +63,8 @@ describe('Admin Audit log', () => {
     const code = within(table).getAllByText('comment.resolved')
     expect(code).toHaveLength(1)
     const name = within(table).getByText('Alice Admin')
-    const key = within(table).getByText('via Claude Code (this PC)')
+    // The compact key mark: the glyph, with the key's name in its accessible name and tooltip (D8).
+    const key = within(table).getByRole('button', { name: /Claude Code \(this PC\)/ })
     expect(name.closest('.person').contains(key)).toBe(false)
     expect(name.closest('.actor').contains(key)).toBe(true)
   })
