@@ -47,7 +47,7 @@
 </script>
 
 <section class="comments" aria-labelledby={`comments-${uid}`}>
-  <h2 id={`comments-${uid}`} class="heading">
+  <h2 id={`comments-${uid}`} class="heading" tabindex="-1">
     {t.heading}
     {#if status === 'ready'}<span class="count">{count}</span>{/if}
   </h2>

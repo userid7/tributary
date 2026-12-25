@@ -184,4 +184,23 @@ describe('CommentSection', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Reply in this thread' }))
     expect(await screen.findByRole('textbox', { name: 'Reply in this thread' })).toBeTruthy()
   })
+
+  it('after Resolve, focus goes to the next thread first control, or to the Comments heading when there is none', async () => {
+    const anchor = { quote: 'text', prefix: '', suffix: '' }
+    const list = [comment(1, { anchor }), comment(2, { anchor })]
+    let view
+    const resolve = async (thread) => {
+      await view.rerender({ threads: list.map((th) => (th.id === thread.id ? { ...th, resolved_at: at } : th.resolved_at ? th : { ...th })) })
+      list.find((th) => th.id === thread.id).resolved_at = at
+      return ok
+    }
+    view = show({ threads: list, resolvable: true, onresolve: resolve })
+    const first = screen.getByText('Comment 1').closest('li')
+    const second = screen.getByText('Comment 2').closest('li')
+    await fireEvent.click(within(first).getByRole('button', { name: /Resolve/ }))
+    await waitFor(() => expect(document.activeElement).toBe(within(second).getAllByRole('button')[0]))
+    await fireEvent.click(within(second).getByRole('button', { name: /Resolve/ }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Comments/ })))
+    expect(screen.getByRole('heading', { name: /Comments/ }).getAttribute('tabindex')).toBe('-1')
+  })
 })
