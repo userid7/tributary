@@ -24,7 +24,7 @@
 <section class="panel">
   <h2>Ticket trash, watch and Undo</h2>
   <p class="note">
-    The ticket title row with Watch and Move to trash (editor) and without Move to trash (viewer), the ticket wording of the confirm dialog, the Undo toast (space admins, 10 s) and a trashed ticket with its key. Sample content.
+    The ticket title row with Watch, History, Move to trash (editor only), the More menu (Download Markdown, Print or save as PDF) and Edit, the ticket wording of the confirm dialog, the Undo toast (space admins, 10 s) and a trashed ticket with its key. Sample content.
   </p>
 
   <div class="group">

@@ -1,6 +1,8 @@
 /* Print or save as PDF (DESIGN 5.24a): only the page title, a line with the version and date, and the content.
    The page More menu sets the light theme while printing, so both themes print as light. The version line
-   (`.print-meta`) is added by PageActions during `beforeprint`, and links get `data-print-href` there. */
+   (`.print-meta`) is added by PageActions during `beforeprint`, and links get `data-print-href` there.
+   The ticket view (`.ticket-view`, DESIGN 5.25) prints its key, title, fields, text, sub-tasks, links and comments;
+   TicketHeader sets the light theme the same way. */
 .print-meta {
   display: none;
 }
@@ -88,5 +90,45 @@
   .content mark.inline-mark {
     background: none;
     text-decoration: none;
+  }
+
+  /* Ticket view: no edit control prints. Field values sit in buttons (and the status in a menu button), so those
+     lose their chrome instead of hiding; every other button, the composer and the activity list go. */
+  .ticket-view {
+    display: block !important;
+  }
+
+  .ticket-view > * {
+    margin-bottom: var(--s-4);
+  }
+
+  .ticket-view .ticket > nav,
+  .ticket-view .title-actions,
+  .ticket-view .composer,
+  .ticket-view .activity,
+  .ticket-view .hint,
+  .ticket-view button:not(.edit):not(.trigger),
+  .ticket-view .trigger > .icon {
+    display: none !important;
+  }
+
+  .ticket-view .panel {
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  .ticket-view .edit,
+  .ticket-view .trigger {
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+  }
+
+  .ticket-view {
+    overflow-wrap: anywhere;
   }
 }
