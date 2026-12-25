@@ -46,6 +46,7 @@ describe('titleOf and titleParts', () => {
     expect(title('/s/eng/t/74', { space })).toBe('Ticket · Tributary')
     expect(title('/s/eng/t/74/edit', { space, detail: 'README' })).toBe('Edit · README · Engineering · Tributary')
     expect(title('/s/eng/tickets', { space })).toBe('Tickets · Engineering · Tributary')
+    expect(title('/s/eng/tickets/list', { space })).toBe('Tickets · Engineering · Tributary')
     expect(title('/s/eng/tickets/board', { space })).toBe('Board · Engineering · Tributary')
     expect(title('/s/eng/tickets/backlog', { space })).toBe('Backlog · Engineering · Tributary')
     expect(title('/s/eng/tickets/sprints/7', { space })).toBe('Sprint report · Engineering · Tributary')
