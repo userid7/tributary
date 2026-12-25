@@ -77,7 +77,7 @@
 />
 <main class="main">
   <a class="back" href="/">{t.back}</a>
-  <h1 class="title">{t.heading}</h1>
+  <h1>{t.heading}</h1>
   <div class="filter">
     <Select label={ft.category} options={categoryOptions} value={filters.category} onchange={(e) => change({ ...filters, category: e.currentTarget.value })} />
   </div>

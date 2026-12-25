@@ -83,7 +83,7 @@
 
 <Header profileHref="/profile" />
 <main class="main">
-  <h1 class="title">{t.heading}</h1>
+  <h1>{t.heading}</h1>
   <nav aria-label="Your account"><a class="nav-link" href="/profile/notifications">{t.notificationsLink}</a></nav>
 
   <form class="form" onsubmit={submitProfile} novalidate>

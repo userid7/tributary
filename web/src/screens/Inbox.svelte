@@ -90,7 +90,7 @@
 <main class="main">
   <div class="column">
     <div class="top">
-      <h1 class="heading">{t.heading}</h1>
+      <h1>{t.heading}</h1>
       {#if status === 'ready' && items.length > 0}
         <Button variant="secondary" loading={marking} disabled={!hasUnread} onclick={markAll}>
           {marking ? t.marking : t.markAll}
