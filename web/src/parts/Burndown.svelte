@@ -128,8 +128,8 @@
   .burn {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
-    padding: var(--s-4);
+    gap: var(--group-gap);
+    padding: var(--panel-pad);
     border: 1px solid var(--line);
     border-radius: var(--r-3);
     background: var(--surface);

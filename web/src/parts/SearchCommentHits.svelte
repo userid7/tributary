@@ -32,7 +32,7 @@
   .hits {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
+    gap: var(--head-gap);
   }
 
   .heading {
