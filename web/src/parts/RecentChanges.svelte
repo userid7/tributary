@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte'
   import ChangeRow from './ChangeRow.svelte'
   import ChangeRun from './ChangeRun.svelte'
   import { recentRuns } from '../app/recentRuns.js'
@@ -37,6 +38,20 @@
     }
     return out
   })
+
+  let root = $state(null)
+
+  // The button goes away or is off while loading, so focus moves to the first row that is new. Older rows that
+  // fold into a run add no link: then the button (or Try again) keeps it, else the last row.
+  async function showMore() {
+    const links = () => [...root.querySelectorAll('li a')].filter((a) => !a.closest('[hidden]'))
+    const seen = new Set(links())
+    await onshowmore?.()
+    await tick()
+    if (!root || (document.activeElement !== document.body && !root.contains(document.activeElement))) return
+    const now = links()
+    ;(now.find((a) => !seen.has(a)) ?? root.querySelector(':scope > :not(section) button') ?? now.at(-1))?.focus()
+  }
 </script>
 
 {#if status === 'loading'}
@@ -50,7 +65,7 @@
 {:else if changes.length === 0}
   <EmptyState title={t.emptyTitle} cause={t.empty} action={emptyAction} />
 {:else}
-  <div class="groups">
+  <div class="groups" bind:this={root}>
     {#each groups as group (group.key)}
       <section class="day" aria-label={group.label}>
         <h3 class="day-label">{group.label}</h3>
@@ -71,11 +86,11 @@
     {#if loadMoreError}
       <ErrorState
         cause={t.loadMoreError}
-        action={onshowmore ? { label: t.retry, onclick: onshowmore } : undefined}
+        action={onshowmore ? { label: t.retry, onclick: showMore } : undefined}
       />
     {:else if hasMore}
       <div class="more">
-        <Button variant="secondary" loading={loadingMore} onclick={onshowmore}>
+        <Button variant="secondary" loading={loadingMore} onclick={showMore}>
           {loadingMore ? t.loadingMore : t.showMore}
         </Button>
       </div>

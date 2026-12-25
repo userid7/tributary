@@ -89,7 +89,23 @@
     drawerOpen = false
   }
 
+  // Choosing a page on the phone replaces the whole screen, this drawer's opener with it: focus the new page's
+  // heading once it is there.
+  function focusNextHeading() {
+    const old = document.querySelector('main h1')
+    const watcher = new MutationObserver(() => {
+      const heading = document.querySelector('main h1')
+      if (!heading || heading === old) return
+      watcher.disconnect()
+      heading.tabIndex = -1
+      heading.focus()
+    })
+    watcher.observe(document.body, { childList: true, subtree: true })
+    setTimeout(() => watcher.disconnect(), 10000)
+  }
+
   function handleSelect(item) {
+    if (drawerOpen && item.href && item.href !== route.path) focusNextHeading()
     if (onselect) {
       onselect(item)
     } else if (item.href) {
