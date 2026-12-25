@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import SprintHeader from './SprintHeader.svelte'
   import Burndown from './Burndown.svelte'
   import CompleteSprintDialog from './CompleteSprintDialog.svelte'
@@ -61,6 +61,8 @@
     completeOpen = false
     const list = await api.get(`${spaceApi(spaceKey)}/sprints`)
     if (list.ok) sprints = sortSprints(list.data.sprints)
+    await tick()
+    document.querySelector('main h1')?.focus() // Complete sprint is gone
     return { ok: true }
   }
 

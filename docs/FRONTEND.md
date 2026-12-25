@@ -799,3 +799,10 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 ### Built (personal modes)
 
 - **No-login mode (TRIB-93).** `session.noLogin` comes from `no_login` in `GET /api/me`. `HeaderMenu` drops Log out and points Administration at Spaces; `AdminShell` drops Users and Groups (their routes show Not found); Profile swaps the password form for one line; `ApiKeysPanel` has a `no_login` state (the `trib user create-key` command, no request to `/api/me/tokens`), and Connect an agent shows the same command. Tests: `app/noLogin.test.js`.
+
+### Built (gate sweep: ticket list, board, backlog and reports, TRIB-103)
+
+- Focus follows the thing that changed. Bulk bar (Escape inside it, Done): select-all, or the phone's Select button. Saved filters: the name field on Rename, the row button on Cancel, the Saved filters button after Save name and Delete. Board Move menu: the card's Move button, or the column tab when the card went to a hidden column. Backlog Move to: the next row's menu button, else the backlog heading; a refused move goes back to the row. Start sprint: the sprint's Complete sprint button. Complete sprint: the first box heading (backlog) or the page heading (board, sprint report).
+- Those headings carry `tabindex="-1"` with a focus ring.
+- Start and Complete sprint toast (the Complete toast lives in `CompleteSprintDialog`, so all three screens share it).
+- The gate names the screen in its load error; the velocity card is empty when nothing was completed; burndown ticks come from `scale()` in `app/chart.js`; on `(hover: none)` an empty sprint does not say to drag; `/s/:key/tickets/list` has the list's title.

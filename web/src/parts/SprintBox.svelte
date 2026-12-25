@@ -45,6 +45,7 @@
   let range = $derived(sprint ? dateRange(sprint.starts_on, sprint.ends_on) : null)
   const noteId = $props.id()
   let asking = $state(false)
+  const touch = window.matchMedia?.('(hover: none)').matches // nothing to drag with (DESIGN 7.1 P8)
 
   function start() {
     if (sprint.starts_on > today()) asking = true
@@ -59,7 +60,7 @@
 
 <section class="box" data-drop={id} data-over={over ? 'true' : undefined} data-state={sprint?.state} aria-label={t.boxLabel(name)}>
   <header class="head">
-    <h2 class="name">
+    <h2 class="name" tabindex="-1">
       {#if reportHref}<a class="link" href={reportHref}>{name}</a>{:else}{name}{/if}
     </h2>
     {#if sprint}
@@ -100,7 +101,7 @@
   {/if}
   {#if tickets.length === 0}
     <p class="empty">
-      {#if sprint}{canEdit ? t.emptySprint : t.emptySprintViewer}{:else}{canEdit ? t.emptyBacklog : t.emptyBacklogViewer}{/if}
+      {#if sprint}{canEdit ? (touch ? t.emptySprintTouch : t.emptySprint) : t.emptySprintViewer}{:else}{canEdit ? t.emptyBacklog : t.emptyBacklogViewer}{/if}
     </p>
   {:else}
     <div class="rows">
@@ -139,6 +140,11 @@
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
     font-weight: 600;
+  }
+
+  .name:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
   }
 
   .link {

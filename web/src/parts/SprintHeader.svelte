@@ -33,7 +33,7 @@
   <Breadcrumbs items={crumbs} label={t.breadcrumbs} />
   <div class="row">
     <div class="who">
-      <h1 class="title">{sprint ? sprint.name : t.allOpen}</h1>
+      <h1 class="title" tabindex="-1">{sprint ? sprint.name : t.allOpen}</h1>
       {#if sprint}
         <p class="line">
           <span class="dates" data-ended={ended ? 'true' : undefined}>
@@ -83,6 +83,11 @@
     flex-direction: column;
     gap: var(--s-1);
     min-width: 0;
+  }
+
+  .title:focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
   }
 
   .line {

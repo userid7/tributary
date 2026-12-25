@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { toasts } from '../ui/toast.svelte.js'
 import { narrow } from '../app/viewport.svelte.js'
 import { layout, unlayout, at, down, move, up } from '../app/dnd.test.helper.js'
 
@@ -250,5 +251,24 @@ describe('Board', () => {
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Complete Sprint 14' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls.filter((c) => c.url === '/api/spaces/eng/sprints' && c.method === 'GET').length).toBeGreaterThan(1) // sprints reloaded
+  })
+
+  it('a Move menu choice leaves focus on the moved card menu, in its new column', async () => {
+    open({ post: (url) => (url.endsWith('/move') ? json(200, {}) : null) })
+    await screen.findByRole('region', { name: 'To do' })
+    const menu = () => card('ENG-1').querySelector('.move [aria-controls]')
+    await fireEvent.click(menu())
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to In progress' }))
+    await waitFor(() => expect(keysIn('In progress')).toContain('Ticket 1'))
+    await waitFor(() => expect(document.activeElement).toBe(menu()))
+  })
+
+  it('Complete sprint says so and leaves focus on the board heading', async () => {
+    const sprints = [sprint(), planned]
+    open({ sprints, post: (url) => (url.endsWith('/sprints/7/close') ? (sprints.splice(0, 1), json(200, {})) : null) })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Complete sprint' }))
+    await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Complete Sprint 14' }))
+    await waitFor(() => expect(toasts[0]?.message).toBe('Completed Sprint 14. 3 open tickets moved to Backlog.'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'All open tickets' })))
   })
 })
