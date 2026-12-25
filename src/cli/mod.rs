@@ -305,6 +305,26 @@ empty: pages in the tree's folders, tickets in tickets/, attachments in attachme
 [[Title]], and YAML front matter with the ids and dates. The folder opens as an Obsidian vault.
 Trashed pages are left out. Safe while trib serve runs.";
 
+const USER_USAGE: &str = "\
+usage: trib user <command>
+
+commands:
+  create <username>            make a user
+  reset-password <username>    give a user a new temporary password or a sign-in link
+  deactivate <username>        turn a user off
+
+Run `trib user <command> --help` for one command.";
+
+const IMPORT_USAGE: &str = "\
+usage: trib import <source> <file> --space <key>
+
+sources:
+  obsidian <vault-dir>         import a folder of Markdown notes
+  jira <export.csv>            import a Jira CSV export
+  taiga <project-export.json>  import a Taiga project export
+
+Run `trib import <source> --help` for one source.";
+
 const USER_CREATE_USAGE: &str = "\
 usage: trib user create [--site-admin] [--display-name <name>] <username>
 
@@ -353,15 +373,23 @@ fn usage_for(words: &[&str]) -> &'static str {
         ["user", "create", ..] => USER_CREATE_USAGE,
         ["user", "reset-password", ..] => USER_RESET_USAGE,
         ["user", "deactivate", ..] => USER_DEACTIVATE_USAGE,
+        ["user", ..] => USER_USAGE,
         ["import", "obsidian", ..] => IMPORT_OBSIDIAN_USAGE,
         ["import", "jira" | "taiga", ..] => IMPORT_TRACKER_USAGE,
+        ["import", ..] => IMPORT_USAGE,
         _ => USAGE,
     }
 }
 
 pub fn run() -> i32 {
     let Ok(cmd) = parse_command(std::env::args()) else {
-        eprintln!("{USAGE}");
+        // The usage of the command that was tried, not the whole list.
+        let tried: Vec<String> = std::env::args()
+            .skip(1)
+            .take_while(|a| !a.starts_with('-'))
+            .collect();
+        let tried: Vec<&str> = tried.iter().map(String::as_str).collect();
+        eprintln!("{}", usage_for(&tried));
         return 2;
     };
 
@@ -385,7 +413,7 @@ pub fn run() -> i32 {
         } => match user_create(&username, display_name.as_deref(), site_admin) {
             Ok(()) => 0,
             Err(err) => {
-                eprintln!("error: {err}");
+                eprintln!("error: {}", capital(err));
                 1
             }
         },
@@ -396,14 +424,14 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {err}");
+                eprintln!("error: {}", capital(err));
                 1
             }
         },
         Command::UserDeactivate { username } => match user_deactivate(&username) {
             Ok(()) => 0,
             Err(err) => {
-                eprintln!("error: {err}");
+                eprintln!("error: {}", capital(err));
                 1
             }
         },
@@ -417,7 +445,7 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {err}");
+                eprintln!("error: {}", capital(err));
                 1
             }
         },
@@ -433,7 +461,7 @@ pub fn run() -> i32 {
                     Some(t) => (true, t),
                     None => (false, e.as_str()),
                 };
-                eprintln!("error: {text}");
+                eprintln!("error: {}", capital(text));
                 if refused { 2 } else { 1 }
             }
         },
@@ -457,7 +485,7 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {err}");
+                eprintln!("error: {}", capital(err));
                 1
             }
         },
@@ -465,17 +493,26 @@ pub fn run() -> i32 {
             let cfg = match Config::from_env() {
                 Ok(c) => c,
                 Err(err) => {
-                    eprintln!("config error: {err}");
+                    eprintln!("config error: {}", capital(err));
                     return 1;
                 }
             };
             if let Err(err) = serve(cfg) {
-                eprintln!("server error: {err}");
+                eprintln!("server error: {}", capital(err));
                 return 1;
             }
             0
         }
     }
+}
+
+/// An error message starts with a capital, like the web app's ("No space with the key 'x'.").
+fn capital(msg: impl std::fmt::Display) -> String {
+    let msg = msg.to_string();
+    let mut chars = msg.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Asks twice on a terminal (no echo), or reads one line when stdin is piped.
@@ -502,7 +539,7 @@ fn finish<T>(result: Result<T, crate::store::backup::BackupError>, ok: impl FnOn
             0
         }
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {}", capital(&e));
             if matches!(e, BackupError::Refused(_)) {
                 2
             } else {
@@ -516,15 +553,35 @@ fn data_dir() -> Result<PathBuf, String> {
     Config::from_env().map(|c| c.data_dir)
 }
 
+/// Writes `site.backed_up` or `site.restored` into the database now in `data`. The backup or
+/// restore itself worked, so a failure here is a warning, not a failed command.
+fn note_in_audit_log(data: &std::path::Path, action: &'static str, dir: &std::path::Path) {
+    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = dir.display().to_string();
+    let wrote = Db::open(data.join("tributary.db"))
+        .map_err(|e| e.to_string())
+        .and_then(|db| {
+            db.migrate().map_err(|e| e.to_string())?;
+            run_write(&db, move |tx, now| {
+                crate::domain::audit::record_site_event(tx, action, &dir, now)
+            })
+            .map_err(|e| e.to_string())
+        });
+    if let Err(e) = wrote {
+        eprintln!("warning: the audit log could not be updated: {e}");
+    }
+}
+
 fn report_backup(dir: &std::path::Path) -> i32 {
     let data = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("config error: {e}");
+            eprintln!("config error: {}", capital(e));
             return 1;
         }
     };
     finish(crate::store::backup::backup(&data, dir), |s| {
+        note_in_audit_log(&data, crate::domain::audit::SITE_BACKED_UP, dir);
         println!(
             "Backed up to {}: database {} KB, {} file{}{}.",
             dir.display(),
@@ -548,7 +605,7 @@ fn report_restore(dir: &std::path::Path) -> i32 {
     let data = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("config error: {e}");
+            eprintln!("config error: {}", capital(e));
             return 1;
         }
     };
@@ -561,6 +618,8 @@ fn report_restore(dir: &std::path::Path) -> i32 {
         now.rem_euclid(60)
     );
     finish(crate::store::backup::restore(&data, dir, &stamp), |s| {
+        // Into the restored database, after the copy: the restored log ends with the restore.
+        note_in_audit_log(&data, crate::domain::audit::SITE_RESTORED, dir);
         println!(
             "Restored {}: database {} KB, {} file{}.",
             dir.display(),
@@ -904,13 +963,116 @@ mod tests {
         );
         assert_eq!(
             parse_command(["trib", "user", "--help"]),
-            Ok(Command::Help(USAGE))
+            Ok(Command::Help(USER_USAGE))
         );
         // An unknown first word is named in the message, with or without --help (exit 2).
         let unknown = || Ok(Command::Unknown("bogus".to_string()));
         assert_eq!(parse_command(["trib", "bogus"]), unknown());
         assert_eq!(parse_command(["trib", "bogus", "--help"]), unknown());
         assert_eq!(parse_command(["trib", "bogus", "sub", "-h"]), unknown());
+    }
+
+    #[test]
+    fn a_command_missing_its_arguments_shows_its_own_usage() {
+        for (words, usage) in [
+            (vec!["backup"], BACKUP_USAGE),
+            (vec!["restore"], RESTORE_USAGE),
+            (vec!["user"], USER_USAGE),
+            (vec!["user", "create"], USER_CREATE_USAGE),
+            (vec!["user", "frobnicate"], USER_USAGE),
+            (vec!["import"], IMPORT_USAGE),
+            (vec!["import", "jira"], IMPORT_TRACKER_USAGE),
+            (vec!["export", "obsidian"], EXPORT_USAGE),
+            (vec![], USAGE),
+        ] {
+            assert_eq!(usage_for(&words), usage, "{words:?}");
+        }
+        // They really are parse failures (exit 2), and --help is not (exit 0).
+        assert_eq!(parse_command(["trib", "backup"]), Err(()));
+        assert_eq!(parse_command(["trib", "user"]), Err(()));
+        assert!(USER_USAGE.contains("reset-password") && USER_USAGE.contains("deactivate"));
+    }
+
+    #[test]
+    fn error_messages_start_with_a_capital() {
+        assert_eq!(
+            capital("no space with the key 'nosuch'."),
+            "No space with the key 'nosuch'."
+        );
+        assert_eq!(capital("Already fine."), "Already fine.");
+        assert_eq!(capital(""), "");
+    }
+
+    fn site_events(data: &std::path::Path) -> Vec<crate::store::AuditEvent> {
+        let db = Db::open(data.join("tributary.db")).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(db.read(|tx| tx.audit_events(10)))
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.event.action.starts_with("site."))
+            .collect()
+    }
+
+    #[test]
+    fn a_backup_and_a_restore_are_written_to_the_audit_log() {
+        let root = std::env::temp_dir().join(format!("trib-cli-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, bk) = (root.join("data"), root.join("bk"));
+        let db = Db::open(data.join("tributary.db")).unwrap();
+        create_user(&db, "alice", "Alice", "a long enough password", true).unwrap();
+        drop(db);
+
+        crate::store::backup::backup(&data, &bk).unwrap();
+        note_in_audit_log(&data, crate::domain::audit::SITE_BACKED_UP, &bk);
+        // A site admin finds it in Administration, Audit log.
+        let db = Db::open(data.join("tributary.db")).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let page = rt
+            .block_on(db.read(|tx| {
+                let alice = tx.user_by_name("alice")?.unwrap();
+                let filters = crate::domain::audit::AuditFilters {
+                    action: Some("site.".into()),
+                    ..Default::default()
+                };
+                crate::domain::audit::list_audit(
+                    tx,
+                    &alice,
+                    crate::domain::audit::AuditScope::All,
+                    &filters,
+                    None,
+                )
+            }))
+            .unwrap();
+        assert_eq!(page.events.len(), 1);
+        drop(db);
+        let events = site_events(&data);
+        assert_eq!(events.len(), 1);
+        let e = &events[0].event;
+        assert_eq!(
+            (
+                e.action.as_str(),
+                e.actor_id,
+                e.actor_via.as_deref(),
+                e.space_id
+            ),
+            ("site.backed_up", None, Some("cli"), None)
+        );
+        let detail: serde_json::Value = serde_json::from_str(&e.detail).unwrap();
+        assert!(detail["dir"].as_str().unwrap().ends_with("bk"), "{detail}");
+
+        // The backup was taken before its own event, so restoring it loses the "backed up" line,
+        // and the restore writes its own into the restored database.
+        crate::store::backup::restore(&data, &bk, "20260101-000000").unwrap();
+        assert!(site_events(&data).is_empty());
+        note_in_audit_log(&data, crate::domain::audit::SITE_RESTORED, &bk);
+        let events = site_events(&data);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.action, "site.restored");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

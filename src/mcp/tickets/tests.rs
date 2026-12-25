@@ -633,11 +633,13 @@ async fn an_agent_links_tickets_and_reads_the_links_with_read_page() {
         "{twice}"
     );
     assert_eq!(
-        twice["result"]["structuredContent"]["links"][0]["ticket"],
-        "ENG-2",
+        twice["result"]["structuredContent"]["links"][0]["ticket"], "ENG-2",
         "{twice}"
     );
-    assert!(ok["result"]["structuredContent"]["message"].is_null(), "{ok}");
+    assert!(
+        ok["result"]["structuredContent"]["message"].is_null(),
+        "{ok}"
+    );
 
     // Errors say what to do next.
     let again = call(

@@ -314,7 +314,10 @@ impl Wiki {
             ),
         };
         let message = if saved {
-            format!("Restored version {version} as version {}.", view.page.version)
+            format!(
+                "Restored version {version} as version {}.",
+                view.page.version
+            )
         } else {
             format!("Version {version} is already the current text. Nothing to do.")
         };

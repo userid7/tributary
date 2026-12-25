@@ -37,6 +37,8 @@ export const actionLabels = {
   'token.created': 'API key created',
   'token.revoked': 'API key revoked',
   'token.client_seen': 'Agent client seen',
+  'site.backed_up': 'Backup made',
+  'site.restored': 'Backup restored',
 }
 
 export function actionLabel(action) {
@@ -81,6 +83,7 @@ export const filters = {
     { value: 'space.role_revoked', label: 'Role removed (space.role_revoked)' },
     { value: 'group.', label: 'All group events' },
     { value: 'page.', label: 'All page events' },
+    { value: 'site.', label: 'Backups and restores' },
   ],
 }
 
@@ -198,6 +201,8 @@ export function summarizeEvent(row) {
   if (row.action === 'auth.login_failed' && d.username) {
     return d.reason ? `${d.username} (${d.reason})` : d.username
   }
+  if (row.action === 'site.backed_up' && d.dir) return `Backed up to ${d.dir}`
+  if (row.action === 'site.restored' && d.dir) return `Restored from ${d.dir}`
   if (row.action === 'auth.password_changed') {
     const kind = d.forced ? 'Forced change' : 'Changed'
     return d.sessions_ended ? `${kind}, ${d.sessions_ended} sessions ended` : kind

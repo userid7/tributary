@@ -1512,7 +1512,10 @@ mod tests {
             .await
             .unwrap();
         let again = json_body(again).await;
-        assert_eq!((&again["page"]["version"], &again["unchanged"]), (&json!(4), &json!(true)));
+        assert_eq!(
+            (&again["page"]["version"], &again["unchanged"]),
+            (&json!(4), &json!(true))
+        );
         for uri in ["versions/99/restore", "versions/0/restore"] {
             let res = app
                 .clone()

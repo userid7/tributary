@@ -144,3 +144,23 @@ describe('AuditFilters', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
   })
 })
+
+describe('AuditTable site events', () => {
+  it('reads a backup and a restore in plain words, with the folder', () => {
+    const site = (id, action) => ({
+      id,
+      at: 1734200000 + id,
+      action,
+      actor: { username: null, display_name: 'Command line', via: 'cli' },
+      space: null,
+      target: null,
+      detail: { dir: '/backups/nightly' },
+      ip: 'Local',
+    })
+    render(AuditTable, { props: { events: [site(4, 'site.restored'), site(3, 'site.backed_up')], showSpace: true } })
+    expect(screen.getByText('Backup made')).toBeTruthy()
+    expect(screen.getByText('Backup restored')).toBeTruthy()
+    expect(screen.getByText('Backed up to /backups/nightly')).toBeTruthy()
+    expect(screen.getByText('Restored from /backups/nightly')).toBeTruthy()
+  })
+})

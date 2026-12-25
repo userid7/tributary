@@ -71,7 +71,8 @@ pub async fn add(
         .write(move |tx| {
             let this = tickets::ticket_key(tx, &user, &key, n)?;
             let (from, to, kind) = ends(this, &b.kind, b.to, b.from)?;
-            if let Some(said) = tickets::link_tickets(tx, &user, &from, &to, kind, &client, now())? {
+            if let Some(said) = tickets::link_tickets(tx, &user, &from, &to, kind, &client, now())?
+            {
                 return Err(Error::BadRequest(said.into()));
             }
             tickets::ticket_links(tx, &user, &key, n)

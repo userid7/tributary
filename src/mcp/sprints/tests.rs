@@ -137,8 +137,7 @@ async fn start_sprint_by_name_or_id_refuses_a_second_active_sprint_and_names_it(
     .await;
     let msg = failure(&refused);
     assert_eq!(
-        msg,
-        "Alpha is already running. Complete it before starting another.",
+        msg, "Alpha is already running. Complete it before starting another.",
         "{msg}"
     );
 
@@ -437,15 +436,11 @@ async fn restore_version_saves_the_old_text_as_a_new_version_with_the_key_mark()
     assert_eq!(read(&f, ticket_page).await.0, "steps v1\n");
     // A ticket answers with its ticket screen, like every other ticket tool.
     assert_eq!(
-        res["result"]["structuredContent"]["url"],
-        "https://wiki.example.com/s/eng/t/1",
+        res["result"]["structuredContent"]["url"], "https://wiki.example.com/s/eng/t/1",
         "{res}"
     );
     // The page keeps its own address.
-    assert!(
-        out["url"].as_str().unwrap().contains("/s/eng/p/"),
-        "{res}"
-    );
+    assert!(out["url"].as_str().unwrap().contains("/s/eng/p/"), "{res}");
 
     // Restoring the version that is already current saves nothing and is not an error.
     let same = call(

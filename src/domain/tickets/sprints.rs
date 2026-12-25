@@ -333,8 +333,8 @@ pub fn close_sprint(
     let target = match move_to {
         MoveTo::Backlog => None,
         MoveTo::Sprint(t) => {
-            let t = sprint_in(tx, v.space.id, t)
-                .map_err(|_| Error::Invalid(super::NO_SUCH_SPRINT))?;
+            let t =
+                sprint_in(tx, v.space.id, t).map_err(|_| Error::Invalid(super::NO_SUCH_SPRINT))?;
             if t.state != SprintState::Planned {
                 return Err(Error::Invalid("Move the tickets to a planned sprint."));
             }
