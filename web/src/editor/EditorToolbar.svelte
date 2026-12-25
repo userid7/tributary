@@ -35,6 +35,27 @@
     padding-bottom: var(--s-2);
   }
 
+  /* One row that scrolls sideways in its sticky box, never three (DESIGN 7.1 P10). */
+  .bar :global(.toolbar) {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .bar :global(.toolbar::-webkit-scrollbar) {
+    display: none;
+  }
+
+  .bar :global(.toolbar > *) {
+    flex-shrink: 0;
+  }
+
+  /* A dialog scrolls its own body: there is no page header to clear. */
+  :global([role='dialog']) .bar {
+    top: 0;
+  }
+
   .sep {
     align-self: stretch;
     width: 1px;
