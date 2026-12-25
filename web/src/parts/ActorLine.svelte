@@ -16,19 +16,12 @@
 <p class="line" data-compact={compact ? 'true' : undefined}>
   <Avatar {name} decorative />
   <span class="who">
-    {#if compact}
-      <span class="name">{#if prefix}<span class="sr">{`${prefix} `}</span>{/if}{name}</span>
-    {:else}
-      <span>{prefix} {name}</span>
-    {/if}
+    <span class="name">{#if compact}{#if prefix}<span class="sr">{`${prefix} `}</span>{/if}{name}{:else}{prefix} {name}{/if}</span>
     {#if via && Marker}<Marker keyName={via} owner={name} {isMe} />{/if}
   </span>
   <span aria-hidden="true">·</span>
-  {#if versionHref}
-    <a class="ver target-min" href={versionHref}>v{version}</a>
-    <span aria-hidden="true">·</span>
-  {:else if !compact}
-    <span class="ver">v{version}</span>
+  {#if versionHref || !compact}
+    {#if versionHref}<a class="ver target-min" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
     <span aria-hidden="true">·</span>
   {:else if version !== undefined}
     <span class="sr">, version {version}</span>

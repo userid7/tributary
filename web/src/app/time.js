@@ -25,10 +25,16 @@ function shortTime(sec, now) {
   if (age < 3600) return `${Math.floor(age / 60)} min`
   if (age < 86400) return `${Math.floor(age / 3600)} h`
   if (age < 7 * 86400) return `${Math.floor(age / 86400)} d`
-  const date = new Date(sec * 1000)
-  const year = date.getFullYear() === new Date(now * 1000).getFullYear() ? undefined : 'numeric'
-  return date.toLocaleDateString('en', { month: 'short', day: 'numeric', year })
+  return monthDay(new Date(sec * 1000), new Date(now * 1000))
 }
+
+// "Dec 20", with the year only when it is not this one.
+const monthDay = (date, today) =>
+  date.toLocaleDateString('en', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+  })
 
 // "Dec 24, 2026, 1:40 PM": the month in words, so "12/04" is never ambiguous (tooltips and hints).
 export const exactTime = (sec) =>
@@ -53,10 +59,6 @@ export function dayBucket(sec, nowSec = Date.now() / 1000) {
   return {
     key,
     kind: 'date',
-    label: dt.toLocaleDateString('en', {
-      month: 'short',
-      day: 'numeric',
-      ...(dt.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-    }),
+    label: monthDay(dt, today),
   }
 }
