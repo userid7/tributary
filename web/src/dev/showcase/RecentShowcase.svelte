@@ -1,5 +1,6 @@
 <script>
   import RecentChanges from '../../parts/RecentChanges.svelte'
+  import ChangeRun from '../../parts/ChangeRun.svelte'
 
   // Sample content for the Showcase only.
   const now = Math.floor(Date.now() / 1000)
@@ -41,6 +42,8 @@
       summary: 'Update laptop setup notes',
     },
   ]
+
+  const sampleRun = [1, 2, 3].map((id) => ({ ...sampleChanges[0], page_id: id, title: `Sample task ${id}`, version: 1, summary: '', at: now - id * 300 }))
 </script>
 
 <section class="panel">
@@ -55,6 +58,16 @@
       nowSec={now}
       onshowmore={() => {}}
     />
+  </div>
+
+  <div class="group">
+    <h3>A folded run, closed</h3>
+    <ChangeRun run={sampleRun} />
+  </div>
+
+  <div class="group">
+    <h3>A folded run, open</h3>
+    <ChangeRun run={sampleRun} open={true} />
   </div>
 
   <div class="group">

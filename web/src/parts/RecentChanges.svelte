@@ -1,5 +1,7 @@
 <script>
   import ChangeRow from './ChangeRow.svelte'
+  import ChangeRun from './ChangeRun.svelte'
+  import { recentRuns } from '../app/recentRuns.js'
   import Button from '../ui/Button.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -53,8 +55,14 @@
       <section class="day" aria-label={group.label}>
         <h3 class="day-label">{group.label}</h3>
         <ul class="list">
-          {#each group.items as change (`${change.page_id}:${change.version}`)}
-            <li><ChangeRow {change} {showSpace} /></li>
+          {#each recentRuns(group.items) as run (`${run[0].page_id}:${run[0].version}`)}
+            <li>
+              {#if run.length === 1}
+                <ChangeRow change={run[0]} {showSpace} />
+              {:else}
+                <ChangeRun {run} {showSpace} />
+              {/if}
+            </li>
           {/each}
         </ul>
       </section>

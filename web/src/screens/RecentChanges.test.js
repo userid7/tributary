@@ -103,6 +103,26 @@ describe('Home recent changes', () => {
     expect(screen.queryByRole('button', { name: 'Show older changes' })).toBeNull()
   })
 
+  it('folds a run into one row and Show all opens it in place, keeping focus', async () => {
+    const made = [1, 2, 3].map((n) => ({ ...changesPage1[1], page_id: n, slug: `t-${n}`, title: `Task ${n}`, at: now - n * 60 }))
+    as(member, (url) => {
+      if (url === '/api/spaces') return json(200, { spaces })
+      if (url === '/api/recent') return json(200, { changes: made, next_cursor: null })
+    })
+    render(App)
+    const button = await screen.findByRole('button', { name: 'Show all (3)' })
+    expect(screen.getByText('created 3 pages')).toBeTruthy()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: 'Task 1' })).toBeNull()
+
+    button.focus()
+    await fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const list = document.getElementById(button.getAttribute('aria-controls'))
+    expect(within(list).getAllByRole('link')).toHaveLength(3)
+    expect(document.activeElement).toBe(button)
+  })
+
   it('shows empty state telling the user what to do first when spaces exist but no pages changed', async () => {
     as(member, (url) => {
       if (url === '/api/spaces') return json(200, { spaces })
