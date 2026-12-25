@@ -474,6 +474,21 @@
     .frame :global(.callout-title-input) {
       min-height: var(--touch-target);
     }
+
+    /* The label wraps the checkbox, so a 44 px label is the tap area; negative margins keep the line as a 24 px box. */
+    .frame :global(ul[data-type='taskList'] li > label) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: var(--touch-target);
+      min-height: var(--touch-target);
+      margin: calc((var(--target-min) - var(--touch-target)) / 2);
+    }
+
+    .frame :global(ul[data-type='taskList'] li > label input) {
+      width: var(--target-min);
+      height: var(--target-min);
+    }
   }
 
   .frame :global(.ProseMirror-selectednode) {

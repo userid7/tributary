@@ -222,6 +222,12 @@
     font: inherit;
   }
 
+  @media (pointer: coarse) {
+    .event-btn {
+      min-height: var(--touch-target);
+    }
+  }
+
   .event-btn:hover .event-label {
     color: var(--action);
   }

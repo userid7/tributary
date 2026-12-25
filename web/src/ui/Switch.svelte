@@ -143,5 +143,16 @@
     .control-row {
       min-height: var(--touch-target);
     }
+
+    /* 44 px tap area on the switch itself; the 40x24 track stays as drawn. */
+    .switch::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: var(--touch-target);
+      height: var(--touch-target);
+      transform: translate(-50%, -50%);
+    }
   }
 </style>
