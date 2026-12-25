@@ -23,6 +23,7 @@
   let status = $state('loading')
   let page = $state(null)
   let versions = $state([])
+  let ticket = $state(null) // set when the page is a ticket
   let nextCursor = $state(null)
   let selected = $state([])
   let loadingMore = $state(false)
@@ -34,16 +35,18 @@
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let pageHref = $derived(page ? `${base}/p/${page.id}-${page.slug}` : base)
   let diffBase = $derived(`${pageHref}/diff`)
-  let crumbs = $derived(
-    page
+  // A ticket reads like the ticket screen (Tickets, then the key); a page shows its place in the tree.
+  let trail = $derived(
+    ticket
       ? [
-          { label: page.space_key, space: true, href: base },
-          ...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })),
-          { label: page.title, href: pageHref },
-          { label: t.breadcrumb },
+          { label: t.tickets, href: `${base}/tickets` },
+          { label: ticket.key, href: `${base}/t/${ticket.number}` },
         ]
-      : [],
+      : page
+        ? [...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })), { label: page.title, href: pageHref }]
+        : [],
   )
+  let crumbs = $derived(page ? [{ label: page.space_key, space: true, href: base }, ...trail, { label: t.breadcrumb }] : [])
   let pair = $derived(
     selected.length === 2
       ? { from: Math.min(selected[0], selected[1]), to: Math.max(selected[0], selected[1]) }
@@ -67,6 +70,7 @@
     if (callId !== seq) return
     if (pageRes.ok && verRes.ok) {
       page = pageRes.data.page
+      ticket = pageRes.data.ticket ?? null
       versions = verRes.data.versions
       nextCursor = verRes.data.next_cursor ?? null
       status = 'ready'

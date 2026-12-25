@@ -2,6 +2,7 @@
 export const history = {
   heading: (title) => `${title}: History`,
   breadcrumb: 'History',
+  tickets: 'Tickets',
   backToPage: 'Back to page',
   loading: 'Loading versions…',
   errorTitle: "Couldn't load versions.",
