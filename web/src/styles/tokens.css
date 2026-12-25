@@ -112,7 +112,7 @@
   --btn-h: 32px;
   --btn-h-mini: 28px;
   --touch-target: 44px;
-  --row-phone-h: 72px;
+  --row-phone-h: 60px;
   --target-min: 24px;
   --menu-min-w: 200px;
   --popover-max-w: 320px;
@@ -137,7 +137,7 @@
   --glyph: 12px;
   --field-label-w: 96px;
   --field-panel-w: 300px;
-  --board-col-w: 240px;
+  --board-col-w: 220px;
   --col-empty-h: 64px;
   --audit-text-min: 96px;
   --audit-name-max: 160px;

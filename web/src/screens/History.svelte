@@ -132,14 +132,13 @@
         <div class="title-row">
           <h1 class="title">{t.heading(page.title)}</h1>
           <div class="title-actions">
-            <Button variant="ghost" href={pageHref}>{t.backToPage}</Button>
             {#if versions.length > 1 || nextCursor}
               {#if pair}
                 <Button variant="primary" href={`${diffBase}?from=${pair.from}&to=${pair.to}`}>
                   {t.compare(pair.from, pair.to)}
                 </Button>
               {:else}
-                <Button variant="primary" disabled>{t.compareDisabled}</Button>
+                <Button variant="secondary" disabled>{t.compareDisabled}</Button>
               {/if}
             {/if}
           </div>

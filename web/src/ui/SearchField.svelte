@@ -53,7 +53,7 @@
     onkeydown={handleKeydown}
   />
   {#if shortcut}
-    <span class="hint" aria-hidden="true">
+    <span class="hint keys-only" aria-hidden="true">
       <Kbd text={shortcut} />
     </span>
   {/if}

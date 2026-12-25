@@ -143,8 +143,8 @@
   }
 
   .checkbox {
-    width: var(--s-4);
-    height: var(--s-4);
+    width: var(--target-min);
+    height: var(--target-min);
     margin: 0;
     accent-color: var(--action);
     cursor: pointer;

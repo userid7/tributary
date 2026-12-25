@@ -46,6 +46,19 @@ select {
   color: inherit;
 }
 
+/* Visible keyboard hints only where there is a keyboard (DESIGN 7.1 S10): hidden to the eye on touch,
+   the accessible text is unchanged. */
+@media (hover: none) and (pointer: coarse) {
+  .keys-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

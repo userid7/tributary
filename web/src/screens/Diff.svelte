@@ -37,7 +37,7 @@
           { label: page.space_key, space: true, href: base },
           ...page.breadcrumbs.map((b) => ({ label: b.title, href: `${base}/p/${b.id}-${b.slug}` })),
           { label: page.title, href: pageHref },
-          { label: t.backToHistory, href: historyHref },
+          { label: ht.breadcrumb, href: historyHref },
           { label: t.breadcrumb },
         ]
       : [],
