@@ -574,6 +574,7 @@ One row per person, then one per group (with a Mono "group" tag). The effective 
 - The event label is a disclosure that opens a panel across the row: exact time, IP, made through (web app, API key or command line), and a Field / Before / After grid using `<del>` and `<ins>`. Same in Site admin and Space settings.
 - **Empty cells (polish round, review3 r9):** a cell with no value (Space, Target, Change, IP address) shows nothing, never the word "None"; screen readers get "none" (a visually hidden span). The details panel leaves out the IP address row when there is no address.
 - Newest first, "Load older events" below, "That's every event." at the end. Read-only, no row actions.
+- **Width (fix round 5):** the table uses the whole main column (no 720 px limit). The Actor cell has the person on one line and the key mark with its name on the next. Text wraps between words; only a single token wider than its column (a path, an IPv6 address) breaks. An event with no plain label shows its code once. From 640 to 1279 px the IP address column is left out (it is in the details panel) and cells are tighter, so there is no sideways scroll from 1024 px up.
 - Built in ticket 17: shared `AuditFilters`, `AuditTable`, and `AuditLogPanel` parts used by `AdminAudit` and the lazy-loaded Space settings Audit tab. Under 640 px rows stack with column labels above values.
 
 ### 5.21 Switch and choice group

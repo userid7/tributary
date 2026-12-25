@@ -47,6 +47,27 @@ function as(user, handler) {
 }
 
 describe('Admin Audit log', () => {
+  it('puts an agent key name on its own line and shows an unlabelled event code once', async () => {
+    visit('/admin/audit')
+    const event = {
+      ...sampleEvents[0],
+      action: 'comment.resolved',
+      actor: { username: 'alice', display_name: 'Alice Admin', via: 'Claude Code (this PC)' },
+    }
+    as(admin, (url) => {
+      if (url === '/api/spaces') return json(200, { spaces: sampleSpaces })
+      if (url.startsWith('/api/admin/audit')) return json(200, { events: [event], next_cursor: null })
+    })
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Audit log' })
+    const code = within(table).getAllByText('comment.resolved')
+    expect(code).toHaveLength(1)
+    const name = within(table).getByText('Alice Admin')
+    const key = within(table).getByText('via Claude Code (this PC)')
+    expect(name.closest('.person').contains(key)).toBe(false)
+    expect(name.closest('.actor').contains(key)).toBe(true)
+  })
+
   beforeEach(() => visit('/admin/audit'))
 
   it('hides from non-admins without calling admin API', async () => {

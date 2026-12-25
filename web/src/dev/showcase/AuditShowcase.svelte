@@ -20,6 +20,16 @@
 
   const sampleEvents = [
     {
+      id: 5,
+      at: 1734201000,
+      action: 'comment.resolved',
+      actor: { username: 'alex', display_name: 'Alex (sample)', via: 'Claude Code (this PC)' },
+      space: { key: 'eng', name: 'Engineering' },
+      target: { type: 'comment', id: 7, label: 'A long page title that wraps between its words, never inside them' },
+      detail: {},
+      ip: '2001:db8:85a3:8d3:1319:8a2e:370:7348',
+    },
+    {
       id: 4,
       at: 1734200000,
       action: 'space.role_changed',
@@ -97,7 +107,7 @@
 
   <div class="group">
     <h3>Space settings table (no Space column)</h3>
-    <AuditTable events={sampleEvents.slice(0, 2)} showSpace={false} />
+    <AuditTable events={sampleEvents.slice(0, 3)} showSpace={false} />
   </div>
 
   <div class="group">

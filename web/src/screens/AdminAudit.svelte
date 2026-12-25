@@ -33,7 +33,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
-    max-width: var(--content-max);
   }
 
   .heading {

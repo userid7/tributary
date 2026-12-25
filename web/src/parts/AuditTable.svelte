@@ -32,6 +32,7 @@
   const isoOf = (unix) => (unix ? new Date(unix * 1000).toISOString() : '')
 </script>
 
+<div class="audit">
 <DataTable {columns} rows={events} rowKey="id" {label} expanded={expandedIds}>
   {#snippet cell(row, col)}
     {#if col.key === 'at'}
@@ -39,8 +40,10 @@
     {:else if col.key === 'actor'}
       {#if row.actor?.username}
         <span class="actor">
-          <Avatar name={row.actor.display_name || row.actor.username} size={24} decorative />
-          <span class="actor-name">{row.actor.display_name || row.actor.username}</span>
+          <span class="person">
+            <Avatar name={row.actor.display_name || row.actor.username} size={24} decorative />
+            <span class="actor-name" title={row.actor.display_name || row.actor.username}>{row.actor.display_name || row.actor.username}</span>
+          </span>
           {#if row.actor.via && row.actor.via !== 'web'}
             <AgentMarker
               keyName={row.actor.via}
@@ -68,8 +71,8 @@
           <Icon name="chevron" size={12} />
         </span>
         <span class="event-copy">
-          <span class="event-label">{actionLabel(row.action)}</span>
-          <span class="mono">{row.action}</span>
+          {#if actionLabel(row.action) !== row.action}<span class="event-label">{actionLabel(row.action)}</span>{/if}
+          <span class="mono">{#each row.action.split(/(?<=[._])/) as part}{part}<wbr />{/each}</span>
         </span>
       </button>
     {:else if col.key === 'space'}
@@ -84,7 +87,7 @@
         <span class="target">
           <span class="muted">{row.target.type}</span>
           {#if row.target.label}
-            <span class="mono">{row.target.label}</span>
+            <span class="mono long">{row.target.label}</span>
           {/if}
         </span>
       {:else}
@@ -93,12 +96,12 @@
     {:else if col.key === 'summary'}
       {@const line = summarizeEvent(row)}
       {#if line}
-        <span class="summary">{line}</span>
+        <span class="summary long">{line}</span>
       {:else}
         <span class="sr-only">{t.none}</span>
       {/if}
     {:else if col.key === 'ip'}
-      {#if row.ip}<span class="mono">{row.ip}</span>{:else}<span class="sr-only">{t.none}</span>{/if}
+      {#if row.ip}<span class="mono long">{row.ip}</span>{:else}<span class="sr-only">{t.none}</span>{/if}
     {/if}
   {/snippet}
 
@@ -161,6 +164,7 @@
     </div>
   {/snippet}
 </DataTable>
+</div>
 
 <style>
   .when {
@@ -169,13 +173,32 @@
   }
 
   .actor {
-    display: inline-flex;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-1);
+  }
+
+  .person {
+    display: flex;
     align-items: center;
     gap: var(--s-2);
   }
 
   .actor-name {
+    max-width: var(--audit-name-max);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-weight: 600;
+  }
+
+  /* Text wraps at spaces. A word breaks only when it alone is wider than the column (a path, an id). */
+  .long,
+  .actor :global(.via) {
+    display: inline-block;
+    min-width: var(--audit-text-min);
+    overflow-wrap: anywhere;
   }
 
   .event-btn {
@@ -236,9 +259,10 @@
   }
 
   .target {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--s-2);
+    column-gap: var(--s-2);
   }
 
   .summary {
@@ -362,6 +386,19 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+
+  /* Narrow desktop and tablet: the IP address (the last column) stays in the row's details, so the table needs no sideways scroll. */
+  @media (min-width: 640px) and (max-width: 1279px) {
+    .audit :global(th:last-child),
+    .audit :global(td:last-child:not([colspan])) {
+      display: none;
+    }
+
+    .audit :global(th),
+    .audit :global(td:not([colspan])) {
+      padding-inline: var(--s-2);
+    }
   }
 
   @media (max-width: 639px) {
