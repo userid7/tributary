@@ -13,6 +13,9 @@
   const listId = `run-${uid}`
   let newest = $derived(run[0])
   let summary = $derived(runSummary(run))
+  // What changed, newest first, each page once: three titles, the rest counted.
+  let titles = $derived([...new Map(run.map((c) => [c.page_id, c.title])).values()])
+  let named = $derived(t.runTitles(titles.slice(0, 3), titles.length - 3))
 </script>
 
 <div class="run">
@@ -29,11 +32,12 @@
       {t.showAll(summary.count)}
     </Button>
   </div>
+  <p class="titles" title={named}>{named}</p>
 </div>
 <ul class="rows" id={listId} hidden={!open}>
   {#if open}
     {#each run as change (`${change.page_id}:${change.version}`)}
-      <li><ChangeRow {change} {showSpace} /></li>
+      <li><ChangeRow {change} {showSpace} inRun /></li>
     {/each}
   {/if}
 </ul>
@@ -55,6 +59,16 @@
     gap: var(--s-2);
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
+  }
+
+  .titles {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .rows {

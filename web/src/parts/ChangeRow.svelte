@@ -3,11 +3,13 @@
   import TicketKey from './TicketKey.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import { session } from '../app/session.svelte.js'
+  import { relativeTime, exactTime } from '../app/time.js'
   import { recent as t } from '../app/strings/recent.js'
 
   // One recent change row: page title link, muted space name, optional summary, and ActorLine (DESIGN 5.15).
   // A ticket shows its type icon and key before the title and links to /s/<space>/t/<n> (review2 n7).
-  let { change, showSpace = true } = $props()
+  // `inRun`: inside an opened run the header already says who and when, so only the short time stays (S16).
+  let { change, showSpace = true, inRun = false } = $props()
 
   // A compact line drops "Created by", so a new page or ticket says so here (DESIGN 5.3).
   let summary = $derived(change.summary || (change.version === 1 ? (change.ticket ? t.newTicket : t.newPage) : ''))
@@ -32,15 +34,19 @@
   {#if summary}
     <p class="summary" title={summary}>{summary}</p>
   {/if}
-  <ActorLine
-    prefix={change.version === 1 ? t.created : t.edited}
-    name={change.actor}
-    via={change.via ?? undefined}
-    isMe={Boolean(session.user?.display_name && change.actor === session.user.display_name)}
-    version={change.version}
-    at={change.at}
-    compact
-  />
+  {#if inRun}
+    <time class="time" datetime={new Date(change.at * 1000).toISOString()} title={exactTime(change.at)}>{relativeTime(change.at, { short: true })}</time>
+  {:else}
+    <ActorLine
+      prefix={change.version === 1 ? t.created : t.edited}
+      name={change.actor}
+      via={change.via ?? undefined}
+      isMe={Boolean(session.user?.display_name && change.actor === session.user.display_name)}
+      version={change.version}
+      at={change.at}
+      compact
+    />
+  {/if}
 </div>
 
 <style>
@@ -85,6 +91,12 @@
   }
 
   .space {
+    font-size: var(--t-small);
+    line-height: var(--t-small-lh);
+    color: var(--ink-muted);
+  }
+
+  .time {
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);

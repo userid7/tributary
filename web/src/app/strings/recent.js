@@ -10,6 +10,7 @@ export const recent = {
   inSpace: (name) => `in ${name}`,
   run: (verb, noun, count) => `${verb} ${count} ${noun}`,
   showAll: (count) => `Show all (${count})`,
+  runTitles: (titles, more) => titles.join(', ') + (more > 0 ? ` and ${more} more` : ''),
   newPage: 'New page',
   newTicket: 'New ticket',
   created: 'Created by',

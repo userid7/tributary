@@ -104,22 +104,28 @@ describe('Home recent changes', () => {
   })
 
   it('folds a run into one row and Show all opens it in place, keeping focus', async () => {
-    const made = [1, 2, 3].map((n) => ({ ...changesPage1[1], page_id: n, slug: `t-${n}`, title: `Task ${n}`, at: now - n * 60 }))
+    const made = [1, 2, 3, 4, 5].map((n) => ({ ...changesPage1[1], page_id: n, slug: `t-${n}`, title: `Task ${n}`, at: now - n * 60 }))
     as(member, (url) => {
       if (url === '/api/spaces') return json(200, { spaces })
       if (url === '/api/recent') return json(200, { changes: made, next_cursor: null })
     })
     render(App)
-    const button = await screen.findByRole('button', { name: 'Show all (3)' })
-    expect(screen.getByText('created 3 pages')).toBeTruthy()
+    const button = await screen.findByRole('button', { name: 'Show all (5)' })
+    expect(screen.getByText('created 5 pages')).toBeTruthy()
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('link', { name: 'Task 1' })).toBeNull()
+    // The folded row names what changed (DESIGN 7.1 S16).
+    expect(screen.getByText('Task 1, Task 2, Task 3 and 2 more')).toBeTruthy()
 
     button.focus()
     await fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
     const list = document.getElementById(button.getAttribute('aria-controls'))
-    expect(within(list).getAllByRole('link')).toHaveLength(3)
+    expect(within(list).getAllByRole('link')).toHaveLength(5)
+    // The header already says who and when: inner rows keep the title, the summary and the short time.
+    expect(list.querySelector('.name')).toBeNull()
+    expect(within(list).getAllByText('New page')).toHaveLength(5)
+    expect(list.querySelectorAll('time')).toHaveLength(5)
     expect(document.activeElement).toBe(button)
   })
 
