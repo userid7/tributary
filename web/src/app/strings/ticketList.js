@@ -26,7 +26,7 @@ export const list = {
   unassigned: 'Unassigned',
   noPoints: 'No points',
   customEmpty: 'Not set',
-  columns: { key: 'Key', type: 'Type', title: 'Title', status: 'Status', assignee: 'Assignee', priority: 'Priority', points: 'Points', updated: 'Updated' },
+  columns: { key: 'Key', title: 'Title', status: 'Status', assignee: 'Assignee', priority: 'Priority', points: 'Points', updated: 'Updated' },
 }
 
 export const filters = {
@@ -36,7 +36,7 @@ export const filters = {
   status: 'Status',
   anyStatus: 'Any status',
   assignee: 'Assignee',
-  assignees: { any: 'Anyone', me: 'Me', none: 'Unassigned', person: 'Someone else…' },
+  assignees: { any: 'Any assignee', me: 'Me', none: 'Unassigned', person: 'Someone else…' },
   person: 'Username',
   type: 'Type',
   anyType: 'Any type',
@@ -47,10 +47,12 @@ export const filters = {
   noEpic: 'No epic',
   tag: 'Label',
   tagHint: 'One label, like frontend.',
+  select: 'Select',
   sort: 'Sort by',
+  sortOption: (label) => `Sort: ${label}`,
   columns: 'Columns',
   columnsLabel: 'Show custom fields as columns',
-  anyField: 'Any',
+  anyField: (name) => `Any ${name}`,
   sorts: { rank: 'Rank', key: 'Newest key', updated: 'Last updated', priority: 'Priority', due: 'Due date', points: 'Points' },
 }
 

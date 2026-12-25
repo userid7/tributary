@@ -5,6 +5,7 @@ import ToastHost from '../ui/ToastHost.svelte'
 import { toasts, clearToasts } from '../ui/toast.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { narrow } from '../app/viewport.svelte.js'
+import { select } from '../app/selectMode.svelte.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const statuses = [
@@ -86,9 +87,27 @@ describe('bulk edit in the ticket list', () => {
     expect(screen.getByText('Move 3 tickets to the trash? A space admin can restore them from the trash.')).toBeTruthy()
   })
 
+  it('shows phone boxes only in select mode, and Done or Escape leaves it', async () => {
+    narrow.on = true
+    show()
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(select.can).toBe(true)
+    select.on = true
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'Select ENG-2' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryAllByRole('checkbox')).toHaveLength(0))
+    expect(screen.queryByRole('group', { name: 'Change the selected tickets' })).toBeNull()
+    select.on = true
+    await screen.findByRole('checkbox', { name: 'Select ENG-2' })
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(select.on).toBe(false))
+  })
+
   it('selects rows on the phone list too', async () => {
     narrow.on = true
     show()
+    select.on = true
+    await screen.findByRole('checkbox', { name: 'Select ENG-2' })
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
     await screen.findByRole('group', { name: 'Change the selected tickets' })
     expect(barCount('1 selected')).toBeTruthy()
@@ -129,6 +148,8 @@ describe('bulk edit in the ticket list', () => {
   it('puts the bar after the phone cards too', async () => {
     narrow.on = true
     show()
+    select.on = true
+    await screen.findByRole('checkbox', { name: 'Select ENG-2' })
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
     const bar = await screen.findByRole('group', { name: 'Change the selected tickets' })
     expect(screen.getByRole('list').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
