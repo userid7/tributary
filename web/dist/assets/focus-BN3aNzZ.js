@@ -1,0 +1,1 @@
+import{Q as e}from"./index-C-x68MU_.js";async function t(t){await e();let n=document.activeElement;n&&n!==document.body||t()?.focus()}async function n(t,n){await e();let[r,i]=t.querySelectorAll(`.actions button`),[a,o]=n<0?[r,i]:[i,r];(a.disabled?o:a).focus()}export{t as n,n as t};

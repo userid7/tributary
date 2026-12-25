@@ -1,0 +1,1 @@
+import{Ct as e,L as t,St as n,U as r,V as i,at as a}from"./index-C-x68MU_.js";var o=r(`<div class="save-bar svelte-18wnywu"><!></div>`);function s(r,s){var c=o(),l=a(c);t(l,()=>s.children??e),n(c),i(r,c)}export{s as t};

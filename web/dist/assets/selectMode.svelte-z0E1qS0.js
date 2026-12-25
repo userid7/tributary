@@ -1,1 +1,0 @@
-import{lt as e}from"./index-DLMvvUjg.js";var t=e({can:!1,on:!1});export{t};
