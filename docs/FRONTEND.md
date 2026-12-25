@@ -755,3 +755,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Keyboard hints (S10).** Put the class `keys-only` (in `styles/base.css`) on visible text that names a shortcut: under `(hover: none) and (pointer: coarse)` it is hidden from the eye and still read. The header search's `/` key uses it.
 - **Tokens.** `--row-phone-h` is 60 px (a phone ticket or backlog row), `--board-col-w` 220 px, new `--key-name-max` 240 px.
 - **History and Diff.** No Back to page button in the History title row; the tick boxes are 24 px (44 px to a finger); Compare is secondary until two versions are ticked, then primary. The Diff breadcrumb reads "History", not "Back to history".
+
+### Built (tidy-up round: T-5)
+
+- **Phone ticket rows (P7).** `TicketTable`'s narrow list is two lines at `--row-phone-h`: type, key, Blocked, status; then title, priority (not Medium) and avatar or an empty slot. Check boxes show only in select mode: `app/selectMode.svelte.js` holds `{ can, on }`; `TicketTable` offers it, `TicketFilters` puts **Select** beside Filters (`FilterSheet`'s `extra` snippet), and Select again, **Done** in the bulk bar or Escape leaves it. The desktop table has the type icon in the Key cell, a short Updated time and empty Points cells.
+- **Filter rows (D4).** Labels are for screen readers from 800 px; first options name the field. `SavedFilters` is one menu with "Save current filters…" first.
+- **Board and backlog (P8, P9, S12, S13).** Under 800 px the sprint header has a More menu, backlog rows and sprint boxes have "⋯" menus, and under 640 px the Filters button leads the column tabs. The class `dots` (`styles/base.css`) draws a `ui/Menu` button as "⋯" and keeps its words as the accessible name.
+- **Audit log (P13, D8).** Under 800 px the fields sit in the Filters sheet; the key mark is compact and the event code of a labelled event shows only in the row's details.
+- **Epics.** The progress words leave out points when no ticket has any.
