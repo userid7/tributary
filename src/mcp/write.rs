@@ -87,7 +87,7 @@ pub struct Saved {
     #[schemars(with = "i64")]
     version: u32,
     /// Link to the page for people.
-    url: String,
+    url: Option<String>,
     /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
     mentions_without_access: Vec<String>,
 }
@@ -130,12 +130,12 @@ pub(super) fn ticket_number(tx: &mut dyn Tx, id: PageId) -> crate::domain::Resul
 
 impl Wiki {
     /// The link for people: the ticket screen when `number` is set, the page otherwise.
-    pub(super) fn view_url(&self, v: &PageView, number: Option<i64>) -> String {
+    pub(super) fn view_url(&self, v: &PageView, number: Option<i64>) -> Option<String> {
         match number {
             Some(n) => self.ticket_url(&v.space_key, n),
             None => {
                 let path = pages::page_path(&v.space_key, v.page.id, &v.page.slug);
-                format!("{}{path}", self.base_url)
+                self.web_url(&path)
             }
         }
     }

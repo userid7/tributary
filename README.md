@@ -137,6 +137,20 @@ claude mcp add --transport http --scope user trib http://127.0.0.1:8080/mcp --he
 
 Then ask your agent to "search the wiki for our deploy steps" or "create a ticket for the login bug in TRIB".
 
+### Agent only
+
+For one person who only uses Tributary through an agent there is no server to run, no account and no key. Put this in the agent's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "trib": { "command": "trib", "args": ["mcp"], "env": { "TRIB_DATA_DIR": "/path/to/data" } }
+  }
+}
+```
+
+The agent starts `trib mcp` itself. To read what it wrote, run `trib serve --no-login` on the same folder and open http://127.0.0.1:8080; it can run while the agent works. `--no-login` is for one person: anyone who can reach the address has full rights.
+
 ### Bring your data
 
 ```sh

@@ -12,6 +12,10 @@ pub enum Command {
     /// A first word that is no command (`trib bogus`, `trib bogus --help`): name it, show the usage, exit 2.
     Unknown(String),
     Serve(ServeFlags),
+    /// `trib mcp [--user <username>]`.
+    Mcp {
+        user: Option<String>,
+    },
     UserCreate {
         username: String,
         display_name: Option<String>,
@@ -60,6 +64,7 @@ pub struct ServeFlags {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub no_login: bool,
+    pub headless: bool,
 }
 
 impl ServeFlags {
@@ -98,6 +103,8 @@ pub struct Config {
     pub trust_proxy: bool,
     /// `TRIB_NO_LOGIN=1` or `--no-login`: no accounts, one owner (SPEC section 13).
     pub no_login: bool,
+    /// `TRIB_HEADLESS=1` or `--headless`: no web app.
+    pub headless: bool,
 }
 
 impl Config {
@@ -142,6 +149,7 @@ impl Config {
             max_upload_mb,
             trust_proxy,
             no_login: non_empty("TRIB_NO_LOGIN").as_deref() == Some("1"),
+            headless: non_empty("TRIB_HEADLESS").as_deref() == Some("1"),
         })
     }
 }
@@ -175,6 +183,7 @@ fn http_origin(host: &str, port: u16) -> String {
 fn serve_mode(cfg: &Config) -> api::ServeMode {
     let mut mode = api::ServeMode {
         no_login: cfg.no_login,
+        headless: cfg.headless,
         ..Default::default()
     };
     let every_address = wildcard_port(&cfg.bind).filter(|_| !cfg.base_url_set);
@@ -209,6 +218,7 @@ fn parse_serve(rest: &[&str]) -> Result<Command, ()> {
                 flags.port = Some(port.ok_or(())?);
             }
             "--no-login" => flags.no_login = true,
+            "--headless" => flags.headless = true,
             _ => return Err(()),
         }
     }
@@ -233,7 +243,7 @@ where
         && !first.starts_with('-')
         && !matches!(
             first,
-            "serve" | "user" | "import" | "backup" | "restore" | "export"
+            "serve" | "mcp" | "user" | "import" | "backup" | "restore" | "export"
         )
     {
         return Ok(Command::Unknown(first.to_string()));
@@ -243,6 +253,10 @@ where
     }
     match args.as_slice() {
         ["serve", rest @ ..] => parse_serve(rest),
+        ["mcp"] => Ok(Command::Mcp { user: None }),
+        ["mcp", "--user", name] if !name.starts_with('-') => Ok(Command::Mcp {
+            user: Some((*name).to_string()),
+        }),
         ["user", "create", rest @ ..] => {
             let (mut username, mut display_name, mut site_admin) = (None, None, false);
             let mut it = rest.iter();
@@ -381,6 +395,7 @@ usage: trib <command> [options]
 
 commands:
   serve                       run the server
+  mcp                         serve an agent over standard input and output, with no server
   backup                      copy the database and files into a new folder
   restore                     put a backup back (stop the server first)
   export obsidian             write a space as a folder of Markdown notes
@@ -395,7 +410,7 @@ commands:
 Run `trib <command> --help` for one command, `trib --version` for the version.";
 
 const SERVE_USAGE: &str = "\
-usage: trib serve [-H [<addr>]] [-p <port>] [--no-login]
+usage: trib serve [-H [<addr>]] [-p <port>] [--no-login] [--headless]
 
 Runs migrations, then serves the wiki.
   -H, --host [<addr>]  listen on <addr>; without <addr>, on every address (0.0.0.0)
@@ -404,6 +419,7 @@ Both win over TRIB_BIND. Listening on every address without TRIB_BASE_URL, this 
 own addresses are trusted and printed at startup.
   --no-login           no accounts: everyone who can reach the server acts as the owner
                        (the oldest active site admin, made if there are no users)
+  --headless           no web app: only /mcp, /api, /files and /health
 
 Settings come from environment variables:
   TRIB_DATA_DIR        data folder (default ./data)
@@ -411,7 +427,19 @@ Settings come from environment variables:
   TRIB_BASE_URL        public address; https:// makes the login cookie Secure
   TRIB_MAX_UPLOAD_MB   largest attachment (default 25)
   TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy
-  TRIB_NO_LOGIN        1 is the same as --no-login";
+  TRIB_NO_LOGIN        1 is the same as --no-login
+  TRIB_HEADLESS        1 is the same as --headless";
+
+const MCP_USAGE: &str = "\
+usage: trib mcp [--user <username>]
+
+MCP over standard input and output on TRIB_DATA_DIR, with no server, port or key. Your agent
+starts it, for example in .mcp.json:
+  {\"mcpServers\": {\"trib\": {\"command\": \"trib\", \"args\": [\"mcp\"],
+    \"env\": {\"TRIB_DATA_DIR\": \"/path/to/data\"}}}}
+  --user <username>    act as this user (default: the owner, the oldest active site admin;
+                       made as `owner` if there are no users)
+Answers carry web addresses only when TRIB_BASE_URL is set. It can run beside trib serve.";
 
 const BACKUP_USAGE: &str = "\
 usage: trib backup <dir>
@@ -424,8 +452,8 @@ Put the backup on another disk or machine to survive a disk failure.";
 const RESTORE_USAGE: &str = "\
 usage: trib restore <dir>
 
-Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve first: restore
-refuses while the server runs. The backup is checked before anything changes. The current
+Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve and trib mcp first:
+restore refuses while either runs. The backup is checked before anything changes. The current
 database and files are moved to <data>/before-restore-<date>-<time>/, never deleted.";
 
 const EXPORT_USAGE: &str = "\
@@ -507,6 +535,7 @@ Imports tickets into a space where tickets are on.
 fn usage_for(words: &[&str]) -> &'static str {
     match words {
         ["serve", ..] => SERVE_USAGE,
+        ["mcp", ..] => MCP_USAGE,
         ["backup", ..] => BACKUP_USAGE,
         ["export", ..] => EXPORT_USAGE,
         ["restore", ..] => RESTORE_USAGE,
@@ -640,6 +669,13 @@ pub fn run() -> i32 {
                 1
             }
         },
+        Command::Mcp { user } => match mcp(user.as_deref()) {
+            Ok(()) => 0,
+            Err((code, message)) => {
+                eprintln!("error: {message}");
+                code
+            }
+        },
         Command::Serve(flags) => {
             let env = |k: &str| std::env::var(k).ok();
             let bind = flags.bind(
@@ -658,6 +694,7 @@ pub fn run() -> i32 {
                 }
             };
             cfg.no_login |= flags.no_login;
+            cfg.headless |= flags.headless;
             if cfg.no_login
                 && let Err((code, message)) = prepare_no_login(&cfg)
             {
@@ -1056,6 +1093,52 @@ fn check_no_login(db: &Db) -> Result<(), (i32, String)> {
         ));
     }
     Ok(())
+}
+
+/// Who `trib mcp` acts as: `--user`, else the owner. A missing or deactivated user is exit 2.
+fn stdio_user(db: &Db, name: Option<&str>) -> Result<crate::domain::UserId, (i32, String)> {
+    use crate::domain::users;
+    let wanted = name.map(str::to_string);
+    let found = run_write(db, move |tx, now| {
+        users::create_owner_if_empty(tx, now)?;
+        match wanted {
+            Some(n) => Ok(tx.user_by_name(&n)?.filter(|u| u.deactivated_at.is_none())),
+            None => users::oldest_site_admin(tx),
+        }
+    })
+    .map_err(|e| (1, sentence(&e)))?;
+    found.map(|u| u.id).ok_or_else(|| {
+        let message = match name {
+            Some(n) => format!("There is no active user called {n}."),
+            None => "There is no active site admin. Make one with `trib user create --site-admin <username>`, or pass --user.".into(),
+        };
+        (2, message)
+    })
+}
+
+/// `trib mcp`. Standard output belongs to JSON-RPC: everything else goes to standard error.
+fn mcp(user: Option<&str>) -> Result<(), (i32, String)> {
+    let failed = |e: &dyn std::fmt::Display| (1, e.to_string());
+    let cfg = Config::from_env().map_err(|e| (1, e))?;
+    let db = Db::open(cfg.data_dir.join("tributary.db")).map_err(|e| failed(&e))?;
+    db.migrate().map_err(|e| failed(&e))?;
+    let user = stdio_user(&db, user)?;
+    let wiki = crate::mcp::Wiki::stdio(
+        db,
+        cfg.base_url_set.then_some(cfg.base_url.as_str()),
+        std::sync::Arc::new(crate::store::blobs::FsBlobs::new(
+            cfg.data_dir.join("files"),
+        )),
+        cfg.max_upload_mb * 1024 * 1024,
+        user,
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(8)
+        .build()
+        .map_err(|e| failed(&e))?;
+    rt.block_on(wiki.serve_session(rmcp::transport::stdio()))
+        .map_err(|e| failed(&e))
 }
 
 /// Without sign-in, whoever reaches the address is the owner.
@@ -1949,5 +2032,35 @@ mod tests {
         assert!(no_login_warning(&cfg("127.0.0.1:8080", "1")).is_none());
         assert!(no_login_warning(&cfg("0.0.0.0:8080", "0")).is_none());
         assert!(plain_http_warning(&cfg("0.0.0.0:8080", "1")).is_none());
+    }
+
+    #[test]
+    fn mcp_parses_and_acts_as_the_owner_or_the_named_active_user() {
+        assert_eq!(
+            parse_command(["trib", "mcp"]),
+            Ok(Command::Mcp { user: None })
+        );
+        assert_eq!(
+            parse_command(["trib", "mcp", "--user", "bob"]),
+            Ok(Command::Mcp {
+                user: Some("bob".into())
+            })
+        );
+        assert_eq!(parse_command(["trib", "mcp", "--user"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "mcp", "--help"]),
+            Ok(Command::Help(MCP_USAGE))
+        );
+
+        let db = Db::open_in_memory().unwrap();
+        let owner = stdio_user(&db, None).unwrap();
+        assert_eq!(stdio_user(&db, Some("owner")).unwrap(), owner);
+        assert_eq!(stdio_user(&db, Some("nobody")).unwrap_err().0, 2);
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        assert_ne!(stdio_user(&db, Some("bob")).unwrap(), owner);
+        // Several users are fine here: the agent is on this machine.
+        assert_eq!(stdio_user(&db, None).unwrap(), owner);
+        deactivate_user(&db, "bob").unwrap();
+        assert_eq!(stdio_user(&db, Some("bob")).unwrap_err().0, 2);
     }
 }

@@ -72,7 +72,7 @@ pub struct NotificationItem {
     snippet: Option<String>,
     /// `TRIB_BASE_URL` + the page path, then `#v<version>` (the diff of that version) or
     /// `#comment-<id>`.
-    url: String,
+    url: Option<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -171,11 +171,10 @@ impl Wiki {
                     id: n.id,
                     kind: n.kind.as_str().into(),
                     page_id: n.page.0,
-                    url: format!(
-                        "{}{}{anchor}",
-                        self.base_url,
+                    url: self.web_url(&format!(
+                        "{}{anchor}",
                         pages::page_path(&n.space_key, n.page, &n.slug)
-                    ),
+                    )),
                     space: n.space_key,
                     title: n.title,
                     version: n.version.map(i64::from),

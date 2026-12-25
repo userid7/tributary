@@ -122,7 +122,7 @@ sudo -u tributary sh -c 'set -a; . /etc/tributary.env; exec trib restore /var/ba
 sudo systemctl start tributary
 ```
 
-`trib restore` checks the backup first and refuses while the server runs ("Stop trib serve first, then run restore again."). Your current database and files are not deleted: they move to `before-restore-<date>-<time>/` inside the data folder. Delete that folder when you are sure the restored wiki is the one you want.
+`trib restore` checks the backup first and refuses while the server runs ("Stop trib serve and trib mcp first, then run restore again."). Your current database and files are not deleted: they move to `before-restore-<date>-<time>/` inside the data folder. Delete that folder when you are sure the restored wiki is the one you want.
 
 ### Upgrade
 
@@ -215,6 +215,20 @@ Start-ScheduledTask -TaskName 'Tributary'
 ```
 
 As on Linux, an older binary cannot read a newer database: to go back, put the old binary in place and restore the backup you took before the upgrade.
+
+## Agent only
+
+One person who works through an agent needs no service: the agent starts `trib mcp`, which speaks MCP over standard input and output on the data folder, with no server, port or key.
+
+```json
+{
+  "mcpServers": {
+    "trib": { "command": "trib", "args": ["mcp"], "env": { "TRIB_DATA_DIR": "/path/to/data" } }
+  }
+}
+```
+
+It acts as the oldest active site admin and makes `owner` on an empty folder (`--user <username>` picks another). Web addresses appear in its answers only when `TRIB_BASE_URL` is set. For the web app without sign-in, run `trib serve --no-login` on the same folder; `--headless` serves agents and scripts over HTTP with no web app. To turn a no-login folder into a team one, drop the flag and run `trib user reset-password owner --link`.
 
 ## Take your content with you
 

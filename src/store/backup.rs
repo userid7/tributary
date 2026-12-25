@@ -111,7 +111,7 @@ pub fn restore(data_dir: &Path, src: &Path, stamp: &str) -> Result<RestoreSummar
     {
         // shortcut: the lock is dropped before the move, so a server started in between is not caught; fine for a manual command.
         return Err(BackupError::Refused(
-            "Stop trib serve first, then run restore again.".into(),
+            "Stop trib serve and trib mcp first, then run restore again.".into(),
         ));
     }
 
@@ -364,7 +364,10 @@ mod tests {
         let Err(BackupError::Refused(m)) = restore(&data, &bk, "20260101-000000") else {
             panic!("restore must refuse while the database is in use");
         };
-        assert_eq!(m, "Stop trib serve first, then run restore again.");
+        assert_eq!(
+            m,
+            "Stop trib serve and trib mcp first, then run restore again."
+        );
         assert!(!data.join("before-restore-20260101-000000").exists());
         assert!(data.join("files/ab/cd/abcd01").exists());
     }

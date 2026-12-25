@@ -31,13 +31,14 @@ use rmcp::model::{
     ServerConfig, Tool,
 };
 use rmcp::service::{RequestContext, RoleServer};
+use rmcp::transport::IntoTransport;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use rmcp::{ErrorData, ServerHandler, tool_handler};
+use rmcp::{ErrorData, ServerHandler, ServiceExt, tool_handler};
 
-use crate::api::{authenticate_key, bearer_from, client_ip, error_response, now};
-use crate::domain::Error;
+use crate::api::{ServeMode, authenticate_key, bearer_from, client_ip, error_response, now};
 use crate::domain::auth::Client;
+use crate::domain::{Error, UserId};
 use crate::domain::{tokens, users};
 use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
@@ -52,8 +53,12 @@ const CLIENT_FIELD_MAX: usize = 100;
 #[derive(Clone)]
 pub struct Wiki {
     db: Db,
-    /// `TRIB_BASE_URL`, for the page URLs tools return.
-    base_url: String,
+    /// The server's address. `None` for `trib mcp` without `TRIB_BASE_URL`.
+    base_url: Option<String>,
+    /// Tools answer web addresses: there is an address and a web app behind it.
+    links: bool,
+    /// `trib mcp`: the one person every call acts as. HTTP callers come with their request.
+    stdio_user: Option<UserId>,
     blobs: Arc<FsBlobs>,
     max_upload_bytes: u64,
     tool_router: ToolRouter<Wiki>,
@@ -70,10 +75,18 @@ struct Announced {
 }
 
 impl Wiki {
-    fn new(db: Db, base_url: &str, blobs: Arc<FsBlobs>, max_upload_bytes: u64) -> Self {
+    fn new(
+        db: Db,
+        base_url: Option<&str>,
+        links: bool,
+        blobs: Arc<FsBlobs>,
+        max_upload_bytes: u64,
+    ) -> Self {
         Self {
             db,
-            base_url: base_url.trim_end_matches('/').to_string(),
+            base_url: base_url.map(|u| u.trim_end_matches('/').to_string()),
+            links,
+            stdio_user: None,
             blobs,
             max_upload_bytes,
             keyless: Default::default(),
@@ -86,6 +99,42 @@ impl Wiki {
                 + Self::tickets_router()
                 + Self::sprints_router(),
         }
+    }
+}
+
+impl Wiki {
+    /// `path` as a web address, or `None` when no page would open.
+    fn web_url(&self, path: &str) -> Option<String> {
+        let base = self.base_url.as_ref().filter(|_| self.links)?;
+        Some(format!("{base}{path}"))
+    }
+
+    /// The server `trib mcp` runs: the same tools, acting as `user`.
+    pub fn stdio(
+        db: Db,
+        base_url: Option<&str>,
+        blobs: Arc<FsBlobs>,
+        max_upload_bytes: u64,
+        user: UserId,
+    ) -> Self {
+        Self {
+            stdio_user: Some(user),
+            ..Self::new(db, base_url, true, blobs, max_upload_bytes)
+        }
+    }
+
+    /// Serves one MCP session until the client closes it. Standard input and output are
+    /// `transport::stdio()`; only JSON-RPC is written to the transport.
+    pub async fn serve_session<T, E, A>(
+        self,
+        transport: T,
+    ) -> Result<(), Box<dyn std::error::Error>>
+    where
+        T: IntoTransport<RoleServer, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        self.serve(transport).await?.waiting().await?;
+        Ok(())
     }
 }
 
@@ -157,7 +206,24 @@ struct Caller {
 }
 
 impl Wiki {
-    fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
+    async fn caller(&self, context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
+        if let Some(id) = self.stdio_user {
+            // Read fresh, like a key's owner: a deactivation takes effect on the next call.
+            let user = self
+                .db
+                .read(move |tx| {
+                    tx.user(id)?
+                        .filter(|u| u.deactivated_at.is_none())
+                        .ok_or(Error::Unauthenticated)
+                })
+                .await
+                .map_err(tool_error)?;
+            return Ok(Caller {
+                user,
+                token: None,
+                ip: None,
+            });
+        }
         context
             .extensions
             .get::<axum::http::request::Parts>()
@@ -201,7 +267,7 @@ impl Wiki {
         context: &RequestContext<RoleServer>,
         said: Option<Announced>,
     ) -> Result<Caller, ErrorData> {
-        let caller = Self::caller(context)?;
+        let caller = self.caller(context).await?;
         let Some(said) = said else {
             return Ok(caller);
         };
@@ -457,22 +523,29 @@ pub fn router(
     base_url: &str,
     (hosts, origins): (Vec<String>, Vec<String>),
     trust_proxy: bool,
-    no_login: bool,
+    mode: &ServeMode,
     blobs: Arc<FsBlobs>,
     max_upload_bytes: u64,
 ) -> Router {
+    let (no_login, headless) = (mode.no_login, mode.headless);
     let cfg = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
         .with_allowed_hosts(hosts)
         .with_allowed_origins(origins);
-    let wiki = Wiki::new(db.clone(), base_url, blobs, max_upload_bytes);
+    let wiki = Wiki::new(
+        db.clone(),
+        Some(base_url),
+        !headless,
+        blobs,
+        max_upload_bytes,
+    );
     let svc = StreamableHttpService::new(
         move || Ok(wiki.clone()),
         Arc::new(NeverSessionManager::default()),
         cfg,
     );
-    Router::new()
+    let router = Router::new()
         .route_service("/mcp", svc)
         .layer(middleware::from_fn_with_state(
             McpState {
@@ -481,11 +554,18 @@ pub fn router(
                 no_login,
             },
             bearer,
-        ))
-        .route("/SKILL.md", get(skill))
+        ));
+    // A headless server serves no pages; the guide still travels as the MCP `instructions`.
+    if headless {
+        router
+    } else {
+        router.route("/SKILL.md", get(skill))
+    }
 }
 
 #[cfg(test)]
 mod read_tests;
+#[cfg(test)]
+mod stdio_tests;
 #[cfg(test)]
 mod tests;

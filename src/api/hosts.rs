@@ -16,6 +16,8 @@ pub struct ServeMode {
     pub local_hosts: Vec<String>,
     /// Requests without a session or key act as the owner, and every `Host` is checked.
     pub no_login: bool,
+    /// No web app: `/mcp`, `/api`, `/files` and `/health` only.
+    pub headless: bool,
 }
 
 /// A `Host` value without port or brackets, lowercase.

@@ -56,7 +56,9 @@ impl Default for ApiConfig {
     }
 }
 
-pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>;
+/// Space id to (`Db::tree_gen` when built, the JSON).
+pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, CachedTree>>>;
+type CachedTree = ((u64, i64), Arc<Vec<u8>>);
 
 #[derive(Clone)]
 pub struct AppState {
@@ -70,7 +72,7 @@ pub struct AppState {
     pub base_url: String,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
-    /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
+    /// Serialised page trees by space. Only read after the role check.
     pub tree_cache: TreeCache,
     /// Attachment bytes on disk (`<data>/files`).
     pub blobs: Arc<FsBlobs>,
@@ -198,7 +200,7 @@ pub fn router_with_mode(
         &cfg.base_url,
         (hosts.clone(), origins),
         cfg.trust_proxy,
-        mode.no_login,
+        &mode,
         blobs.clone(),
         files.max_upload_bytes,
     );
@@ -437,11 +439,17 @@ pub fn router_with_mode(
         .route("/files/{sha}/{filename}", get(attachments::serve))
         .with_state(state);
 
-    let mut app = Router::new()
-        .nest("/api", api)
-        .merge(files)
-        .merge(mcp)
-        .fallback(assets::serve);
+    let app = Router::new().nest("/api", api).merge(files).merge(mcp);
+    let mut app = if mode.headless {
+        let gone = format!(
+            "This Tributary runs without a web app. Agents connect at {}/mcp.",
+            cfg.base_url.trim_end_matches('/')
+        );
+        app.route("/health", get(health))
+            .fallback(move || std::future::ready((StatusCode::NOT_FOUND, gone.clone())))
+    } else {
+        app.fallback(assets::serve)
+    };
     if mode.no_login {
         let names: Vec<String> = hosts.iter().map(|h| host_name(h)).collect();
         app = app.layer(axum::middleware::from_fn_with_state(
