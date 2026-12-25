@@ -84,23 +84,43 @@ describe('Home recent changes', () => {
     expect(link1.getAttribute('href')).toBe('/s/eng/p/14-deploy-guide')
     expect(within(today).getByText('in Engineering')).toBeTruthy()
     expect(within(today).getByText('Add rollback steps')).toBeTruthy()
-    expect(within(today).getByText('Edited by Alice')).toBeTruthy()
+    expect(today.querySelector('.name').textContent).toBe('Edited by Alice')
     expect(
       await within(today).findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()
-    expect(within(today).getByText('v3')).toBeTruthy()
+    expect(within(today).getByText(', version 3')).toBeTruthy()
 
     const yesterday = screen.getByRole('region', { name: 'Yesterday' })
     const link2 = within(yesterday).getByRole('link', { name: 'On call' })
     expect(link2.getAttribute('href')).toBe('/s/ops/p/9-on-call')
     expect(within(yesterday).getByText('in Operations')).toBeTruthy()
-    expect(within(yesterday).getByText('Created by Bob')).toBeTruthy()
-    expect(within(yesterday).getByText('v1')).toBeTruthy()
+    expect(yesterday.querySelector('.name').textContent).toBe('Created by Bob')
+    expect(within(yesterday).getByText('New page')).toBeTruthy()
 
     const showMore = screen.getByRole('button', { name: 'Show older changes' })
     await fireEvent.click(showMore)
     expect(await screen.findByRole('link', { name: 'Architecture' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Show older changes' })).toBeNull()
+  })
+
+  it('folds a run into one row and Show all opens it in place, keeping focus', async () => {
+    const made = [1, 2, 3].map((n) => ({ ...changesPage1[1], page_id: n, slug: `t-${n}`, title: `Task ${n}`, at: now - n * 60 }))
+    as(member, (url) => {
+      if (url === '/api/spaces') return json(200, { spaces })
+      if (url === '/api/recent') return json(200, { changes: made, next_cursor: null })
+    })
+    render(App)
+    const button = await screen.findByRole('button', { name: 'Show all (3)' })
+    expect(screen.getByText('created 3 pages')).toBeTruthy()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: 'Task 1' })).toBeNull()
+
+    button.focus()
+    await fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const list = document.getElementById(button.getAttribute('aria-controls'))
+    expect(within(list).getAllByRole('link')).toHaveLength(3)
+    expect(document.activeElement).toBe(button)
   })
 
   it('shows empty state telling the user what to do first when spaces exist but no pages changed', async () => {

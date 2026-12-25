@@ -123,7 +123,7 @@ describe('Search screen (/search)', () => {
     expect(container.querySelector('script')).toBeNull()
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText('2 results.')).toBeTruthy()
-    expect(screen.getByText('Edited by Alice')).toBeTruthy()
+    expect([...document.querySelectorAll('.name')].map((n) => n.textContent)).toContain('Edited by Alice')
     expect(
       await screen.findByRole('button', { name: "Made by Claude Code with Alice's API key." }),
     ).toBeTruthy()

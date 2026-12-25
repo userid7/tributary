@@ -124,6 +124,9 @@ describe('History screen', () => {
 
     expect(screen.getByRole('button', { name: 'Compare two versions' }).disabled).toBe(true)
 
+    expect(screen.queryByRole('link', { name: 'Back to page' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Compare two versions' }).getAttribute('data-variant')).toBe('secondary')
+
     await fireEvent.click(c4)
     expect(c4.checked).toBe(true)
     expect(screen.getByRole('button', { name: 'Compare two versions' }).disabled).toBe(true)
@@ -131,6 +134,7 @@ describe('History screen', () => {
     await fireEvent.click(c2)
     let compareLink = screen.getByRole('link', { name: 'Compare v2 and v4' })
     expect(compareLink.getAttribute('href')).toBe('/s/eng/p/7-deploys/diff?from=2&to=4')
+    expect(compareLink.getAttribute('data-variant')).toBe('primary')
 
     // Third tick drops the oldest (v4), keeping v2 and v3.
     await fireEvent.click(c3)
@@ -165,7 +169,7 @@ describe('History screen', () => {
     const more = await screen.findByRole('button', { name: 'Show older versions' })
     await fireEvent.click(more)
     expect(await screen.findByText('First')).toBeTruthy()
-    expect(screen.getByText('Created by Alice')).toBeTruthy()
+    expect([...document.querySelectorAll('.name')].map((n) => n.textContent)).toContain('Created by Alice')
     expect(screen.queryByRole('button', { name: 'Show older versions' })).toBeNull()
   })
 
@@ -244,6 +248,10 @@ describe('Diff screen', () => {
     })
     render(App)
     expect(await screen.findByRole('heading', { name: 'Deploys: Compare versions' })).toBeTruthy()
+
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumbs' })
+    expect(within(crumbs).getByRole('link', { name: 'History' }).getAttribute('href')).toBe('/s/eng/p/7-deploys/history')
+    expect(screen.queryByRole('link', { name: 'Back to history' })).toBeNull()
 
     const fromSelect = await screen.findByLabelText('From')
     const toSelect = screen.getByLabelText('To')

@@ -10,7 +10,7 @@ const ticket = { page_id: 9, slug: 'fix-login', title: 'Fix login', space_key: '
 
 describe('recent changes', () => {
   it('shows the type icon and key before a ticket title and links to the ticket screen', () => {
-    render(RecentChanges, { changes: [ticket, page], nowSec: now })
+    render(RecentChanges, { changes: [ticket, { ...page, actor: 'Bayu' }], nowSec: now }) // another actor, so the two rows do not fold
     const link = screen.getByRole('link', { name: 'Fix login' })
     expect(link.getAttribute('href')).toBe('/s/eng/t/7')
     expect(screen.getByText('ENG-7')).toBeTruthy()

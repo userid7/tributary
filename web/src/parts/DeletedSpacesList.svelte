@@ -16,7 +16,7 @@
     { key: 'space', label: t.columns.space },
     { key: 'deleted_by', label: t.columns.deletedBy },
     { key: 'deleted_at', label: t.columns.deletedAt },
-    { key: 'actions', label: t.columns.actions },
+    { key: 'actions', label: t.columns.actions, actions: true },
   ]
 
   let busy = $derived(restoringKey !== null)

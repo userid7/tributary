@@ -54,6 +54,7 @@
           version={v.version}
           versionHref={`${diffBase}?to=${v.version}`}
           at={v.created_at}
+          compact
         />
         {#if v.summary}
           <p class="summary">{v.summary}</p>
@@ -142,8 +143,8 @@
   }
 
   .checkbox {
-    width: var(--s-4);
-    height: var(--s-4);
+    width: var(--target-min);
+    height: var(--target-min);
     margin: 0;
     accent-color: var(--action);
     cursor: pointer;

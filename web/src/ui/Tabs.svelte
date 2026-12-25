@@ -64,8 +64,14 @@
     display: flex;
     gap: var(--s-4);
     overflow-x: auto;
+    /* No visible scrollbar (DESIGN 7.1 S11): the cut-off last tab is the cue. */
+    scrollbar-width: none;
     /* Inset, not a border: a border sits outside the scroll box, and tabs overlapping it made a 1px scroll. */
     box-shadow: inset 0 -1px 0 var(--line);
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .tab {

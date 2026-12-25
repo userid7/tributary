@@ -9,6 +9,9 @@
   // A ticket shows its type icon and key before the title and links to /s/<space>/t/<n> (review2 n7).
   let { change, showSpace = true } = $props()
 
+  // A compact line drops "Created by", so a new page or ticket says so here (DESIGN 5.3).
+  let summary = $derived(change.summary || (change.version === 1 ? (change.ticket ? t.newTicket : t.newPage) : ''))
+
   let href = $derived(
     change.ticket
       ? `/s/${encodeURIComponent(change.space_key)}/t/${change.ticket.number}`
@@ -26,8 +29,8 @@
       <span class="space">{t.inSpace(change.space_name)}</span>
     {/if}
   </div>
-  {#if change.summary}
-    <p class="summary">{change.summary}</p>
+  {#if summary}
+    <p class="summary" title={summary}>{summary}</p>
   {/if}
   <ActorLine
     prefix={change.version === 1 ? t.created : t.edited}
@@ -36,6 +39,7 @@
     isMe={Boolean(session.user?.display_name && change.actor === session.user.display_name)}
     version={change.version}
     at={change.at}
+    compact
   />
 </div>
 
@@ -91,6 +95,8 @@
     font-size: var(--t-small);
     line-height: var(--t-small-lh);
     color: var(--ink-muted);
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

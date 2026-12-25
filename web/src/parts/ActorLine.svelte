@@ -3,7 +3,8 @@
   import { relativeTime, exactTime } from '../app/time.js'
 
   // "Edited by Name [key] · v14 · 2 hours ago" (DESIGN 5.3). `via` is the key name for agents only.
-  let { prefix, name, via = undefined, isMe = false, version, versionHref = undefined, at } = $props()
+  // `compact` is the one-line form for lists: the prefix and version are for screen readers only, the time is short.
+  let { prefix = undefined, name, via = undefined, isMe = false, version = undefined, versionHref = undefined, at, compact = false } = $props()
 
   // The key mark loads only for a change made through a key, so most first loads never carry it.
   let Marker = $state(null)
@@ -12,16 +13,20 @@
   })
 </script>
 
-<p class="line">
+<p class="line" data-compact={compact ? 'true' : undefined}>
   <Avatar {name} decorative />
   <span class="who">
-    <span>{prefix} {name}</span>
+    <span class="name">{#if compact}{#if prefix}<span class="sr">{`${prefix} `}</span>{/if}{name}{:else}{prefix} {name}{/if}</span>
     {#if via && Marker}<Marker keyName={via} owner={name} {isMe} />{/if}
   </span>
   <span aria-hidden="true">·</span>
-  {#if versionHref}<a class="ver target-min" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
-  <span aria-hidden="true">·</span>
-  <time datetime={new Date(at * 1000).toISOString()} title={exactTime(at)}>{relativeTime(at)}</time>
+  {#if versionHref || !compact}
+    {#if versionHref}<a class="ver target-min" href={versionHref}>v{version}</a>{:else}<span class="ver">v{version}</span>{/if}
+    <span aria-hidden="true">·</span>
+  {:else if version !== undefined}
+    <span class="sr">, version {version}</span>
+  {/if}
+  <time datetime={new Date(at * 1000).toISOString()} title={exactTime(at)}>{relativeTime(at, { short: compact })}</time>
 </p>
 
 <style>
@@ -41,6 +46,38 @@
     gap: var(--s-1);
     font-weight: 600;
     color: var(--ink);
+  }
+
+  /* One line: only the key name (inside the key mark) gives way. */
+  .line[data-compact] {
+    position: relative;
+    flex-wrap: nowrap;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  [data-compact] > :global(*),
+  [data-compact] .name {
+    flex-shrink: 0;
+  }
+
+  [data-compact] .who {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  [data-compact] .who > :global(.wrap),
+  [data-compact] .who :global(.mark) {
+    min-width: 0;
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .ver {

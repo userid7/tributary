@@ -16,6 +16,13 @@ describe('DataTable', () => {
     expect(cell.closest('td').getAttribute('data-label')).toBe('Role')
   })
 
+  it('marks the actions cell so it sits at the end of the title line', () => {
+    render(Host)
+    const cell = screen.getByRole('button', { name: 'Remove Rina' }).closest('td')
+    expect(cell.getAttribute('data-actions')).toBe('true')
+    expect(screen.getByText('editor').closest('td').hasAttribute('data-actions')).toBe(false)
+  })
+
   it('shows the confirm row under only the chosen row', async () => {
     render(Host)
     expect(screen.queryByText(/Confirm removing/)).toBeNull()

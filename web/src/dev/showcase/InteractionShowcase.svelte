@@ -20,11 +20,12 @@
   const columns = [
     { key: 'name', label: 'Name' },
     { key: 'role', label: 'Role' },
-    { key: 'act', label: 'Actions' },
+    { key: 'act', label: 'Actions', actions: true },
   ]
   const rows = [
     { id: 1, name: 'Rina Putri', role: 'editor' },
     { id: 2, name: 'Dewi Lestari', role: 'viewer' },
+    { id: 3, name: 'Sample without a role (the empty cell is left out on phones)', role: '' },
   ]
   let confirming = $state(2)
 
@@ -49,7 +50,7 @@
 
 <section class="panel">
   <h2>DataTable and InlineConfirm</h2>
-  <p class="note">Header row, dividers, actions on the right. Under 640 px each row stacks with column names. The second row shows its inline confirm.</p>
+  <p class="note">Header row, dividers, actions on the right. Under 640 px each row is a short block: a title line with the actions at its end, then label and value lines. The second row shows its inline confirm.</p>
   <DataTable {columns} {rows} {confirming} label="Members">
     {#snippet cell(row, col)}
       {#if col.key === 'act'}
