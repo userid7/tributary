@@ -12,7 +12,7 @@ export const bulk = {
   sprint: 'Sprint',
   priority: 'Priority',
   trash: 'Move to trash',
-  confirmTrash: (count) => `Move ${n(count)} to the trash? You can restore them from the trash.`,
+  confirmTrash: (count) => `Move ${n(count)} to the trash? A space admin can restore ${count === 1 ? 'it' : 'them'} from the trash.`,
   confirmTrashYes: 'Move to trash',
   cancel: 'Cancel',
   clear: 'Clear',

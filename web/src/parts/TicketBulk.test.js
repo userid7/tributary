@@ -77,6 +77,13 @@ describe('bulk edit in the ticket list', () => {
     expect(screen.getByRole('checkbox', { name: 'Select ENG-1' }).checked).toBe(false)
   })
 
+  it('words the trash question for one ticket and for several', async () => {
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all tickets shown' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    expect(screen.getByText('Move 3 tickets to the trash? A space admin can restore them from the trash.')).toBeTruthy()
+  })
+
   it('selects rows on the phone list too', async () => {
     narrow.on = true
     show()
@@ -167,6 +174,7 @@ describe('bulk edit in the ticket list', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-2' }))
     await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
     expect(bulkCalls()).toHaveLength(0)
+    expect(screen.getByText('Move 1 ticket to the trash? A space admin can restore it from the trash.')).toBeTruthy()
     await fireEvent.click(screen.getAllByRole('button', { name: 'Move to trash' }).at(-1))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0].body).toEqual({ numbers: [2], trash: true })
