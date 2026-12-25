@@ -257,7 +257,7 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 - Labels come first. An icon appears only where space is tight and the meaning is universal, or where it repeats a label (sidebar rows).
 - **The set:** a small custom inline-SVG set, drawn on a 16 px grid, 1.5 px stroke, square caps and mitred joins. The square ends echo the stream lines and avoid the rounded "default library" look (R-04).
 - **Phase 1 icons:** search, bell, eye / eye-off, comment, paperclip, clock, chevron, plus, pencil, trash, gear, sun / moon, key (the key mark, §5.3).
-- **Added for M4 (sidebar and tickets):** board (three columns), backlog (stacked lines), list (table), epics (stacked layers, never a lightning bolt), sliders (space settings), home, spaces, my tickets (person), menu, filter, copy, more (⋯), check, drag grip (six dots).
+- **Added for M4 (sidebar and tickets):** board (three columns), backlog (stacked lines), list (table), epics (stacked layers, never a lightning bolt), sliders (space settings), home, spaces, my tickets (person), menu, filter, copy, more (⋯), check, drag grip (six dots), chart (three rising bars, the Reports row), sidebar (the space bar, §7.1 P1).
   - **Type icons:** task (checked square), story (bookmark), bug (`--del-ink`), epic (layers), sub-task (two linked squares).
   - **Priority icons:** highest (double chevron up), high (chevron up), medium (two bars), low (chevron down), lowest (double chevron down); highest and high in `--del-ink`, the rest `--ink-muted`.
   - **Status glyphs:** ring (To do category), half-filled circle (In progress category), check (Done category).
@@ -285,7 +285,7 @@ A 4 px base scale: `4, 8, 12, 16, 24, 32, 48, 64` (`--s-1` to `--s-8`), unchange
 
 **Sidebar contents, top to bottom:**
 1. **Space header:** a 32 px `--action` tile (`--r-2`) with the space's first letter in `--on-action`, the space name (15 px, 600, `--ink`) and "Space · 42 pages" (13 px, `--ink-muted`). A 1 px `--line` under it. The tile and name open the space switcher.
-2. **Tickets** section (only when tickets are on, SPEC §17): Board (with the active sprint's name on the right, muted), Backlog, List, Epics.
+2. **Tickets** section (only when tickets are on, SPEC §17): Board (with the active sprint's name on the right, muted), Backlog, List, Epics, Reports.
 3. **Pages** section with a New page (+) icon button, then the page tree (§5.4).
 4. **Foot**, above a 1 px `--line`: Recent changes, Trash, Space settings (space admins only).
 
