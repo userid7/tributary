@@ -44,6 +44,7 @@ export const activity = {
   error: "Couldn't load the whole activity. The field changes are shown.",
   created: 'created this ticket',
   edited: (version) => `edited the text (v${version})`,
+  restored: (from) => `restored version ${from}`,
   commented: 'commented',
   commentedDeleted: 'a comment was deleted',
   someone: 'Someone',

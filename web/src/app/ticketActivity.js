@@ -1,12 +1,18 @@
 // One list from three sources (SPEC 17.8): field events, page versions and comments, newest first.
 import { activity as t } from './strings/ticketView.js'
 import { activity as linkText } from './strings/ticketLinks.js'
+import { priorities } from './strings/tickets.js'
 
 const sentence = (e) => {
   if (e.field === 'link') return e.new ? linkText.linkAdded(e.new) : linkText.linkRemoved(e.old)
   const name = t.fieldNames[e.field] ?? e.field
-  return t.changed(name, e.old, e.new)
+  // A priority is stored in lower case and read as it is shown everywhere else.
+  const shown = e.field === 'priority' ? (v) => priorities[v] ?? v : (v) => v
+  return t.changed(name, shown(e.old), shown(e.new))
 }
+
+// The summary the server writes for a restore ("Restored from version 1").
+const restoredFrom = (v) => /^Restored from version (\d+)$/.exec(v.summary ?? '')?.[1]
 
 /**
  * events: `events` of the ticket JSON. versions: `versions` of GET .../versions. comments: the
@@ -24,7 +30,7 @@ export function mergeActivity({ events = [], versions = [], comments = [], pageP
       at: v.created_at,
       who: v.author ?? t.someone,
       via: v.via,
-      text: v.version === 1 ? t.created : t.edited(v.version),
+      text: v.version === 1 ? t.created : restoredFrom(v) ? t.restored(restoredFrom(v)) : t.edited(v.version),
       href: v.version === 1 ? undefined : `${pagePath}/diff?to=${v.version}`,
     })
   for (const th of comments)

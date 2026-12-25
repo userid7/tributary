@@ -118,8 +118,8 @@ fn the_rules_same_space_no_self_link_no_repeat_no_reverse_and_who_may() {
             }
 
             link(tx, &c, "ENG-1", "ENG-2", LinkKind::Blocks)?;
-            let again = link(tx, &c, "ENG-1", "ENG-2", LinkKind::Blocks).unwrap_err();
-            assert!(matches!(&again, Error::BadRequest(m) if m.contains("ENG-1 already blocks ENG-2")));
+            let again = link(tx, &c, "ENG-1", "ENG-2", LinkKind::Blocks)?;
+            assert_eq!(again.as_deref(), Some("ENG-1 already blocks ENG-2. Nothing changed."));
             let reverse = link(tx, &c, "ENG-2", "ENG-1", LinkKind::Blocks).unwrap_err();
             assert!(
                 matches!(&reverse, Error::BadRequest(m) if m.contains("ENG-1 already blocks ENG-2") && m.contains("Remove that link"))

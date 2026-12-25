@@ -9,8 +9,8 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::{Deserialize, Serialize};
 
 use super::Wiki;
-use super::tickets::{SprintRow, sprint_row};
-use super::write::{Saved, write_error};
+use super::tickets::{CALL_LIST_SPRINTS, SprintRow, sprint_row};
+use super::write::write_error;
 use crate::api::now;
 use crate::domain::spaces::{self, Role};
 use crate::domain::tickets::{self, MoveTo, SprintView};
@@ -58,6 +58,20 @@ pub struct RestoreVersion {
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
+pub struct Restored {
+    page_id: i64,
+    /// The version now current: the new one, or the one that already was.
+    #[schemars(with = "i64")]
+    version: u32,
+    /// Link to the ticket screen for a ticket, to the page otherwise.
+    url: String,
+    /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
+    mentions_without_access: Vec<String>,
+    /// What happened, in words.
+    message: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SprintSaved {
     sprint: SprintRow,
 }
@@ -93,7 +107,8 @@ fn pick<'a>(list: &'a [SprintView], wanted: &str) -> Result<&'a SprintView, Erro
         .ok_or_else(|| {
             Error::BadRequest(
                 format!(
-                    "There is no sprint called {wanted} in this space. Sprints: {}.",
+                    "{} {CALL_LIST_SPRINTS} Sprints: {}.",
+                    tickets::NO_SUCH_SPRINT,
                     names(list, |_| true)
                 )
                 .into(),
@@ -162,11 +177,15 @@ impl Wiki {
                 tickets::start_sprint(tx, &user, &p.space_key, target.sprint.id, &client, now())
                     .map_err(|e| match e {
                         Error::Invalid(m) if m == tickets::ACTIVE_SPRINT_RUNNING => {
-                            let running = names(&list, |v| v.sprint.state == SprintState::Active);
+                            let running: Vec<_> = list
+                                .iter()
+                                .filter(|v| v.sprint.state == SprintState::Active)
+                                .map(|v| v.sprint.name.as_str())
+                                .collect();
                             Error::BadRequest(
                                 format!(
-                                    "{running} is the active sprint. Complete it with complete_sprint, then start {}.",
-                                    target.sprint.name
+                                    "{} is already running. Complete it before starting another.",
+                                    running.join(", ")
                                 )
                                 .into(),
                             )
@@ -253,10 +272,10 @@ impl Wiki {
         &self,
         context: RequestContext<RoleServer>,
         Parameters(p): Parameters<RestoreVersion>,
-    ) -> Result<Json<Saved>, ErrorData> {
+    ) -> Result<Json<Restored>, ErrorData> {
         let (user, client) = self.acting(&context).await?;
         let version = p.version;
-        let view = self
+        let (view, saved, number) = self
             .db
             .write(move |tx| {
                 let id = match (p.page_id, p.ticket) {
@@ -269,22 +288,46 @@ impl Wiki {
                     }
                 };
                 let key = pages::page_space_key(tx, &user, id, Role::Editor)?;
-                pages::restore_version(tx, &user, &key, id, version, &client, now()).map_err(
-                    |e| match e {
-                        // The page is readable and editable here, so what is missing is the version.
-                        Error::NotFound => Error::BadRequest(
-                            format!(
-                                "There is no version {version} of this page. Call page_history to see its versions."
-                            )
-                            .into(),
-                        ),
-                        e => e,
-                    },
-                )
+                let (view, saved) =
+                    pages::restore_version(tx, &user, &key, id, version, &client, now())
+                        .map_err(|e| match e {
+                            // The page is readable and editable here, so what is missing is the version.
+                            Error::NotFound => Error::BadRequest(
+                                format!(
+                                    "There is no version {version} of this page. Call page_history to see its versions."
+                                )
+                                .into(),
+                            ),
+                            e => e,
+                        })?;
+                let number = tickets::ticket_refs(tx, &[id])?.get(&id).map(|t| t.number);
+                Ok((view, saved, number))
             })
             .await
             .map_err(write_error)?;
-        Ok(self.saved(&view))
+        let url = match number {
+            Some(n) => self.ticket_url(&view.space_key, n),
+            None => format!(
+                "{}{}",
+                self.base_url,
+                pages::page_path(&view.space_key, view.page.id, &view.page.slug)
+            ),
+        };
+        let message = if saved {
+            format!(
+                "Restored version {version} as version {}.",
+                view.page.version
+            )
+        } else {
+            format!("Version {version} is already the current text. Nothing to do.")
+        };
+        Ok(Json(Restored {
+            page_id: view.page.id.0,
+            version: view.page.version,
+            url,
+            mentions_without_access: view.mentions_without_access,
+            message,
+        }))
     }
 }
 

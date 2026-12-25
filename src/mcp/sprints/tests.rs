@@ -136,8 +136,10 @@ async fn start_sprint_by_name_or_id_refuses_a_second_active_sprint_and_names_it(
     )
     .await;
     let msg = failure(&refused);
-    assert!(msg.contains("Alpha (active) is the active sprint"), "{msg}");
-    assert!(msg.contains("complete_sprint"), "{msg}");
+    assert_eq!(
+        msg, "Alpha is already running. Complete it before starting another.",
+        "{msg}"
+    );
 
     // An unknown name lists the sprints that exist; an active one cannot start again.
     let unknown = call(
@@ -148,7 +150,7 @@ async fn start_sprint_by_name_or_id_refuses_a_second_active_sprint_and_names_it(
     .await;
     assert!(
         failure(&unknown).contains(
-            "no sprint called Gamma in this space. Sprints: Alpha (active), Beta (planned)."
+            "There is no such sprint in this space. Call list_sprints to see the sprints. Sprints: Alpha (active), Beta (planned)."
         ),
         "{unknown}"
     );
@@ -432,6 +434,59 @@ async fn restore_version_saves_the_old_text_as_a_new_version_with_the_key_mark()
     .await;
     assert_eq!(res["result"]["structuredContent"]["version"], 3, "{res}");
     assert_eq!(read(&f, ticket_page).await.0, "steps v1\n");
+    // A ticket answers with its ticket screen, like every other ticket tool.
+    assert_eq!(
+        res["result"]["structuredContent"]["url"], "https://wiki.example.com/s/eng/t/1",
+        "{res}"
+    );
+    // The page keeps its own address.
+    assert!(out["url"].as_str().unwrap().contains("/s/eng/p/"), "{res}");
+
+    // Restoring the version that is already current saves nothing and is not an error.
+    let same = call(
+        &f,
+        "restore_version",
+        json!({ "ticket": "ENG-1", "version": 3 }),
+    )
+    .await;
+    assert_eq!(
+        same["result"]["structuredContent"]["message"],
+        "Version 3 is already the current text. Nothing to do.",
+        "{same}"
+    );
+    assert_eq!(same["result"]["structuredContent"]["version"], 3, "{same}");
+    assert!(same["result"]["isError"] != true, "{same}");
+    // Version 1 has the text that version 3 has now: also nothing to do, and history stays at 3.
+    let same = call(
+        &f,
+        "restore_version",
+        json!({ "ticket": "ENG-1", "version": 1 }),
+    )
+    .await;
+    assert!(
+        same["result"]["structuredContent"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("Nothing to do."),
+        "{same}"
+    );
+    let history = call(&f, "page_history", json!({ "page_id": ticket_page.0 })).await;
+    assert_eq!(
+        history["result"]["structuredContent"]["versions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3,
+        "{history}"
+    );
+
+    // A missing parameter is named in the house style, not as raw serde text.
+    let lost = call(&f, "restore_version", json!({ "page_id": page.0 })).await;
+    assert_eq!(
+        failure(&lost),
+        "The version parameter is missing. The version to bring back, from `page_history`. Add it and call restore_version again.",
+        "{lost}"
+    );
 
     // What to do next, when the version, the page or the arguments are wrong.
     let gone = call(

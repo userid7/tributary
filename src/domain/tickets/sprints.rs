@@ -161,7 +161,7 @@ pub(super) fn resolve_sprint(tx: &mut dyn Tx, space: SpaceId, r: &SprintRef) -> 
             .into_iter()
             .find(|s| s.name.eq_ignore_ascii_case(n.trim())),
     }
-    .ok_or(Error::Invalid("There is no such sprint in this space."))?;
+    .ok_or(Error::Invalid(super::NO_SUCH_SPRINT))?;
     if found.state == SprintState::Closed {
         return Err(Error::Invalid("A closed sprint cannot take tickets."));
     }
@@ -333,8 +333,8 @@ pub fn close_sprint(
     let target = match move_to {
         MoveTo::Backlog => None,
         MoveTo::Sprint(t) => {
-            let t = sprint_in(tx, v.space.id, t)
-                .map_err(|_| Error::Invalid("There is no such sprint in this space."))?;
+            let t =
+                sprint_in(tx, v.space.id, t).map_err(|_| Error::Invalid(super::NO_SUCH_SPRINT))?;
             if t.state != SprintState::Planned {
                 return Err(Error::Invalid("Move the tickets to a planned sprint."));
             }

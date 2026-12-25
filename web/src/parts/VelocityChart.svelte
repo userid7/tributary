@@ -106,10 +106,10 @@
   }
 
   .bar.low {
-    fill: var(--chart-low);
+    fill: var(--chart-todo);
   }
 
   .bar.high {
-    fill: var(--chart-high);
+    fill: var(--chart-done);
   }
 </style>

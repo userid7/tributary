@@ -92,15 +92,15 @@
   }
 
   .swatch.low {
-    background: var(--chart-low);
+    background: var(--chart-todo);
   }
 
   .swatch.mid {
-    background: var(--chart-mid);
+    background: var(--chart-progress);
   }
 
   .swatch.high {
-    background: var(--chart-high);
+    background: var(--chart-done);
   }
 
   .more summary {

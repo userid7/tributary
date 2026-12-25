@@ -51,6 +51,8 @@ describe('Connect an agent', () => {
     expect(screen.getByLabelText('Key name').value).toBe('Claude Code')
     expect(screen.getByText(/sees it in the key mark: "Made by <key name> with Alex's API key"/)).toBeTruthy()
     expect(screen.getByText('Attach files to pages')).toBeTruthy()
+    for (const line of ['Link tickets to each other', 'Run sprints: create, start and complete them', 'Restore an older version of a page or ticket'])
+      expect(screen.getByText(line)).toBeTruthy()
     expect(screen.queryByText('Upload files')).toBeNull()
     expect(screen.getByText('Same permissions as you, never more.')).toBeTruthy()
   })

@@ -95,11 +95,12 @@ impl ServerHandler for Wiki {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let known = self.tool_router.has_route(&request.name);
-        if let Some(tool) = self.tool_router.get(&request.name)
-            && let Some(args) = &request.arguments
-            && let Some(message) = wrong_type(tool, args)
-        {
-            return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
+        if let Some(tool) = self.tool_router.get(&request.name) {
+            let none = JsonObject::new();
+            let args = request.arguments.as_ref().unwrap_or(&none);
+            if let Some(message) = missing_param(tool, args).or_else(|| wrong_type(tool, args)) {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
+            }
         }
         let ctx = ToolCallContext::new(self, request, context);
         match self.tool_router.call(ctx).await {
@@ -211,6 +212,30 @@ fn client_label(name: &str, version: &str) -> String {
         "" => name,
         v => format!("{name} {v}"),
     }
+}
+
+/// A short message for the first required parameter that is absent, with the schema's own
+/// description of it, so the agent does not get rmcp's "failed to deserialize parameters".
+fn missing_param(tool: &Tool, args: &JsonObject) -> Option<String> {
+    let name = tool
+        .input_schema
+        .get("required")?
+        .as_array()?
+        .iter()
+        .filter_map(|n| n.as_str())
+        .find(|n| !args.contains_key(*n))?;
+    let about = tool
+        .input_schema
+        .get("properties")
+        .and_then(|p| p.get(name))
+        .and_then(|p| p.get("description"))
+        .and_then(|d| d.as_str())
+        .map(|d| format!(" {}.", d.trim_end_matches('.')))
+        .unwrap_or_default();
+    Some(format!(
+        "The {name} parameter is missing.{about} Add it and call {} again.",
+        tool.name
+    ))
 }
 
 /// A short message for the first argument whose JSON type the tool's schema does not allow, such as

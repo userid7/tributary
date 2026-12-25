@@ -570,7 +570,13 @@ pub async fn restore_version(
         })
         .await
     {
-        Ok(v) => Json(saved_page_json(&v)).into_response(),
+        Ok((v, saved)) => {
+            let mut body = saved_page_json(&v);
+            if !saved {
+                body["unchanged"] = json!(true);
+            }
+            Json(body).into_response()
+        }
         Err(e) => error_response(e),
     }
 }
@@ -1499,13 +1505,17 @@ mod tests {
         let versions = list["versions"].as_array().unwrap();
         assert_eq!(versions.len(), 4);
         assert_eq!(versions[0]["summary"], "Restored from version 1");
-        // Restoring the text that is already current still adds a version.
+        // Restoring the text that is already current saves nothing.
         let again = app
             .clone()
             .oneshot(send("POST", &format!("{base}/versions/4/restore"), None))
             .await
             .unwrap();
-        assert_eq!(json_body(again).await["page"]["version"], 5);
+        let again = json_body(again).await;
+        assert_eq!(
+            (&again["page"]["version"], &again["unchanged"]),
+            (&json!(4), &json!(true))
+        );
         for uri in ["versions/99/restore", "versions/0/restore"] {
             let res = app
                 .clone()

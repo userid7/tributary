@@ -3,12 +3,32 @@
 
 use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, Result};
-use crate::store::{AuditEntry, AuditQuery, Tx, User};
+use crate::store::{AuditEntry, AuditQuery, NewAuditEvent, Tx, User};
 
 pub const DEFAULT_PAGE_SIZE: u32 = 50;
 pub const MAX_PAGE_SIZE: u32 = 100;
 
 const CURSOR_PREFIX: &str = "a1_";
+
+pub const SITE_BACKED_UP: &str = "site.backed_up";
+pub const SITE_RESTORED: &str = "site.restored";
+
+/// `trib backup` or `trib restore` ran: a site event (no space, no user, the command line as the
+/// source) naming the folder. `action` is `SITE_BACKED_UP` or `SITE_RESTORED`.
+pub fn record_site_event(tx: &mut dyn Tx, action: &str, dir: &str, now: i64) -> Result<()> {
+    tx.audit(&NewAuditEvent {
+        at: now,
+        actor_id: None,
+        actor_via: Some("cli".into()),
+        actor_client: None,
+        space_id: None,
+        action: action.into(),
+        target_type: None,
+        target_id: None,
+        detail: serde_json::json!({ "dir": dir }).to_string(),
+        ip: None,
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditScope<'a> {

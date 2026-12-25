@@ -131,8 +131,10 @@ fn event(old: Option<String>, new: Option<String>) -> Vec<Change> {
 }
 
 /// Editors and above. `from` `kind` `to`, both keys of tickets of one space ("ENG-1 blocks
-/// ENG-2"). Refused when the pair is already linked that way or the other way round. Writes a
-/// `link` event on each ticket: "blocks ENG-2" on `from`, "is blocked by ENG-1" on `to`.
+/// ENG-2"). Refused when the pair is already linked the other way round. A pair already linked
+/// that way writes nothing and answers `Some("ENG-1 already blocks ENG-2. Nothing changed.")`:
+/// the web shows it as a refusal, an agent that retries sees success. Otherwise writes a `link`
+/// event on each ticket ("blocks ENG-2" on `from`, "is blocked by ENG-1" on `to`) and answers `None`.
 pub fn link_tickets(
     tx: &mut dyn Tx,
     actor: &User,
@@ -141,13 +143,14 @@ pub fn link_tickets(
     kind: LinkKind,
     client: &Client,
     now: i64,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let p = pair(tx, actor, from, to)?;
     let said = phrase(kind, true);
     if tx.has_ticket_link(p.from.page_id, p.to.page_id, kind)? {
-        return Err(Error::BadRequest(
-            format!("{} already {said} {}. Nothing to do.", p.from_key, p.to_key).into(),
-        ));
+        return Ok(Some(format!(
+            "{} already {said} {}. Nothing changed.",
+            p.from_key, p.to_key
+        )));
     }
     if tx.has_ticket_link(p.to.page_id, p.from.page_id, kind)? {
         return Err(Error::BadRequest(
@@ -177,7 +180,8 @@ pub fn link_tickets(
             None,
             Some(format!("{} {}", phrase(kind, false), p.from_key)),
         ),
-    )
+    )?;
+    Ok(None)
 }
 
 /// Editors and above. Removes `from` `kind` `to`; a `relates` link is found in either order.
