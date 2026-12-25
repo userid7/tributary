@@ -7,12 +7,10 @@
   import ReadonlyField from '../ui/ReadonlyField.svelte'
   import Button from '../ui/Button.svelte'
   import { pushToast } from '../ui/toast.svelte.js'
-  import { session, logOut } from '../app/session.svelte.js'
+  import { session } from '../app/session.svelte.js'
   import { saveProfile, changePassword } from '../app/account.js'
-  import { theme, toggleTheme } from '../app/theme.svelte.js'
   import { checkNewPassword } from '../app/password.js'
   import { profile as t } from '../app/strings/account.js'
-  import { bar } from '../app/strings/bar.js'
 
   let displayName = $state(session.user?.display_name ?? '')
   let email = $state(session.user?.email ?? '')
@@ -83,18 +81,9 @@
   }
 </script>
 
-<Header
-  name={session.user?.display_name}
-  profileHref="/profile"
-  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
-  adminLabel={bar.admin}
-  logoutLabel={bar.logout}
-  onlogout={logOut}
-  ontheme={toggleTheme}
-  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
-/>
+<Header profileHref="/profile" />
 <main class="main">
-  <h1 class="heading">{t.heading}</h1>
+  <h1 class="title">{t.heading}</h1>
   <nav aria-label="Your account"><a class="nav-link" href="/profile/notifications">{t.notificationsLink}</a></nav>
 
   <form class="form" onsubmit={submitProfile} novalidate>
@@ -130,7 +119,7 @@
       confirmError={errors.confirm}
     />
     <p class="note">{t.sessionsNote}</p>
-    <div><Button type="submit" variant="primary" loading={changing}>{changing ? t.changing : t.change}</Button></div>
+    <div><Button type="submit" loading={changing}>{changing ? t.changing : t.change}</Button></div>
   </form>
 
   {#if ApiKeys}<ApiKeys />{/if}
@@ -145,7 +134,14 @@
     gap: var(--s-4);
   }
 
-  .heading,
+  .title {
+    margin: 0;
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
+    font-weight: 700;
+  }
+
   .subheading {
     margin: 0;
     font-size: var(--t-h3);
@@ -173,6 +169,12 @@
   }
 
   @media (max-width: 639px) {
+    .title {
+      font-size: var(--t-h2);
+      line-height: var(--t-h2-lh);
+      letter-spacing: var(--t-h2-ls);
+    }
+
     .main {
       padding-left: var(--main-pad-x-mobile);
       padding-right: var(--main-pad-x-mobile);
