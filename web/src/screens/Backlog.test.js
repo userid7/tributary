@@ -4,6 +4,7 @@ import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { localDay } from '../app/board.js'
 import { session } from '../app/session.svelte.js'
+import { narrow } from '../app/viewport.svelte.js'
 import { layout, unlayout, at, down, move, up } from '../app/dnd.test.helper.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -125,6 +126,20 @@ describe('Backlog', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Not moved. That sprint is closed.')
     expect(rowsIn('Backlog')).toEqual(['Ticket 3', 'Ticket 4'])
     expect(rowsIn('Sprint 15')).toEqual([])
+  })
+
+  it('under 800 px rows and sprint headers have "More actions" menus', async () => {
+    narrow.on = true
+    try {
+      setup()
+      await screen.findByRole('region', { name: 'Backlog, tickets' })
+      expect(screen.getByRole('button', { name: 'More actions for ENG-1' })).toBeTruthy()
+      expect(within(box('Backlog')).queryByText('+1')).toBeTruthy() // drawn, hidden by CSS under 800 px
+      await fireEvent.click(screen.getByRole('button', { name: 'More actions for Sprint 14' }))
+      expect(screen.getAllByRole('menuitem').map((i) => i.textContent.trim())).toEqual(['Edit', 'Complete sprint', 'Sprint report'])
+    } finally {
+      narrow.on = false
+    }
   })
 
   it('the Move to menu lists the other sprints and the backlog', async () => {

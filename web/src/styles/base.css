@@ -59,6 +59,24 @@ select {
   }
 }
 
+/* A menu button drawn as "⋯" on phones (DESIGN 7.1 P8): its words stay as its accessible name. */
+.dots.dots button[aria-haspopup='menu'] {
+  min-width: var(--btn-h);
+  font-size: 0;
+}
+
+.dots.dots button[aria-haspopup='menu']::before {
+  content: '⋯';
+  content: '⋯' / '';
+  font-size: var(--t-body);
+}
+
+@media (pointer: coarse) {
+  .dots.dots button[aria-haspopup='menu'] {
+    min-width: var(--touch-target);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

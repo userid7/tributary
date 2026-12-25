@@ -4,6 +4,10 @@
   import Button from '../ui/Button.svelte'
   import Icon from '../ui/Icon.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
+  import Menu from '../ui/Menu.svelte'
+  import MenuItem from '../ui/MenuItem.svelte'
+  import { go } from '../app/router.svelte.js'
+  import { narrow } from '../app/viewport.svelte.js'
   import { totalsOf, dateRange, shortDay, today } from '../app/board.js'
   import { backlog as t } from '../app/strings/backlog.js'
 
@@ -14,6 +18,8 @@
   // "backlog"); `over` outlines it while something is dragged over. `targetsFor` gives the Move to menu's
   // places for each row (`targetsFor(ticket)` answers [{ id, label }]); `onmove(ticket, id)` reports a menu choice.
   // Start sprint before the sprint's start date asks first; `onstartearly` is the "Start today" answer.
+  // Under 800 px the header is two lines: name and state with a "⋯" menu (Edit, Start or Complete sprint,
+  // Sprint report), then the dates and counts (DESIGN 7.1 P8).
   // Editors get the Create ticket row at the end when `onquick({ title, type })` is given (it answers { ok, message? }).
   let {
     sprint = null,
@@ -58,12 +64,28 @@
     </h2>
     {#if sprint}
       <span class="state" data-state={sprint.state}>{sprint.state === 'active' ? t.active : t.planned}</span>
-      <span class="dates"><Icon name="clock" size={14} />{range ?? t.noDates}</span>
     {/if}
-    <span class="count">{t.count(totals.tickets)}</span>
-    {#if totals.points > 0}<span class="points">{t.points(totals.points)}</span>{/if}
+    <span class="meta">
+      {#if sprint}<span class="dates"><Icon name="clock" size={14} />{range ?? t.noDates}</span>{/if}
+      <span class="count">{t.count(totals.tickets)}</span>
+      {#if totals.points > 0}<span class="points">{t.points(totals.points)}</span>{/if}
+    </span>
     <span class="spacer"></span>
-    {#if canEdit && sprint}
+    {#if narrow.on && sprint && (canEdit || reportHref)}
+      <div class="more dots">
+        <Menu label={t.moreFor(name)} variant="ghost" align="end">
+          {#if canEdit}
+            <MenuItem onclick={onedit}>{t.edit}</MenuItem>
+            {#if sprint.state === 'planned'}
+              <MenuItem disabled={blockedBy !== null} onclick={start}>{t.start}</MenuItem>
+            {:else if sprint.state === 'active'}
+              <MenuItem onclick={oncomplete}>{t.complete}</MenuItem>
+            {/if}
+          {/if}
+          {#if reportHref}<MenuItem onclick={() => go(reportHref)}>{t.sprintReport}</MenuItem>{/if}
+        </Menu>
+      </div>
+    {:else if canEdit && sprint}
       <Button variant="ghost" size="mini" onclick={onedit}>{t.edit}</Button>
       {#if sprint.state === 'planned'}
         <Button size="mini" disabled={blockedBy !== null} aria-describedby={blockedBy ? noteId : undefined} onclick={start}>{t.start}</Button>
@@ -163,8 +185,30 @@
     font-family: var(--font-mono);
   }
 
+  .meta {
+    display: contents;
+  }
+
   .spacer {
     flex: 1;
+  }
+
+  @media (max-width: 799px) {
+    .spacer {
+      display: none;
+    }
+
+    .more {
+      margin-left: auto;
+    }
+
+    .box[data-state] .meta {
+      display: flex;
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      order: 1;
+      gap: var(--s-1) var(--s-3);
+    }
   }
 
   .note {
