@@ -68,6 +68,25 @@ describe('TicketLinks', () => {
     await waitFor(() => expect(calls[1].url).toBe('/api/spaces/eng/tickets/7/links?kind=blocks&to=ENG-12'))
   })
 
+  it('after Remove the next Remove has the focus, and the heading when none is left', async () => {
+    let left = [links[0], links[1]]
+    stub(() => {
+      left = left.slice(1)
+      return json(200, { links: left })
+    })
+    const view = render(TicketLinks, { links: left, spaceKey: 'eng', ticket, canEdit: true, onchange: (next) => view.rerender({ links: next }) })
+    const press = async () => {
+      const first = view.container.querySelector('li.row button')
+      first.focus()
+      await fireEvent.click(first)
+    }
+    await press()
+    await waitFor(() => expect(view.container.querySelectorAll('li.row button')).toHaveLength(1))
+    await waitFor(() => expect(document.activeElement).toBe(view.container.querySelector('li.row button')))
+    await press()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Links' })))
+  })
+
   it('a refused Remove shows the reason and keeps the row', async () => {
     stub(() => json(400, { code: 'bad_request', message: 'There is no link "ENG-7 blocks ENG-12". Read the ticket to see its links.' }))
     render(TicketLinks, { links, spaceKey: 'eng', ticket, canEdit: true })

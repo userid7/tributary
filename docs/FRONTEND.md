@@ -806,3 +806,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - Those headings carry `tabindex="-1"` with a focus ring.
 - Start and Complete sprint toast (the Complete toast lives in `CompleteSprintDialog`, so all three screens share it).
 - The gate names the screen in its load error; the velocity summary gives one number when every sprint completed the same; burndown ticks come from `scale()` in `app/chart.js`; on `(hover: none)` an empty sprint does not say to drag; `/s/:key/tickets/list` has the list's title.
+
+### Built (gate sweep: ticket screen)
+
+- **Focus after an action.** `FieldRow` gives its button the focus back when its editor closes and nothing else took it; an editor still loading its list holds the focus until its first control is there. `TicketFields` sends the focus to More fields when a cleared row folds away. `TicketLinks` moves it to the next Remove, then the previous, then the heading. `WatchButton` takes it back after its busy state (page view too).
+- **Next action.** A saved field or changed link clears the toast on screen (`Ticket.svelte`); Watch replaces it with its own.
+- **Sub-tasks.** `createTicket(space, body, stay)` calls `stay(data, strings)` instead of opening the ticket; the ticket screen passes it for sub-tasks.
+- **Activity.** `ticketActivity.js` writes due dates with `showValue('date')` and assignees by display name (`namesFor`: the people on screen, then the people lookup).
+- **Ticket history** breadcrumb is space, Tickets, key, History.

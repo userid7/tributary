@@ -84,6 +84,8 @@
     (parent ? ['subtask'] : ['task', 'story', 'bug', 'epic']).map((value) => ({ value, label: typeName(value) })),
   )
   let statusOptions = $derived(statuses.map((s) => ({ value: String(s.id), label: s.name })))
+  // Left as it is, no status is sent and the server picks this same one.
+  let firstToDo = $derived(String(statuses.find((s) => s.category === 'todo')?.id ?? ''))
   let priorityOptions = priorityOrder.map((value) => ({ value, label: priorityName(value) }))
   let effectiveType = $derived(parent ? 'subtask' : type)
 
@@ -214,7 +216,7 @@
     {/if}
     <div class="grid">
       {#if statusOptions.length}
-        <Select label={t.status} options={statusOptions} value={statusId} onchange={(e) => (statusId = e.currentTarget.value)} placeholder={t.statusDefault} />
+        <Select label={t.status} options={statusOptions} value={statusId || firstToDo} onchange={(e) => (statusId = e.currentTarget.value)} />
       {/if}
       <Select label={t.priority} options={priorityOptions} value={priority} onchange={(e) => (priority = e.currentTarget.value)} />
       <Input label={t.points} bind:value={points} error={pointsError} />

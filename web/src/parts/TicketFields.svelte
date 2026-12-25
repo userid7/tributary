@@ -1,5 +1,5 @@
 <script>
-  import { flushSync } from 'svelte'
+  import { flushSync, tick } from 'svelte'
   import Button from '../ui/Button.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Input from '../ui/Input.svelte'
@@ -41,6 +41,18 @@
   let today = new Date().toLocaleDateString('en-CA')
   let overdue = $derived(Boolean(ticket.due) && !ticket.resolved_at && ticket.due < today)
 
+  let panel = $state(null)
+
+  // A cleared field folds its row away with the focus on it: More fields takes it then.
+  async function keepFocus(run) {
+    await tick()
+    const held = document.activeElement
+    const res = await run()
+    await tick()
+    if (held && !held.isConnected && document.activeElement === document.body) panel?.querySelector('.fold button')?.focus({ preventScroll: true })
+    return res
+  }
+
   function begin(field, value = '') {
     editing = field
     draft = value
@@ -65,7 +77,7 @@
     editing = null
     saving = field
     errors[field] = ''
-    const res = await onpatch(body)
+    const res = await keepFocus(() => onpatch(body))
     saving = null
     if (!res.ok) errors[field] = res.message
     return res.ok
@@ -109,7 +121,7 @@
 
 <svelte:window onbeforeprint={() => flushSync(() => (printing = true))} onafterprint={() => (printing = false)} />
 
-<section class="panel" id={`fields-${uid}`} aria-label={t.heading}>
+<section class="panel" bind:this={panel} id={`fields-${uid}`} aria-label={t.heading}>
   {#if !stacked.on}
     <div class="status"><TicketStatus {ticket} {statuses} {canEdit} {onpatch} /></div>
   {/if}
@@ -191,7 +203,7 @@
 
   {#if ticket.fields?.length}
     <!-- Kept mounted while every field is folded, so a row's error is not lost. -->
-    <div class="custom" hidden={!custom.length}><CustomFieldRows fields={custom} {canEdit} {spaceKey} {me} {onpatch} /></div>
+    <div class="custom" hidden={!custom.length}><CustomFieldRows fields={custom} {canEdit} {spaceKey} {me} onpatch={(body) => keepFocus(() => onpatch(body))} /></div>
   {/if}
   <div class="fold">
     <Button variant="ghost" size="mini" aria-expanded={more ? 'true' : 'false'} aria-controls={`fields-${uid}`} onclick={() => (more = !more)}>{t.more(folded)}</Button>

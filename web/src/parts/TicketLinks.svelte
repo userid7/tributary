@@ -41,18 +41,30 @@
     head?.querySelector('button')?.focus()
   }
 
-  async function remove(l) {
+  // The pressed Remove goes with its row: the next one gets the focus, then the previous, then the heading.
+  let section = $state(null)
+  async function focusAfterRemove(i) {
+    await tick()
+    if (document.activeElement !== document.body) return
+    const left = section.querySelectorAll('li.row button')
+    ;(left[i] ?? left[i - 1] ?? section.querySelector('h2')).focus()
+  }
+
+  async function remove(l, button) {
+    const at = [...section.querySelectorAll('li.row button')].indexOf(button)
     message = ''
     const other = l.direction === 'in' ? 'from' : 'to'
     const res = await api.delete(`${base}?kind=${l.kind}&${other}=${encodeURIComponent(l.ticket.key)}`)
-    if (res.ok) onchange?.(res.data.links)
-    else message = res.status === 0 || res.status >= 500 ? t.removeFailed : res.message
+    if (res.ok) {
+      onchange?.(res.data.links)
+      await focusAfterRemove(at)
+    } else message = res.status === 0 || res.status >= 500 ? t.removeFailed : res.message
   }
 </script>
 
-<section class="links" aria-labelledby="links-heading">
+<section class="links" aria-labelledby="links-heading" bind:this={section}>
   <div class="head" bind:this={head}>
-    <h2 id="links-heading" class="heading">{t.heading}</h2>
+    <h2 id="links-heading" class="heading" tabindex="-1">{t.heading}</h2>
     {#if groups.length === 0}<span class="empty">{t.none}</span>{/if}
     {#if canEdit && !adding}<span class="add"><Button size="mini" variant="ghost" onclick={() => (adding = true)}><Icon name="plus" size={12} />{t.add}</Button></span>{/if}
   </div>
@@ -71,7 +83,7 @@
               <a class="title" href={ticketPath(spaceKey, numberOf(l.ticket.key))}>{l.ticket.title}</a>
               <StatusLozenge name={l.ticket.status.name} category={l.ticket.status.category} />
               {#if canEdit}
-                <Button size="mini" variant="ghost" onclick={() => remove(l)}>{t.remove}<span class="sr"> {t.removeFor(l.ticket.key)}</span></Button>
+                <Button size="mini" variant="ghost" onclick={(e) => remove(l, e.currentTarget)}>{t.remove}<span class="sr"> {t.removeFor(l.ticket.key)}</span></Button>
               {/if}
             </li>
           {/each}

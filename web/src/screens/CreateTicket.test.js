@@ -73,6 +73,10 @@ describe('Create ticket', { timeout: 90000 }, () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Create ticket' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create ticket' })
     expect(dialog).toBeTruthy()
+    // No pseudo-option: only the real statuses, the first To do one selected, and none sent (below).
+    const status = within(dialog).getByLabelText('Status')
+    expect([...status.options].map((o) => o.textContent.trim())).toEqual(['To do', 'Done'])
+    expect(status.value).toBe('1')
     await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: ' Fix login ' } })
     const surface = await editorSurface()
     surface.editor.commands.setContent('Steps', { contentType: 'markdown' })

@@ -173,6 +173,19 @@ describe('History screen', () => {
     expect(screen.queryByRole('button', { name: 'Show older versions' })).toBeNull()
   })
 
+  it('a ticket history breadcrumb is space, Tickets, key, History', async () => {
+    as((url) => {
+      if (url === '/api/spaces/eng/pages/7') return json(200, { page: page({ kind: 'ticket' }), ticket: { key: 'ENG-42', number: 42 } })
+      if (url === '/api/spaces/eng/pages/7/versions') return json(200, { versions: versionsList, next_cursor: null })
+    })
+    visit('/s/eng/p/7-deploys/history')
+    render(App)
+    const nav = await screen.findByRole('navigation', { name: 'Breadcrumbs' })
+    expect([...nav.querySelectorAll('li')].slice(1).map((li) => li.textContent.trim())).toEqual(['Tickets', 'ENG-42', 'History'])
+    expect(within(nav).getByRole('link', { name: 'ENG-42' }).getAttribute('href')).toBe('/s/eng/t/42')
+    expect(within(nav).getByRole('link', { name: 'Tickets' }).getAttribute('href')).toBe('/s/eng/tickets')
+  })
+
   it('shows the single-version empty state when only v1 exists', async () => {
     as((url) => {
       if (url === '/api/spaces/eng/pages/7') return json(200, { page: page({ version: 1 }) })

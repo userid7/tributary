@@ -29,6 +29,17 @@ describe('WatchButton', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
     expect(ontoggle).toHaveBeenCalledTimes(1)
   })
+
+  it('takes the focus back after a busy call dropped it', async () => {
+    const view = render(WatchButton, { label: 'Watch', ontoggle: () => {} })
+    const button = screen.getByRole('button', { name: 'Watch' })
+    button.focus()
+    await fireEvent.click(button)
+    button.blur() // what a browser does when the focused button is disabled
+    await view.rerender({ busy: true })
+    await view.rerender({ busy: false })
+    expect(document.activeElement).toBe(button)
+  })
 })
 
 describe('Watchers', () => {

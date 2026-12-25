@@ -44,7 +44,7 @@
     </ol>
     {#if items.length > 3}
       <div>
-        <Button variant="ghost" size="mini" aria-expanded={all ? 'true' : 'false'} aria-controls={`activity-${uid}`} onclick={() => (all = !all)}>{t.showAll(items.length)}</Button>
+        <Button variant="ghost" size="mini" aria-expanded={all ? 'true' : 'false'} aria-controls={`activity-${uid}`} onclick={() => (all = !all)}>{all ? t.showLess : t.showAll(items.length)}</Button>
       </div>
     {/if}
   {/if}

@@ -20,8 +20,33 @@
 
   let box = $state(null)
   // The editor takes focus when it opens, so a keyboard user is not left on a button that is gone.
+  // An editor still loading its list holds the focus itself and hands it on to the first control.
   $effect(() => {
-    if (editing && box) box.querySelector('input, select, textarea, button')?.focus()
+    const node = box
+    if (!editing || !node) return
+    const take = () => {
+      const first = node.querySelector('input, select, textarea, button')
+      first?.focus()
+      return Boolean(first)
+    }
+    if (take()) return
+    node.focus()
+    const seen = new MutationObserver(() => {
+      if (document.activeElement !== node || take()) seen.disconnect()
+    })
+    seen.observe(node, { childList: true, subtree: true })
+    return () => seen.disconnect()
+  })
+
+  // When the editor closes and took the focus with it, the row's button gets it back.
+  let row = $state(null)
+  let closing = false
+  $effect(() => {
+    if (editing) closing = true
+    else if (closing && row) {
+      closing = false
+      if (document.activeElement === document.body) row.querySelector('button')?.focus({ preventScroll: true })
+    }
   })
 
   function keydown(e) {
@@ -44,12 +69,12 @@
 
 {#if editing && editor}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="editing" bind:this={box} onkeydown={keydown} onfocusout={focusout}>
+  <div class="editing" tabindex="-1" bind:this={box} onkeydown={keydown} onfocusout={focusout}>
     {@render editor()}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>
 {:else}
-  <div class="row">
+  <div class="row" bind:this={row}>
     <dt class="label">{label}</dt>
     <dd class="value">
       {#if canEdit && onedit}

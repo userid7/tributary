@@ -13,7 +13,6 @@ export const create = {
   discard: 'Discard',
   keepEditing: 'Keep editing',
   status: 'Status',
-  statusDefault: 'First To do status',
   pointsInvalid: 'Points are a number with at most one decimal.',
   assignee: 'Assignee',
   assignedTo: (u) => `Assigned to @${u}`,
@@ -39,4 +38,5 @@ export const create = {
   failTitle: 'Ticket not created.',
   failOffline: 'Your text is kept. Check your connection and try again.',
   created: (key) => `Created ${key}.`,
+  open: (key) => `Open ${key}`,
 }

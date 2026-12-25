@@ -1,4 +1,6 @@
 <script>
+  import { tick, untrack } from 'svelte'
+  import { clearToasts, pushToast } from '../ui/toast.svelte.js'
   import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
   import SpaceTree from '../parts/SpaceTree.svelte'
@@ -6,7 +8,8 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
-  import { watchCreateKey, createTicket } from '../app/tickets.js'
+  import { watchCreateKey, createTicket, ticketPath } from '../app/tickets.js'
+  import { go } from '../app/router.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { bar } from '../app/strings/bar.js'
@@ -32,6 +35,7 @@
   let PageComments = $state(null)
   let AttachmentsPanel = $state(null)
   let merge = $state(null)
+  let names = $state.raw({}) // username to display name, for the activity lines
   let CreateDialog = $state(null)
   let DeleteDialog = $state(null)
   let trashTicket = $state(null)
@@ -46,7 +50,7 @@
   let api_ = $derived(`/api/spaces/${enc}`)
   let canEdit = $derived(page?.role === 'admin' || page?.role === 'editor')
   let activityItems = $derived(
-    merge ? merge.mergeActivity({ events, versions: versions ?? [], comments: comments ?? [], pagePath: `${base}/p/${page.id}-${page.slug}` }) : [],
+    merge ? merge.mergeActivity({ events, versions: versions ?? [], comments: comments ?? [], pagePath: `${base}/p/${page.id}-${page.slug}`, names }) : [],
   )
   let activityStatus = $derived(!merge || versions === null || comments === null ? 'loading' : partial ? 'partial' : 'ready')
 
@@ -97,10 +101,15 @@
     comments = cm.ok ? (cm.data.comments ?? []) : []
   }
 
+  $effect(() => {
+    merge?.namesFor(params.key, events, [ticket.assignee, ticket.reporter], untrack(() => names)).then((n) => (names = n))
+  })
+
   // The fields answer with the whole ticket; a refusal shows the server's reason under the field.
   async function patchTicket(body) {
     const res = await api.patch(`${api_}/tickets/${ticket.number}`, body)
     if (res.ok) {
+      clearToasts() // the next action ends the previous toast (DESIGN 5.6)
       apply(res.data)
       return { ok: true }
     }
@@ -109,9 +118,28 @@
 
   // Links changed: show them at once, then read the ticket again for the activity line the change wrote.
   async function linksChanged(links) {
+    clearToasts()
     ticket = { ...ticket, links }
     const res = await api.get(`${api_}/tickets/${ticket.number}`)
     if (res.ok) apply(res.data)
+  }
+
+  // A new sub-task shows under its parent, which stays open; its link takes the focus.
+  async function addedSubtask(made, words) {
+    const { key } = made.ticket
+    const open = () => {
+      clearToasts()
+      go(ticketPath(params.key, made.ticket.number))
+    }
+    pushToast({ message: words.created(key), action: { label: words.open(key), onclick: open } })
+    const { number } = ticket
+    const res = await api.get(`${api_}/tickets/${number}`)
+    if (ticket.number !== number) return
+    if (res.ok) apply(res.data)
+    else ticket = { ...ticket, subtasks: [...ticket.subtasks, { ...made.ticket, id: made.page.id, title: made.page.title }] }
+    await tick()
+    await new Promise((done) => setTimeout(done)) // after the dialog has handed focus back to Add sub-task
+    document.querySelector(`a.title[href="${ticketPath(params.key, made.ticket.number)}"]`)?.focus()
   }
 
   // `c` makes a ticket; Add sub-task makes one under this ticket.
@@ -231,7 +259,7 @@
 {/if}
 
 {#if CreateDialog && canEdit}
-  <CreateDialog bind:open={createOpen} spaceKey={params.key} {statuses} me={session.user?.username} parent={createParent} oncreate={(body) => createTicket(params.key, body)} />
+  <CreateDialog bind:open={createOpen} spaceKey={params.key} {statuses} me={session.user?.username} parent={createParent} oncreate={(body) => createTicket(params.key, body, body.parent ? addedSubtask : undefined)} />
 {/if}
 
 <style>
