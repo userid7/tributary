@@ -34,6 +34,7 @@
   import TidyT4Showcase from './showcase/TidyT4Showcase.svelte'
   import SpaceRecentShowcase from './showcase/SpaceRecentShowcase.svelte'
   import TicketsHeadShowcase from './showcase/TicketsHeadShowcase.svelte'
+  import TidyTicketsShowcase from './showcase/TidyTicketsShowcase.svelte'
   import MobileShowcase from './showcase/MobileShowcase.svelte'
   import ObsidianShowcase from './showcase/ObsidianShowcase.svelte'
   import MermaidEditorShowcase from './showcase/MermaidEditorShowcase.svelte'
@@ -262,6 +263,7 @@
   <TidyT4Showcase />
   <SpaceRecentShowcase />
   <TicketsHeadShowcase />
+  <TidyTicketsShowcase />
   <MobileShowcase />
   <ObsidianShowcase />
   <MermaidEditorShowcase />

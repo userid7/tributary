@@ -94,7 +94,16 @@ describe('Ticket list', () => {
       expect(first.getByRole('img', { name: 'High priority' })).toBeTruthy()
       expect(first.getByText('High')).toBeTruthy()
       expect(first.queryByText('3')).toBeNull() // points stay on the ticket
-      expect(within(rows[1]).getByRole('img', { name: 'Unassigned' })).toBeTruthy()
+      expect(within(rows[1]).getByRole('img', { name: 'Unassigned' }).textContent).toBe('')
+      expect(within(rows[1]).queryByText('Medium')).toBeNull()
+      // No check boxes until Select, beside Filters, is pressed (DESIGN 7.1 P7).
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+      const pick = await screen.findByRole('button', { name: 'Select' })
+      await fireEvent.click(pick)
+      expect(pick.getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+      await fireEvent.click(pick)
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
     } finally {
       narrow.on = false
     }

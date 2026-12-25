@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
   import TicketKey from './TicketKey.svelte'
   import BlockedMark from './BlockedMark.svelte'
@@ -9,14 +10,16 @@
   import { relativeTime, exactTime } from '../app/time.js'
   import { ticketPath, naturalOrder } from '../app/tickets.js'
   import { narrow } from '../app/viewport.svelte.js'
+  import { select } from '../app/selectMode.svelte.js'
   import { list as t } from '../app/strings/ticketList.js'
   import { bulk as b } from '../app/strings/ticketBulk.js'
 
   // The ticket list as a data table (DESIGN 5.17, 5.25): 36 px rows, sortable headers with aria-sort.
   // rows: the summary rows of GET .../tickets. `sort` and `order` mark the sorted column; `onsort(key)`
   // is called by a header click (columns without a server sort are plain). Under 800 px (`narrow`) it is a
-  // list instead: one compact row per ticket, the whole row a link; Points, Updated and custom fields stay
-  // on the ticket (DESIGN 5.25, phone list). `compact` forces either layout (the Showcase); it defaults to `narrow`.
+  // list instead: two lines per ticket, the whole row a link; Points, Updated and custom fields stay on the
+  // ticket, and the check boxes show only in select mode (DESIGN 7.1 P7). `compact` forces either layout
+  // (the Showcase); it defaults to `narrow`.
   // `fields` are the custom fields shown as extra columns; each row carries its set values in `r.fields`.
   // Bulk edit (SPEC 17.6e): with `canEdit` and `onchanged` each row gets a checkbox and the table one in the header for
   // the rows shown; the bar after the list (sticky at the bottom of the screen) loads with the first selection (`spaceKey` names the space it changes) and Escape
@@ -28,6 +31,19 @@
   let Bar = $state(null)
   let picked = $derived(rows.filter((r) => selected.includes(r.id)))
   let boxes = $derived(canEdit && Boolean(onchanged))
+  let phone = $derived(compact ?? narrow.on)
+
+  // The filter bar's Select button is offered while a phone list with boxes is shown.
+  $effect(() => {
+    if (!phone || !boxes) return
+    select.can = true
+    return () => (select.can = select.on = false)
+  })
+
+  // Leaving select mode (Select again, Done, Escape) clears the selection.
+  $effect(() => {
+    if (!select.on) untrack(() => selected.length && (selected = []))
+  })
 
   // Rows that leave the list (a filter, a reload) leave the selection.
   $effect(() => {
@@ -43,9 +59,13 @@
   }
   const toggleAll = (on) => (selected = on ? rows.map((r) => r.id) : [])
 
-  // An open menu takes the Escape first (it closes itself); the next one clears the selection.
+  // An open menu or dialog takes the Escape first (it closes itself); the next one leaves select mode and clears
+  // the selection.
   function onkeydown(e) {
-    if (e.key === 'Escape' && selected.length && !document.querySelector('.bulk-bar [aria-expanded="true"]')) selected = []
+    if (e.key !== 'Escape' || !(selected.length || select.on)) return
+    if (document.querySelector('.bulk-bar [aria-expanded="true"], [aria-modal="true"], dialog[open]')) return
+    selected = []
+    select.on = false
   }
 
   // Said when the count changes: the first time it also says where the actions are (the bar sits after the list).
@@ -64,34 +84,32 @@
   const valueOf = (r, id) => r.fields?.find((f) => f.id === id)?.value
 
   const SORTABLE = new Set(['key', 'updated', 'priority', 'points'])
-  const COLUMNS = ['key', 'type', 'title', 'status', 'assignee', 'priority', 'points', 'updated']
+  const COLUMNS = ['key', 'title', 'status', 'assignee', 'priority', 'points', 'updated']
   let dir = $derived(order ?? naturalOrder[sort])
   const ariaSort = (c) => (sort === c ? (dir === 'asc' ? 'ascending' : 'descending') : onsort && SORTABLE.has(c) ? 'none' : undefined)
 </script>
 
 <svelte:window {onkeydown} />
 
-{#if compact ?? narrow.on}
+{#if phone}
   <ul class="rows" aria-label={label}>
     {#each rows as r (r.id)}
       <li class="row">
         <div class="head">
-          {#if boxes}<label class="pick"><input type="checkbox" checked={chosen(r)} aria-label={b.selectRow(r.key)} onchange={() => toggle(r.id)} /></label>{/if}
+          {#if boxes && select.on}<label class="pick"><input type="checkbox" checked={chosen(r)} aria-label={b.selectRow(r.key)} onchange={() => toggle(r.id)} /></label>{/if}
           <TicketTypeIcon type={r.type} />
           <TicketKey ticketKey={r.key} />
           {#if r.blocked_by?.length}<BlockedMark keys={r.blocked_by} />{/if}
+          <span class="status"><StatusLozenge name={r.status.name} category={r.status.category} /></span>
         </div>
-        <a class="row-title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>
-        <div class="side">
-          <StatusLozenge name={r.status.name} category={r.status.category} />
-          <div class="who">
-            <PriorityIcon priority={r.priority} word />
-            {#if r.assignee}
-              <Avatar name={r.assignee.display_name} />
-            {:else}
-              <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}>?</span>
-            {/if}
-          </div>
+        <div class="body">
+          <a class="row-title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>
+          {#if r.priority !== 'medium'}<PriorityIcon priority={r.priority} word />{/if}
+          {#if r.assignee}
+            <Avatar name={r.assignee.display_name} />
+          {:else}
+            <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}></span>
+          {/if}
         </div>
       </li>
     {/each}
@@ -130,8 +148,7 @@
           {#if boxes}
             <td data-col="select"><label class="pick"><input type="checkbox" checked={chosen(r)} aria-label={b.selectRow(r.key)} onchange={() => toggle(r.id)} /></label></td>
           {/if}
-          <td data-label={t.columns.key} data-col="key"><TicketKey ticketKey={r.key} /></td>
-          <td data-label={t.columns.type} data-col="type"><TicketTypeIcon type={r.type} /></td>
+          <td data-label={t.columns.key} data-col="key"><span class="key"><TicketTypeIcon type={r.type} /><TicketKey ticketKey={r.key} /></span></td>
           <td data-label={t.columns.title} data-col="title"
             ><a class="title" href={ticketPath(r.space_key, r.number)}>{r.title}</a>{#if r.blocked_by?.length}<span class="mark"><BlockedMark keys={r.blocked_by} /></span>{/if}</td
           >
@@ -145,9 +162,9 @@
           </td>
           <td data-label={t.columns.priority} data-col="priority"><PriorityIcon priority={r.priority} word /></td>
           <td data-label={t.columns.points} data-col="points">
-            {#if r.points != null}<span class="points">{r.points}</span>{:else}<span class="muted" aria-label={t.noPoints}>–</span>{/if}
+            {#if r.points != null}<span class="points">{r.points}</span>{:else}<span class="sr">{t.noPoints}</span>{/if}
           </td>
-          <td data-label={t.columns.updated} data-col="updated"><span class="muted" title={exactTime(r.updated_at)}>{relativeTime(r.updated_at)}</span></td>
+          <td data-label={t.columns.updated} data-col="updated"><span class="muted when" title={exactTime(r.updated_at)}>{relativeTime(r.updated_at, { short: true })}</span></td>
           {#each fields as f (f.id)}
             {@const v = showValue(f.kind, valueOf(r, f.id))}
             <td data-label={f.name} data-col={`field-${f.id}`}>
@@ -253,6 +270,17 @@
     transform: rotate(180deg);
   }
 
+  .key {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    white-space: nowrap;
+  }
+
+  .when {
+    white-space: nowrap;
+  }
+
   .person {
     display: inline-flex;
     align-items: center;
@@ -310,8 +338,8 @@
     white-space: nowrap;
   }
 
-  /* The phone list: a grid of key and title on the left, status and priority and person on the right. The
-     title link covers the row, so the whole row is the tap target (72 px or more). */
+  /* The phone list (DESIGN 7.1 P7): key line with the status at its end, then the title with priority and
+     person. The title link covers the row, so the whole row is the tap target; 60 px with a one-line title. */
   .rows {
     margin: 0;
     padding: 0;
@@ -322,13 +350,11 @@
 
   .row {
     position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--s-3);
-    row-gap: var(--s-1);
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     min-height: var(--row-phone-h);
-    padding: var(--s-3);
+    padding: var(--s-2) var(--s-3);
     border-top: 1px solid var(--line);
   }
 
@@ -336,14 +362,20 @@
     border-top: 0;
   }
 
-  .head {
+  .head,
+  .body {
     display: flex;
     align-items: center;
     gap: var(--s-2);
   }
 
+  .status {
+    margin-inline-start: auto;
+  }
+
   .row-title {
-    grid-column: 1;
+    flex: 1;
+    min-width: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -365,31 +397,10 @@
     outline-offset: -2px;
   }
 
-  .side {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--s-2);
-  }
-
-  .who {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-  }
-
+  /* Unassigned is an empty slot, so rows still line up (DESIGN 7.1 S12). */
   .nobody {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    flex-shrink: 0;
     width: var(--avatar-sm);
     height: var(--avatar-sm);
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--r-2);
-    color: var(--ink-muted);
-    font-size: var(--t-small);
-    line-height: 1;
   }
 </style>

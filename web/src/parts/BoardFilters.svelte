@@ -32,10 +32,10 @@
 {#snippet controls()}
   <Select label={t.assignee} options={assigneeOptions} value={assignee} onchange={pickAssignee} />
   {#if assignee === 'person'}
-    <Input label={t.person} value={person} onchange={(e) => set('assignee', e.currentTarget.value.trim())} />
+    <Input label={t.person} placeholder={t.person} value={person} onchange={(e) => set('assignee', e.currentTarget.value.trim())} />
   {/if}
   <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={(e) => set('type', e.currentTarget.value)} />
-  <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  <Input label={t.tag} placeholder={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
   <EpicFilter {spaceKey} {epics} value={filters.epic ?? ''} onchange={(e) => set('epic', e.currentTarget.value)} />
 {/snippet}
 
@@ -49,14 +49,25 @@
 {/if}
 
 <style>
+  /* One line without visible labels (DESIGN 7.1 D4), as the ticket list's row. */
   .filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--s-3);
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .filters :global(.label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .filters :global(.field) {
-    min-width: 9rem;
+    flex: 0 1 10rem;
+    min-width: 0;
   }
 </style>

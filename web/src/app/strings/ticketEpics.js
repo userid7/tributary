@@ -13,7 +13,7 @@ export const epics = {
   tickets: (n) => (n === 1 ? '1 ticket' : `${n} tickets`),
   progressLabel: (key) => `Progress of ${key}`,
   noTickets: 'No tickets in this epic yet.',
-  words: (s) => `${s.done} of ${s.total} done, ${s.points > 0 ? `${fmt(s.donePoints)} of ${fmt(s.points)} points` : 'no points'}`,
+  words: (s) => `${s.done} of ${s.total} done${s.points > 0 ? `, ${fmt(s.donePoints)} of ${fmt(s.points)} points` : ''}`,
 }
 
 const fmt = (n) => String(Math.round(n * 10) / 10)

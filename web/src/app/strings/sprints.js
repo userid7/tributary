@@ -11,6 +11,7 @@ export const header = {
   progressCount: (t, done) => `${t} ${t === 1 ? 'ticket' : 'tickets'} · ${done} done`,
   daysLeft: (n) => (n === 0 ? 'Last day' : n === 1 ? '1 day left' : `${n} days left`),
   complete: 'Complete sprint',
+  more: 'More',
   report: 'Sprint report',
   createTicket: 'Create ticket',
   tickets: 'Tickets',

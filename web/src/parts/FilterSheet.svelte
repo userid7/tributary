@@ -10,7 +10,8 @@
 
   // Under 800 px the filter row folds into one button that opens the same controls in a sheet (DESIGN 7).
   // `filters` is the address's object (for the count); `children` are the controls; `onclear` resets them.
-  let { filters, label, onclear = undefined, children } = $props()
+  // `extra` sits beside the button (the ticket list's Select).
+  let { filters, label, onclear = undefined, extra = undefined, children } = $props()
 
   let open = $state(false)
   let Dialog = $state(null)
@@ -29,6 +30,7 @@
     {#if count > 0}<span class="count" aria-hidden="true">{count}</span>{/if}
     <span class="sr-only">{count > 0 ? t.buttonOn(count) : t.button}</span>
   </Button>
+  {@render extra?.()}
 </div>
 
 {#if Dialog}
@@ -44,6 +46,7 @@
 <style>
   .bar {
     display: flex;
+    gap: var(--s-2);
   }
 
   .count {

@@ -5,14 +5,18 @@
   import TicketKey from './TicketKey.svelte'
   import TicketTypeIcon from './TicketTypeIcon.svelte'
   import StatusLozenge from './StatusLozenge.svelte'
+  import BlockedMark from './BlockedMark.svelte'
+  import PriorityIcon from './PriorityIcon.svelte'
   import { drag } from '../app/dnd.js'
   import { ticketPath } from '../app/tickets.js'
+  import { narrow } from '../app/viewport.svelte.js'
   import { backlog as t } from '../app/strings/backlog.js'
 
   // A backlog row (DESIGN 5.25): grip, type, key, title, up to two labels and "+N", the status lozenge,
   // the points chip and the assignee. `dnd` is the options of the `drag` action (leave it out for a
   // read-only row); `targets` ([{ id, label }]) are the places the "Move to" menu offers, and
-  // `onmove(id)` reports the choice. `dragging` marks the spot a picked-up row came from.
+  // `onmove(id)` reports the choice. `dragging` marks the spot a picked-up row came from. Under 800 px the row
+  // is the two-line ticket row (DESIGN 7.1 P7, P8): no labels or grip, and Move to is a "⋯" button.
   let { ticket, targets = [], canMove = false, dragging = false, dnd = undefined, onmove = undefined } = $props()
 
   let open = $state(false)
@@ -23,8 +27,11 @@
 
 <div class="row" data-item={ticket.key} data-dragging={dragging ? 'true' : undefined} data-menu={open ? 'open' : undefined} bind:this={el}>
   {#if canMove}<span class="grip" aria-hidden="true" title={t.grip}>⋮⋮</span>{/if}
-  <TicketTypeIcon type={ticket.type} />
-  <TicketKey ticketKey={ticket.key} />
+  <span class="lead">
+    <TicketTypeIcon type={ticket.type} />
+    <TicketKey ticketKey={ticket.key} />
+    {#if narrow.on && ticket.blocked_by?.length}<BlockedMark keys={ticket.blocked_by} />{/if}
+  </span>
   <a class="title" href={ticketPath(ticket.space_key, ticket.number)} draggable="false">{ticket.title}</a>
   {#if labels.length}
     <span class="labels">
@@ -32,14 +39,15 @@
       {#if labels.length > 2}<span class="label">+{labels.length - 2}</span>{/if}
     </span>
   {/if}
+  <span class="status"><StatusLozenge name={ticket.status.name} category={ticket.status.category} /></span>
   <span class="tail">
-    <StatusLozenge name={ticket.status.name} category={ticket.status.category} />
     {#if ticket.points != null}<span class="points" role="img" aria-label={`${ticket.points} points`}>{ticket.points}</span>{/if}
-    {#if ticket.assignee}<Avatar name={ticket.assignee.display_name} />{:else}<span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}>?</span>{/if}
+    {#if ticket.priority !== 'medium'}<PriorityIcon priority={ticket.priority} word />{/if}
+    {#if ticket.assignee}<Avatar name={ticket.assignee.display_name} />{:else}<span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}></span>{/if}
   </span>
   {#if canMove && targets.length}
-    <div class="move" role="group" aria-label={t.moveGroup(ticket.key)}>
-      <Menu label={t.moveMenu} variant="ghost" size="mini" align="end" bind:open>
+    <div class={narrow.on ? 'move dots' : 'move'} role="group" aria-label={t.moveGroup(ticket.key)}>
+      <Menu label={narrow.on ? t.moreFor(ticket.key) : t.moveMenu} variant="ghost" size="mini" align="end" bind:open>
         {#each targets as x (x.id)}<MenuItem onclick={() => onmove?.(x.id)}>{x.label}</MenuItem>{/each}
       </Menu>
     </div>
@@ -88,9 +96,10 @@
     opacity: 1;
   }
 
+  /* A touch drags the row itself, so the grip would say nothing (DESIGN 7.1 P8). */
   @media (hover: none) {
     .grip {
-      opacity: 1;
+      display: none;
     }
   }
 
@@ -115,6 +124,8 @@
     outline-offset: 2px;
   }
 
+  .lead,
+  .status,
   .labels,
   .tail {
     display: inline-flex;
@@ -123,6 +134,7 @@
     flex-shrink: 0;
   }
 
+  .lead,
   .tail {
     gap: var(--s-2);
   }
@@ -147,17 +159,10 @@
     font-size: var(--t-small);
   }
 
+  /* Unassigned is an empty slot (DESIGN 7.1 S12). */
   .nobody {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     width: var(--avatar-sm);
     height: var(--avatar-sm);
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--r-2);
-    color: var(--ink-muted);
-    font-size: var(--t-small);
-    line-height: 1;
   }
 
   .move {
@@ -177,21 +182,59 @@
     }
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 799px) {
     .row {
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas: 'lead status move' 'title tail tail';
+      align-content: center;
+      column-gap: var(--s-2);
+      min-height: var(--row-phone-h);
       padding: var(--s-2) var(--s-3);
     }
 
-    .title {
-      flex-basis: calc(100% - var(--s-8));
+    .grip,
+    .labels {
+      display: none;
+    }
+
+    .lead {
+      grid-area: lead;
+    }
+
+    .status {
+      grid-area: status;
+      justify-self: end;
     }
 
     .tail {
-      margin-left: auto;
+      grid-area: tail;
+      justify-self: end;
     }
 
+    .title {
+      grid-area: title;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    /* The whole row is the link, as in the ticket list. */
+    .title::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+
+    /* The 44 px button reaches into the row's padding, so it does not make the first line taller. */
     .move {
+      grid-area: move;
+      position: relative;
+      z-index: 1;
+      margin-block: calc(var(--s-3) * -1);
       opacity: 1;
     }
   }

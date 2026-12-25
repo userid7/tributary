@@ -6,6 +6,7 @@
   import EpicFilter from './EpicFilter.svelte'
   import FilterSheet from './FilterSheet.svelte'
   import { narrow } from '../app/viewport.svelte.js'
+  import { select } from '../app/selectMode.svelte.js'
   import { typeOrder, priorityOrder, typeName, priorityName } from '../app/strings/tickets.js'
   import { filters as t, list as c } from '../app/strings/ticketList.js'
 
@@ -21,7 +22,7 @@
   })
   // `fields` are the custom fields of the space: each select gets a filter, and any can be a column.
   let selects = $derived(fields.filter((f) => f.kind === 'select'))
-  const fieldOptions = (f) => [{ value: '', label: t.anyField }, ...f.options.map((o) => ({ value: o, label: o }))]
+  const fieldOptions = (f) => [{ value: '', label: t.anyField(f.name) }, ...f.options.map((o) => ({ value: o, label: o }))]
   const toggle = (id) => oncolumns(columns.includes(id) ? columns.filter((c) => c !== id) : [...columns, id])
 
   let personMode = $state(false)
@@ -42,7 +43,8 @@
   let assigneeOptions = Object.entries(t.assignees).map(([value, label]) => ({ value, label }))
   let typeOptions = [{ value: '', label: t.anyType }, ...typeOrder.map((v) => ({ value: v, label: typeName(v) }))]
   let priorityOptions = [{ value: '', label: t.anyPriority }, ...priorityOrder.map((v) => ({ value: v, label: priorityName(v) }))]
-  let sortOptions = $derived(sorts.map((value) => ({ value, label: t.sorts[value] })))
+  // In the desktop row the sort names itself ("Sort: Rank"); in the sheet its label is visible.
+  let sortOptions = $derived(sorts.map((value) => ({ value, label: narrow.on ? t.sorts[value] : t.sortOption(t.sorts[value]) })))
 </script>
 
 {#snippet controls()}
@@ -50,11 +52,11 @@
   <Select label={t.status} options={statusOptions} value={filters.status ?? ''} onchange={pick('status')} />
   <Select label={t.assignee} options={assigneeOptions} value={assignee} onchange={pickAssignee} />
   {#if assignee === 'person'}
-    <Input label={t.person} value={person} onchange={(e) => set('assignee', e.currentTarget.value.trim())} />
+    <Input label={t.person} placeholder={t.person} value={person} onchange={(e) => set('assignee', e.currentTarget.value.trim())} />
   {/if}
   <Select label={t.type} options={typeOptions} value={filters.type ?? ''} onchange={pick('type')} />
   <Select label={t.priority} options={priorityOptions} value={filters.priority ?? ''} onchange={pick('priority')} />
-  <Input label={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
+  <Input label={t.tag} placeholder={t.tag} value={filters.label ?? ''} onchange={(e) => set('label', e.currentTarget.value.trim().toLowerCase())} />
   {#if spaceKey}<EpicFilter {spaceKey} {epics} value={filters.epic ?? ''} onchange={pick('epic')} />{/if}
   {#each selects as f (f.id)}
     <Select label={f.name} options={fieldOptions(f)} value={filters[`field:${f.id}`] ?? ''} onchange={pick(`field:${f.id}`)} />
@@ -73,7 +75,14 @@
 {/snippet}
 
 {#if narrow.on}
-  <FilterSheet {filters} label={t.label} {onclear}>{@render controls()}</FilterSheet>
+  <FilterSheet {filters} label={t.label} {onclear}>
+    {@render controls()}
+    {#snippet extra()}
+      {#if select.can}
+        <span class="select-mode"><Button variant="ghost" aria-pressed={select.on} onclick={() => (select.on = !select.on)}>{t.select}</Button></span>
+      {/if}
+    {/snippet}
+  </FilterSheet>
 {:else}
   <form class="filters" role="search" aria-label={t.label} onsubmit={(e) => e.preventDefault()}>
     {@render controls()}
@@ -82,11 +91,22 @@
 {/if}
 
 <style>
+  /* One line (DESIGN 7.1 D4): the fields share the width and the row wraps only when they no longer fit.
+     Their labels are for screen readers; the chosen value names the field. */
   .filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--s-3);
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .filters :global(.label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .columns {
@@ -116,6 +136,8 @@
   }
 
   .filters :global(.field) {
-    min-width: 9rem;
+    flex: 1 1 6.5rem;
+    min-width: 0;
+    max-width: 10rem;
   }
 </style>

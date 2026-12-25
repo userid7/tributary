@@ -27,10 +27,11 @@ describe('TicketCard', () => {
     expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['a', 'b', 'c', '+2'])
   })
 
-  it('shows no points chip and a "?" for nobody', () => {
+  it('shows no points chip, no Medium priority and an empty slot for nobody', () => {
     render(TicketCard, { ticket: ticket(8), statuses })
     expect(screen.queryByRole('img', { name: /points/ })).toBeNull()
-    expect(screen.getByRole('img', { name: 'Unassigned' }).textContent).toBe('?')
+    expect(screen.getByRole('img', { name: 'Unassigned' }).textContent).toBe('')
+    expect(screen.queryByText('Medium')).toBeNull()
   })
 
   it('has no Move menu when read-only', () => {

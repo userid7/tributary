@@ -42,4 +42,12 @@
     letter-spacing: var(--t-h2-ls);
     font-weight: 600;
   }
+
+  @media (min-width: 640px) {
+    .heading {
+      font-size: var(--t-title);
+      line-height: var(--t-title-lh);
+      letter-spacing: var(--t-title-ls);
+    }
+  }
 </style>

@@ -150,13 +150,19 @@
   reportHref={active ? `/s/${enc}/tickets/sprints/${active.id}` : undefined}
 />
 <TicketsNav {spaceKey} current="board" />
-<BoardFilters {spaceKey} {filters} onchange={change} onclear={narrowed ? clear : undefined} />
 {#if moveError}
   <p class="alert" role="alert">
     {moveError}
     <Button variant="ghost" size="mini" onclick={() => (moveError = '')}>{t.dismiss}</Button>
   </p>
 {/if}
+<!-- On a phone Filters is the first item of the column tab row (DESIGN 7.1 P9). -->
+<div class="tools">
+  <BoardFilters {spaceKey} {filters} onchange={change} onclear={narrowed ? clear : undefined} />
+  {#if listStatus === 'ready' && tickets.length}
+    <ColumnTabs items={statuses.map((s) => ({ id: s.id, name: s.name, count: tickets.filter((x) => x.status.id === s.id).length }))} current={selected} onselect={(id) => (phoneColumn = id)} />
+  {/if}
+</div>
 {#if listStatus === 'loading'}
   <Loading variant="rows" label={t.loading} />
 {:else if listStatus === 'error'}
@@ -175,7 +181,6 @@
   {/if}
 {:else}
   {#if truncated}<p class="note">{t.tooMany(tickets.length)}</p>{/if}
-  <ColumnTabs items={statuses.map((s) => ({ id: s.id, name: s.name, count: tickets.filter((x) => x.status.id === s.id).length }))} current={selected} onselect={(id) => (phoneColumn = id)} />
   <div class="board" role="group" aria-label={t.heading}>
     {#each statuses as s (s.id)}
       <BoardColumn
@@ -203,6 +208,20 @@
 {/if}
 
 <style>
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+  }
+
+  @media (max-width: 639px) {
+    .tools {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--s-1);
+    }
+  }
+
   .board {
     display: flex;
     align-items: flex-start;

@@ -3,7 +3,7 @@
   import { epics as t } from '../app/strings/ticketEpics.js'
 
   // The progress of an epic (DESIGN 5.25): a bar for done over all tickets and the same in words,
-  // "4 of 9 done, 12 of 30 points". `stats` is { total, done, points, donePoints } from `progress()`.
+  // "4 of 9 done, 12 of 30 points" (no points part when no ticket has any). `stats` is { total, done, points, donePoints } from `progress()`.
   let { stats, label } = $props()
 </script>
 

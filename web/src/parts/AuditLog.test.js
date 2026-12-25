@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/svelte'
 import AuditFilters from './AuditFilters.svelte'
 import AuditTable from './AuditTable.svelte'
+import AuditLogPanel from './AuditLogPanel.svelte'
+import { narrow } from '../app/viewport.svelte.js'
 
 const sampleEvents = [
   {
@@ -162,5 +164,21 @@ describe('AuditTable site events', () => {
     expect(screen.getByText('Backup restored')).toBeTruthy()
     expect(screen.getByText('Backed up to /backups/nightly')).toBeTruthy()
     expect(screen.getByText('Restored from /backups/nightly')).toBeTruthy()
+  })
+})
+
+describe('AuditLogPanel on a phone', () => {
+  it('puts the filter fields behind the Filters button (DESIGN 7.1 P13)', async () => {
+    narrow.on = true
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ events: [], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    try {
+      render(AuditLogPanel, { endpoint: '/api/admin/audit' })
+      const button = await screen.findByRole('button', { name: 'Filters' })
+      expect(screen.queryByLabelText('Event')).toBeNull()
+      await fireEvent.click(button)
+      expect(await screen.findByLabelText('Event')).toBeTruthy()
+    } finally {
+      narrow.on = false
+    }
   })
 })

@@ -780,3 +780,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Home (D6).** Wide from 1024 px: Unread, Assigned and Recent in the wide column, Your spaces in the `--home-side-w` (280 px) column; one column below, in the order Unread, Assigned, Your spaces, Recent. `AssignedBlock` rows are ticket rows (one line, two under 800 px). Space rows have no key; "in <space>" shows only with more than one space.
 - **Search (P14).** No Search button, `ui/SearchField` takes `enterkeyhint`, and the Space select shows only with more than one space.
 - **Folded runs (S16).** The folded row names up to three titles and "and N more"; an opened run's rows drop the actor line (`ChangeRow` `inRun`).
+
+### Built (tidy-up round: T-5)
+
+- **Phone ticket rows (P7).** `TicketTable`'s narrow list is two lines at `--row-phone-h`: type, key, Blocked, status; then title, priority (not Medium) and avatar or an empty slot. Check boxes show only in select mode: `app/selectMode.svelte.js` holds `{ can, on }`; `TicketTable` offers it, `TicketFilters` puts **Select** beside Filters (`FilterSheet`'s `extra` snippet), and Select again, **Done** in the bulk bar or Escape leaves it. The desktop table has the type icon in the Key cell, a short Updated time and empty Points cells.
+- **Filter rows (D4).** Labels are for screen readers from 800 px; first options name the field. `SavedFilters` is one menu with "Save current filters…" first.
+- **Board and backlog (P8, P9, S12, S13).** Under 800 px the sprint header has a More menu, backlog rows and sprint boxes have "⋯" menus, and under 640 px the Filters button leads the column tabs. The class `dots` (`styles/base.css`) draws a `ui/Menu` button as "⋯" and keeps its words as the accessible name.
+- **Audit log (P13, D8).** Under 800 px the fields sit in the Filters sheet; the key mark is compact and the event code of a labelled event shows only in the row's details.
+- **Epics.** The progress words leave out points when no ticket has any.

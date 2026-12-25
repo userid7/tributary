@@ -16,6 +16,7 @@ export const bulk = {
   confirmTrashYes: 'Move to trash',
   cancel: 'Cancel',
   clear: 'Clear',
+  done: 'Done',
   assignToMe: 'Assign to me',
   you: 'you',
   unassign: 'Unassign',

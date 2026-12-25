@@ -116,9 +116,9 @@
 
   .title {
     margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
     font-weight: 700;
   }
 
@@ -136,7 +136,25 @@
     color: var(--del-ink);
   }
 
+  /* The chosen value names itself on the desktop (DESIGN 7.1 D4). */
+  @media (min-width: 800px) {
+    .filter :global(.label) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
   @media (max-width: 639px) {
+    .title {
+      font-size: var(--t-h2);
+      line-height: var(--t-h2-lh);
+      letter-spacing: var(--t-h2-ls);
+    }
+
     .main {
       padding-left: var(--main-pad-x-mobile);
       padding-right: var(--main-pad-x-mobile);

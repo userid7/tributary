@@ -5,6 +5,7 @@
   import MenuItem from '../ui/MenuItem.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import { api } from '../app/api.js'
+  import { select } from '../app/selectMode.svelte.js'
   import { session } from '../app/session.svelte.js'
   import { bulkSet, bulkTrash, bulkUndo } from '../app/ticketBulk.js'
   import { fetchSprints } from '../app/ticketLookups.js'
@@ -28,9 +29,16 @@
   let confirming = $state(false)
   let open = $state({ status: false, assignee: false, sprint: false, priority: false })
 
-  // The select-all box of the table (the first box of the phone list): where focus goes once the bar is gone.
-  // It is looked up when needed because the list reloads after a change and the table is drawn again.
-  const focusList = () => document.querySelector('.pick input')?.focus()
+  // The select-all box of the table (on the phone, where the boxes show only in select mode, the Select
+  // button): where focus goes once the bar is gone. It is looked up when needed because the list reloads after
+  // a change and the table is drawn again.
+  const focusList = () => document.querySelector('.pick input, .select-mode button')?.focus()
+
+  // In select mode the last button is Done: it leaves the mode as well.
+  function done() {
+    select.on = false
+    onclear()
+  }
 
   $effect(() => {
     const base = `/api/spaces/${encodeURIComponent(spaceKey)}`
@@ -119,7 +127,7 @@
     {/each}
   </Menu>
   <Button variant="destructive" disabled={busy} onclick={() => (confirming = true)}>{t.trash}</Button>
-  <Button variant="ghost" onclick={onclear}>{t.clear}</Button>
+  <Button variant="ghost" onclick={done}>{select.on ? t.done : t.clear}</Button>
   {#if loadFailed}<p class="msg" role="alert">{t.loadFailed}</p>{/if}
   {#if message}<p class="msg" role="alert">{message}</p>{/if}
   {#if confirming}

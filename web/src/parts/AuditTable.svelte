@@ -50,6 +50,7 @@
               owner={row.actor.display_name || row.actor.username}
               isMe={Boolean(session.user?.username && row.actor.username === session.user.username)}
               client={row.actor.client ?? undefined}
+              compact
             />
           {/if}
         </span>
@@ -71,14 +72,16 @@
           <Icon name="chevron" size={12} />
         </span>
         <span class="event-copy">
-          {#if actionLabel(row.action) !== row.action}<span class="event-label">{actionLabel(row.action)}</span>{/if}
-          <span class="mono">{#each row.action.split(/(?<=[._])/) as part}{part}<wbr />{/each}</span>
+          {#if actionLabel(row.action) !== row.action}
+            <span class="event-label">{actionLabel(row.action)}</span>
+          {:else}
+            <span class="mono">{#each row.action.split(/(?<=[._])/) as part}{part}<wbr />{/each}</span>
+          {/if}
         </span>
       </button>
     {:else if col.key === 'space'}
       {#if row.space}
         <a class="space-link" href={`/s/${encodeURIComponent(row.space.key)}`}>{row.space.name || row.space.key}</a>
-        <span class="mono space-key">{row.space.key}</span>
       {:else}
         <span class="sr-only">{t.none}</span>
       {/if}
@@ -113,6 +116,12 @@
           <dt>{t.detail.time}</dt>
           <dd class="mono">{isoOf(row.at)}</dd>
         </div>
+        {#if actionLabel(row.action) !== row.action}
+          <div class="meta-item">
+            <dt>{t.detail.code}</dt>
+            <dd class="mono">{row.action}</dd>
+          </div>
+        {/if}
         {#if row.ip}
           <div class="meta-item">
             <dt>{t.detail.ip}</dt>
@@ -194,8 +203,7 @@
   }
 
   /* Text wraps at spaces. A word breaks only when it alone is wider than the column (a path, an id). */
-  .long,
-  .actor :global(.via) {
+  .long {
     display: inline-block;
     min-width: var(--audit-text-min);
     overflow-wrap: anywhere;
@@ -252,10 +260,6 @@
 
   .space-link:hover {
     text-decoration: underline;
-  }
-
-  .space-key {
-    display: block;
   }
 
   .target {

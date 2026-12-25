@@ -33,7 +33,7 @@
 
 <section class="panel">
   <h2>Backlog parts (DESIGN 5.25)</h2>
-  <p class="note">Sample content. The grip and the Move to menu show on hover and focus (always on touch); a row is one link to its ticket.</p>
+  <p class="note">Sample content. The grip and the Move to menu show on hover and focus. Under 800 px (and the grip on any touch screen) there is no grip, rows are two lines and the menus are "⋯" buttons.</p>
 
   <div class="group">
     <h3>BacklogRow: full (movable), plain, read-only, the spot a picked-up row left</h3>

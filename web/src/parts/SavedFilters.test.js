@@ -30,6 +30,11 @@ const openList = async () => {
   return screen.findByRole('list', { name: 'Your saved filters' })
 }
 
+const openSave = async () => {
+  await fireEvent.click(screen.getByRole('button', { name: 'Saved filters' }))
+  await fireEvent.click(await screen.findByRole('button', { name: 'Save current filters…' }))
+}
+
 describe('saved filters', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
@@ -40,7 +45,7 @@ describe('saved filters', () => {
   it('saves the list filters as they are under the typed name', async () => {
     stub((url, init) => (init?.method === 'POST' ? json(201, { filter: { id: 3, name: 'Open bugs', query: 'type=bug', created_at: 3 } }) : json(404, {})))
     show()
-    await fireEvent.click(screen.getByRole('button', { name: 'Save filter' }))
+    await openSave()
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save.disabled).toBe(true)
     await fireEvent.input(screen.getByLabelText('Filter name'), { target: { value: 'Open bugs' } })
@@ -50,12 +55,12 @@ describe('saved filters', () => {
     expect(screen.queryByLabelText('Filter name')).toBeNull()
   })
 
-  it('puts focus back on Save filter after a save, from Enter or from the Save button', async () => {
+  it('puts focus back on Saved filters after a save, from Enter or from the Save button', async () => {
     stub((url, init) => (init?.method === 'POST' ? json(201, { filter: { id: 3, name: 'Open bugs', query: 'type=bug', created_at: 3 } }) : json(404, {})))
     show()
-    const trigger = screen.getByRole('button', { name: 'Save filter' })
+    const trigger = screen.getByRole('button', { name: 'Saved filters' })
     for (const how of ['enter', 'button']) {
-      await fireEvent.click(trigger)
+      await openSave()
       const field = screen.getByLabelText('Filter name')
       await fireEvent.input(field, { target: { value: 'Open bugs' } })
       if (how === 'enter') await fireEvent.submit(field.closest('form'))
@@ -68,7 +73,7 @@ describe('saved filters', () => {
   it('shows the refusal, such as a name already used, and keeps the name', async () => {
     stub(() => json(422, { code: 'invalid', message: 'You already have a saved filter with this name.' }))
     show()
-    await fireEvent.click(screen.getByRole('button', { name: 'Save filter' }))
+    await openSave()
     await fireEvent.input(screen.getByLabelText('Filter name'), { target: { value: 'Done' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect((await screen.findByRole('alert')).textContent).toContain('already have a saved filter')

@@ -16,6 +16,12 @@
     display: none;
     gap: var(--s-2);
     overflow-x: auto;
+    /* No visible scrollbar (DESIGN 7.1 S11): the cut-off last tab is the cue. */
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .tab {
@@ -46,6 +52,10 @@
   @media (max-width: 639px) {
     .tabs {
       display: flex;
+      flex: 1;
+      min-width: 0;
+      /* Room for the focus ring inside the scroll box. */
+      padding: var(--s-1);
     }
   }
 </style>

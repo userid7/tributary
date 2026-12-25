@@ -1,7 +1,6 @@
 // Saved filters of the ticket list (SPEC 17.6f, DESIGN 5.25). Loaded with the filter row, after the first paint.
 export const saved = {
-  save: 'Save filter',
-  saveLabel: 'Save this filter',
+  save: 'Save current filters…',
   name: 'Filter name',
   nameHint: 'Saves the filters and the sort as they are now, for you only.',
   saveSubmit: 'Save',
@@ -13,7 +12,7 @@ export const saved = {
   loading: 'Loading your filters...',
   loadFailed: 'Could not load your saved filters.',
   retry: 'Try again',
-  empty: 'No saved filters yet. Set the filters you want, then choose Save filter.',
+  empty: 'No saved filters yet.',
   open: 'Open',
   rename: 'Rename',
   renameSubmit: 'Save name',

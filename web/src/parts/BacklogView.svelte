@@ -65,7 +65,8 @@
       const id = focusStarted
       focusStarted = null
       await tick()
-      document.querySelector(`[data-drop="${id}"] header > button:last-of-type`)?.focus()
+      // On a phone the button sits in the box's "⋯" menu, so focus goes to the menu's button.
+      document.querySelector(`[data-drop="${id}"] header > button:last-of-type, [data-drop="${id}"] header .dots button`)?.focus()
     }
   }
 
