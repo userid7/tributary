@@ -42,6 +42,9 @@ const page = (over = {}) => ({
   ...over,
 })
 
+// The page actions live in the More menu (DESIGN 7.1 D2).
+const openMore = async () => fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+
 describe('relativeTime', () => {
   it('words the distance', () => {
     expect(relativeTime(0, 7200)).toBe('2 hours ago')
@@ -75,17 +78,17 @@ describe('Page view', () => {
   it('editors get a New page link under this page; viewers get no controls', async () => {
     as(() => json(200, { page: page() }))
     const { unmount } = render(App)
-    // The title row's actions are a lazy part; the sidebar has its own New page link, so find ours by its address.
-    expect(await screen.findByRole('button', { name: 'Move to' })).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'New page' }).some((a) => a.getAttribute('href') === '/s/eng/new?parent=7')).toBe(true)
-    expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy()
+    await openMore()
+    expect(screen.getByRole('menuitem', { name: 'Move to' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'New page' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeTruthy()
     unmount()
     as(() => json(200, { page: page({ role: 'viewer' }) }))
     render(App)
-    await screen.findByRole('heading', { name: 'Deploys' })
-    expect(screen.queryByRole('link', { name: 'New page' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Move to' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull()
+    await openMore()
+    expect(screen.queryByRole('menuitem', { name: 'New page' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Move to' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Move to trash' })).toBeNull()
   })
 
   it('Move to trash confirms with child count, deletes, refreshes tree, and returns to parent or space home', async () => {
@@ -123,7 +126,8 @@ describe('Page view', () => {
     await screen.findByRole('heading', { name: 'Deploys' })
     await waitFor(() => expect(treeCalls).toBe(1))
 
-    await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }))
+    await openMore()
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }))
     const dialog = await screen.findByRole('dialog', { name: 'Move to trash' })
     expect(within(dialog).getByText(/and 2 child pages to the trash/)).toBeTruthy()
 
@@ -131,7 +135,8 @@ describe('Page view', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(deleteCalls).toBe(0)
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }))
+    await openMore()
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }))
     const dialog2 = await screen.findByRole('dialog', { name: 'Move to trash' })
     await fireEvent.click(within(dialog2).getByRole('button', { name: 'Move to trash' }))
 
@@ -177,9 +182,8 @@ describe('Page view', () => {
 
     render(App)
     await screen.findByRole('heading', { name: 'Deploys' })
-    const moveBtn = await screen.findByRole('button', { name: 'Move to' })
-    moveBtn.focus()
-    await fireEvent.click(moveBtn)
+    await openMore()
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Move page' })
     expect(within(dialog).getByRole('radio', { name: 'Deploys' }).disabled).toBe(true)

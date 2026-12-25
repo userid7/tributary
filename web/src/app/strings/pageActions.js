@@ -11,5 +11,6 @@ export const actions = {
   print: 'Print or save as PDF',
   printLine: (version, at) =>
     `Version ${version}, last updated ${new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`,
-  commentOnSelection: 'Comment on selection (Ctrl+Alt+M)',
+  commentOnSelection: 'Comment on selection',
+  commentShortcut: '(Ctrl+Alt+M)',
 }

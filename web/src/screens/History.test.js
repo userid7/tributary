@@ -74,12 +74,12 @@ describe('Page view History action', () => {
     visit('/s/eng/p/7-deploys')
   })
 
-  it('shows a History ghost link for viewers and editors alike', async () => {
+  it('offers History in the More menu to viewers and editors alike', async () => {
     as((url) => url === '/api/spaces/eng/pages/7' && json(200, { page: page({ role: 'viewer' }) }))
     render(App)
-    const link = await screen.findByRole('link', { name: 'History' })
-    expect(link.getAttribute('href')).toBe('/s/eng/p/7-deploys/history')
-    expect(link.getAttribute('data-variant')).toBe('ghost')
+    await fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'History' }))
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys/history'))
   })
 })
 

@@ -471,6 +471,21 @@
     overflow-wrap: anywhere;
   }
 
+  /* Watch, More and Edit page stay beside the title; a long title wraps instead (DESIGN 7.1 D2). */
+  @media (min-width: 800px) {
+    .title-row {
+      flex-wrap: nowrap;
+    }
+
+    .title {
+      min-width: 0;
+    }
+
+    .title-actions {
+      flex: none;
+    }
+  }
+
   @media (max-width: 1179px) {
     .page-layout[data-has-rail='true'] {
       grid-template-columns: minmax(0, var(--content-max));
