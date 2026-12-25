@@ -99,6 +99,7 @@ describe('Edit page drafts', () => {
     expect(put).toMatchObject({ title: 'Draft title', base_version: 3 })
     expect(put.markdown.trim()).toBe('Draft body')
     await waitFor(() => expect(draft()).toBeNull())
+    await waitFor(() => expect(location.pathname).toBe('/s/eng/p/7-deploys')) // the move follows the save; not into the next test
   })
 
   it('a restored draft on an older version goes to the conflict screen, not over the other save', async () => {

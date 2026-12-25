@@ -160,6 +160,7 @@
       const p = res.data.page
       invalidateTree(params.key)
       go(`${base}/p/${p.id}-${p.slug}`)
+      import('../app/afterSave.js').then((m) => m.created(p.title))
     } else if (res.status === 422) {
       titleError = res.message
     } else {
