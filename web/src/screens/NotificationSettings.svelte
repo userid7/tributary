@@ -77,13 +77,6 @@
     max-width: var(--content-max);
   }
 
-  .heading {
-    margin: 0;
-    font-size: var(--t-h3);
-    line-height: var(--t-h3-lh);
-    font-weight: 600;
-  }
-
   .intro {
     margin: 0;
     color: var(--ink-muted);

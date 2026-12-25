@@ -114,14 +114,6 @@
     color: var(--action);
   }
 
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-  }
-
   .filter {
     max-width: 14rem;
   }
@@ -145,14 +137,6 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .title {
-      font-size: var(--t-h2);
-      line-height: var(--t-h2-lh);
-      letter-spacing: var(--t-h2-ls);
     }
   }
 </style>

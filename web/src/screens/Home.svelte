@@ -256,6 +256,7 @@
     margin: 0;
     font-size: var(--t-h3);
     line-height: var(--t-h3-lh);
+    letter-spacing: normal;
     font-weight: 600;
   }
 

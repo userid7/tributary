@@ -16,6 +16,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* One title size for every screen (DESIGN 4.3, S14). Page text and the sign-in column keep their own. */
+h1 {
+  margin: 0;
+  font-size: var(--t-h2);
+  line-height: var(--t-h2-lh);
+  letter-spacing: var(--t-h2-ls);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  h1 {
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
+  }
+}
+
 code,
 pre,
 kbd,

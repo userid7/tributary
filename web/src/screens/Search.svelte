@@ -172,12 +172,4 @@
     gap: var(--block-gap);
     max-width: var(--content-max);
   }
-
-  .heading {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 700;
-  }
 </style>

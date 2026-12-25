@@ -106,14 +106,6 @@
     gap: var(--s-3);
   }
 
-  .heading {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 600;
-  }
-
   .group-link {
     font-weight: 600;
     text-decoration: none;

@@ -206,13 +206,4 @@
   .diff-screen > :global(nav) {
     margin-bottom: calc(var(--group-gap) - var(--block-gap));
   }
-
-  .title {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
 </style>

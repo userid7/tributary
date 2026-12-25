@@ -219,15 +219,6 @@
     gap: var(--s-2);
   }
 
-  .title {
-    margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-
   .more {
     display: flex;
     justify-content: flex-start;

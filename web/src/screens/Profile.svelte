@@ -134,14 +134,6 @@
     gap: var(--block-gap);
   }
 
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-  }
-
   .subheading {
     margin: 0;
     font-size: var(--t-h3);
@@ -171,13 +163,5 @@
 
   .note {
     margin: 0;
-  }
-
-  @media (max-width: 639px) {
-    .title {
-      font-size: var(--t-h2);
-      line-height: var(--t-h2-lh);
-      letter-spacing: var(--t-h2-ls);
-    }
   }
 </style>

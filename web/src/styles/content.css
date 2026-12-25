@@ -33,7 +33,7 @@
 }
 
 .content h2 {
-  margin: calc(var(--s-6) + var(--s-2)) 0 var(--s-3);
+  margin: var(--s-6) 0 var(--s-3);
   font-size: var(--t-h2);
   line-height: var(--t-h2-lh);
   letter-spacing: var(--t-h2-ls);
@@ -41,14 +41,14 @@
 }
 
 .content h3 {
-  margin: var(--s-6) 0 var(--s-2);
+  margin: var(--s-5) 0 var(--s-2);
   font-size: var(--t-h3);
   line-height: var(--t-h3-lh);
   font-weight: 700;
 }
 
 .content h4 {
-  margin: var(--s-5) 0 var(--s-2);
+  margin: var(--s-4) 0 var(--s-2);
   font-size: var(--t-h4);
   line-height: var(--t-h4-lh);
   font-weight: 700;

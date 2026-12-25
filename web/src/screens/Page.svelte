@@ -471,16 +471,6 @@
     gap: var(--s-2);
   }
 
-
-  .title {
-    margin: 0;
-    font-size: var(--t-title);
-    line-height: var(--t-title-lh);
-    letter-spacing: var(--t-title-ls);
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-
   /* Watch, More and Edit page stay beside the title; a long title wraps instead (DESIGN 7.1 D2). */
   @media (min-width: 800px) {
     .title-row {

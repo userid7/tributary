@@ -139,13 +139,6 @@
     min-height: var(--btn-h);
   }
 
-  .heading {
-    margin: 0;
-    font-size: var(--t-h3);
-    line-height: var(--t-h3-lh);
-    font-weight: 600;
-  }
-
   .intro,
   .end {
     margin: 0;
