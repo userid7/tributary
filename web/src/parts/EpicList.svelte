@@ -83,7 +83,6 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: var(--s-3);
-    max-width: var(--content-max);
   }
 
   .meter > :global(:first-child) {
