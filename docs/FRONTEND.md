@@ -799,3 +799,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 ### Built (personal modes)
 
 - **No-login mode (TRIB-93).** `session.noLogin` comes from `no_login` in `GET /api/me`. `HeaderMenu` drops Log out and points Administration at Spaces; `AdminShell` drops Users and Groups (their routes show Not found); Profile swaps the password form for one line; `ApiKeysPanel` has a `no_login` state (the `trib user create-key` command, no request to `/api/me/tokens`), and Connect an agent shows the same command. Tests: `app/noLogin.test.js`.
+
+### Built (gate sweep: ticket screen)
+
+- **Focus after an action.** `FieldRow` gives its button the focus back when its editor closes and nothing else took it; an editor still loading its list holds the focus until its first control is there. `TicketFields` sends the focus to More fields when a cleared row folds away. `TicketLinks` moves it to the next Remove, then the previous, then the heading. `WatchButton` takes it back after its busy state (page view too).
+- **Next action.** A saved field or changed link clears the toast on screen (`Ticket.svelte`); Watch replaces it with its own.
+- **Sub-tasks.** `createTicket(space, body, stay)` calls `stay(data, strings)` instead of opening the ticket; the ticket screen passes it for sub-tasks.
+- **Activity.** `ticketActivity.js` writes due dates with `showValue('date')` and assignees by display name (`namesFor`: the people on screen, then the people lookup).
+- **Ticket history** breadcrumb is space, Tickets, key, History.

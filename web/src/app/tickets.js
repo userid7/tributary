@@ -64,13 +64,19 @@ export function watchCreateKey(open) {
   return () => window.removeEventListener('keydown', onKey)
 }
 
-/** POST a new ticket; on success a toast names it and the ticket opens. Answers { ok, message? }. */
-export async function createTicket(spaceKey, body) {
+/**
+ * POST a new ticket; on success a toast names it and the ticket opens. With `stay(data, strings)` the
+ * caller stays where it is and says so itself. Answers { ok, message? }.
+ */
+export async function createTicket(spaceKey, body, stay = undefined) {
   const res = await api.post(`/api/spaces/${encodeURIComponent(spaceKey)}/tickets`, body)
   if (!res.ok) return { ok: false, message: res.status === 0 || res.status >= 500 ? undefined : res.message }
   const { ticket } = res.data
   const { create } = await import('./strings/ticketCreate.js')
-  pushToast({ message: create.created(ticket.key) })
-  go(ticketPath(spaceKey, ticket.number))
+  if (stay) stay(res.data, create) // not awaited: the dialog closes first
+  else {
+    pushToast({ message: create.created(ticket.key) })
+    go(ticketPath(spaceKey, ticket.number))
+  }
   return { ok: true }
 }

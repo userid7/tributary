@@ -43,6 +43,7 @@ export const activity = {
   loading: 'Loading the activity…',
   empty: 'No activity yet.',
   showAll: (n) => `Show all activity (${n})`,
+  showLess: 'Show less',
   error: "Couldn't load the whole activity. The field changes are shown.",
   created: 'created this ticket',
   edited: (version) => `edited the text (v${version})`,

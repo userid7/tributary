@@ -4,7 +4,7 @@ import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
 import { clearTreeCache } from '../app/spaceTree.svelte.js'
-import { clearToasts } from '../ui/toast.svelte.js'
+import { clearToasts, pushToast } from '../ui/toast.svelte.js'
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -525,5 +525,129 @@ describe('Page view of a ticket', () => {
     expect(location.pathname).toBe('/s/eng/t/42')
     // the page view starts a lazy import of its Watch button; let it land before the test ends
     await new Promise((r) => setTimeout(r, 500))
+  })
+})
+
+describe('Ticket view: focus and the next action (gate sweep)', () => {
+  beforeEach(() => {
+    clearTreeCache()
+    clearToasts()
+    document.body.innerHTML = ''
+  })
+
+  // A server that keeps what it is sent, the way the fields read it back.
+  const keeping = (over = {}) => {
+    let ticket = body('editor', over).ticket
+    const answer = () => json(200, { ...body(), ticket })
+    return {
+      ticket: answer,
+      patch: (b) => {
+        ticket = { ...ticket, ...b }
+        if (b.sprint_id !== undefined) Object.assign(ticket, { sprint: b.sprint_id, sprint_name: b.sprint_id && 'Sprint 15' })
+        if (b.assignee !== undefined) ticket.assignee = b.assignee && { username: b.assignee, display_name: 'Bob' }
+        return answer()
+      },
+    }
+  }
+  const press = async (name) => fireEvent.click(await screen.findByRole('button', { name }))
+  const focusOn = (name) => waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name })))
+  const enter = async (label, value) => {
+    const input = screen.getByLabelText(label)
+    await fireEvent.input(input, { target: { value } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+  }
+
+  it('a saved field gets the focus back: priority, assignee, sprint, points, labels and due', async () => {
+    open(keeping({ due: '2026-01-05' }))
+    const edits = [
+      ['Edit priority', async () => fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'low' } })],
+      ['Edit assignee', async () => press('Assign to me')],
+      ['Edit sprint', async () => fireEvent.change(await screen.findByLabelText('Sprint'), { target: { value: '4' } })],
+      ['Edit points', () => enter('Points', '5')],
+      ['Edit labels', () => enter('Labels', 'web')],
+      ['Edit due', () => enter('Due', '2026-02-06')],
+    ]
+    for (const [n, [name, edit]] of edits.entries()) {
+      await press(name)
+      await edit()
+      await waitFor(() => expect(patches).toHaveLength(n + 1))
+      await focusOn(name)
+    }
+  })
+
+  it('a cleared field that folds away leaves the focus on More fields', async () => {
+    open(keeping())
+    await press('Edit points')
+    await enter('Points', '')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit points' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More fields/ })))
+  })
+
+  it('Edit sprint focuses the select once the sprints are there', async () => {
+    open()
+    await press('Edit sprint')
+    const select = await screen.findByLabelText('Sprint')
+    await waitFor(() => expect(document.activeElement).toBe(select))
+  })
+
+  it('a field edit ends the toast on screen', async () => {
+    open(keeping())
+    await screen.findByRole('button', { name: 'Edit priority' })
+    pushToast({ message: 'Created ENG-42.' })
+    await screen.findByText('Created ENG-42.')
+    await press('Edit priority')
+    await fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'low' } })
+    await waitFor(() => expect(screen.queryByText('Created ENG-42.')).toBeNull())
+  })
+
+  it('activity shows dates as the due field does and people by their names', async () => {
+    const events = [
+      { id: 1, at: now - 30, actor: null, via: null, field: 'due', old: null, new: '2026-12-20' },
+      { id: 2, at: now - 20, actor: null, via: null, field: 'assignee', old: 'rina', new: 'sam' },
+      { id: 3, at: now - 10, actor: null, via: null, field: 'assignee', old: 'sam', new: 'ghost' },
+    ]
+    open({ ticket: () => json(200, { ...body(), events }) })
+    const activity = await screen.findByRole('region', { name: 'Activity' })
+    await waitFor(() => {
+      const text = activity.textContent.replace(/\s+/g, ' ')
+      expect(text).toContain('set due date to Dec 20, 2026')
+      expect(text).toContain('changed assignee from Rina Putri to Sam Lee')
+      expect(text).toContain('changed assignee from Sam Lee to ghost')
+    })
+  })
+
+  it('Show all activity turns into Show less, collapses again and keeps the focus', async () => {
+    open()
+    const activity = await screen.findByRole('region', { name: 'Activity' })
+    const more = await within(activity).findByRole('button', { name: 'Show all activity (4)' })
+    more.focus()
+    await fireEvent.click(more)
+    expect(more.textContent.trim()).toBe('Show less')
+    expect(document.activeElement).toBe(more)
+    await fireEvent.click(more)
+    expect(within(activity).getAllByRole('listitem')).toHaveLength(3)
+    expect(document.activeElement).toBe(more)
+  })
+
+  it('Add sub-task stays on the parent, focuses the new row and offers to open it', async () => {
+    let made = false
+    const sub = { id: 300, key: 'ENG-44', title: 'Write the test', type: 'subtask', status: statuses[0] }
+    open({
+      ticket: () => json(200, body('editor', made ? { subtasks: [sub] } : { subtasks: [] })),
+      extra: (url, init) => {
+        if (url !== '/api/spaces/eng/tickets' || init?.method !== 'POST') return undefined
+        made = true
+        return json(201, { page: { id: 300, title: sub.title }, ticket: { ...sub, number: 44 }, events: [] })
+      },
+    })
+    await press('Add sub-task')
+    const dialog = await screen.findByRole('dialog', { name: 'Add a sub-task to ENG-42' })
+    await fireEvent.input(within(dialog).getByLabelText(/^Title/), { target: { value: sub.title } })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Create ticket' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Write the test' })))
+    expect(location.pathname).toBe('/s/eng/t/42')
+    expect(screen.getByText('Created ENG-44.')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Open ENG-44' }))
+    expect(location.pathname).toBe('/s/eng/t/44')
   })
 })
