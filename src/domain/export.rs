@@ -8,12 +8,13 @@ use serde_json::json;
 
 use crate::domain::attachments::encode_filename;
 use crate::domain::auth::Client;
+use crate::domain::comments::CommentAnchor;
 use crate::domain::spaces::{self, Role};
 use crate::domain::tickets::sprints::date_from_days;
 use crate::domain::users::Actor;
-use crate::domain::{Error, PageId, Result, UserId};
+use crate::domain::{CommentId, Error, PageId, Result, UserId};
 use crate::store::{
-    LinkKind, NewAuditEvent, Space, TicketQuery, TicketSort, TicketSummary, TreeNode, Tx,
+    Comment, LinkKind, NewAuditEvent, Space, TicketQuery, TicketSort, TicketSummary, TreeNode, Tx,
 };
 
 pub enum Content {
@@ -147,6 +148,76 @@ fn link_lists(tx: &mut dyn Tx, plan: &Plan, page: PageId) -> Result<Vec<(&'stati
     Ok(out)
 }
 
+/// The text with its comments section under it, a blank line apart. No section, the text as it is.
+fn with_comments(body: &str, section: &str) -> String {
+    if section.is_empty() {
+        body.to_string()
+    } else {
+        format!("{}\n\n{section}", body.trim_end())
+    }
+}
+
+/// `2026-12-25 10:30` in UTC.
+fn minute(ts: i64) -> String {
+    let (day, secs) = (ts.div_euclid(86_400), ts.rem_euclid(86_400));
+    format!(
+        "{} {:02}:{:02}",
+        date_from_days(day),
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
+/// The "## Comments" section a note ends with, or nothing when the page has no comments: each
+/// comment as "**Name**, date UTC" (", resolved" when it is), the text it is on as a quote, then
+/// its Markdown; replies follow their parent as "Reply from **Name**, date UTC". Oldest first.
+fn comments_section(tx: &mut dyn Tx, plan: &Plan, page: PageId, depth: usize) -> Result<String> {
+    let live: Vec<Comment> = tx
+        .comments(page)?
+        .into_iter()
+        .filter(|c| c.deleted_at.is_none())
+        .collect();
+    let ids: HashSet<CommentId> = live.iter().map(|c| c.id).collect();
+    let block = |c: &Comment| {
+        let who = format!(
+            "**{}**, {} UTC",
+            c.author_display_name,
+            minute(c.created_at)
+        );
+        let head = match (c.parent_id, c.resolved_at) {
+            (Some(_), _) => format!("Reply from {who}"),
+            (None, Some(_)) => format!("{who}, resolved"),
+            (None, None) => who,
+        };
+        let quote = c
+            .anchor
+            .as_deref()
+            .and_then(CommentAnchor::from_json)
+            .map(|a| format!("> {}\n\n", a.quote))
+            .unwrap_or_default();
+        let text = rewrite(c.body.trim_end(), depth, &plan.files.by_sha, &plan.renames);
+        format!("{head}\n\n{quote}{text}")
+    };
+    let mut blocks = Vec::new();
+    // A reply whose parent was deleted still shows, in its place by date.
+    for top in live
+        .iter()
+        .filter(|c| c.parent_id.is_none_or(|p| !ids.contains(&p)))
+    {
+        blocks.push(block(top));
+        blocks.extend(
+            live.iter()
+                .filter(|r| r.parent_id == Some(top.id))
+                .map(block),
+        );
+    }
+    Ok(if blocks.is_empty() {
+        String::new()
+    } else {
+        format!("## Comments\n\n{}\n", blocks.join("\n\n"))
+    })
+}
+
 /// The whole note of ticket `i` of the plan: front matter and text. The export and the ticket
 /// download both write it.
 fn ticket_note(tx: &mut dyn Tx, plan: &Plan, i: usize) -> Result<String> {
@@ -182,7 +253,12 @@ fn ticket_note(tx: &mut dyn Tx, plan: &Plan, i: usize) -> Result<String> {
     );
     head.extend(link_lists(tx, plan, t.page_id)?);
     let body = rewrite(&page.body, 1, &plan.files.by_sha, &plan.renames);
-    Ok(format!("{}{body}", front_matter(&head)))
+    let comments = comments_section(tx, plan, t.page_id, 1)?;
+    Ok(format!(
+        "{}{}",
+        front_matter(&head),
+        with_comments(&body, &comments)
+    ))
 }
 
 /// Space admins and site admins (and the command line). Audits `space.exported`, so it needs a
@@ -221,9 +297,14 @@ pub fn export_space(
         ];
         head.extend(author.map(|a| ("author", quote(&a))));
         let body = rewrite(&page.body, *depth, &plan.files.by_sha, &plan.renames);
+        let comments = comments_section(tx, &plan, *id, *depth)?;
         entries.push(Entry {
             path: path.clone(),
-            content: Content::Text(format!("{}{body}", front_matter(&head))),
+            content: Content::Text(format!(
+                "{}{}",
+                front_matter(&head),
+                with_comments(&body, &comments)
+            )),
         });
     }
     for (i, (_, stem)) in plan.names.iter().enumerate() {
@@ -769,6 +850,140 @@ mod tests {
             );
             // No link, no list.
             assert!(!text(&export, "tickets/ENG-1 T1.md").contains("ENG-8"));
+        });
+    }
+
+    #[test]
+    fn notes_end_with_their_comments_oldest_first_replies_under_their_parent() {
+        use crate::domain::comments::{
+            anchor_for_quote, create_comment, create_comment_on, delete_comment, resolve_comment,
+        };
+        block_on(async {
+            let w = world().await;
+            let (a, c, b) = (w.alice.clone(), w.carol.clone(), w.bob.clone());
+            let export =
+                w.db.write(move |tx| {
+                    let notes = create_page(
+                        tx,
+                        &c,
+                        "eng",
+                        None,
+                        "Notes",
+                        "Alpha beta gamma",
+                        "",
+                        &web(),
+                        10,
+                    )?
+                    .page;
+                    create_page(
+                        tx,
+                        &c,
+                        "eng",
+                        None,
+                        "Quiet",
+                        "no comments here",
+                        "",
+                        &web(),
+                        10,
+                    )?;
+                    set_settings(tx, &a, "eng", Some(true), None, &web(), 11)?;
+                    let ticket = create_ticket(
+                        tx,
+                        &c,
+                        "eng",
+                        NewTicket {
+                            title: "Fix it".into(),
+                            ..Default::default()
+                        },
+                        &web(),
+                        12,
+                    )?;
+                    let anchor = anchor_for_quote(&notes.body, "beta")?;
+                    let first = create_comment_on(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "first **bold**",
+                        Some(anchor),
+                        &web(),
+                        1_798_194_642,
+                    )?;
+                    create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "second",
+                        &web(),
+                        1_798_196_000,
+                    )?;
+                    create_comment(
+                        tx,
+                        &b,
+                        "eng",
+                        notes.id,
+                        Some(first.id),
+                        "reply text",
+                        &web(),
+                        1_798_198_242,
+                    )?;
+                    let gone = create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        None,
+                        "deleted",
+                        &web(),
+                        1_798_199_000,
+                    )?;
+                    delete_comment(tx, &c, "eng", notes.id, gone.id, &web(), 1_798_199_100)?;
+                    resolve_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        notes.id,
+                        first.id,
+                        true,
+                        &web(),
+                        1_798_200_000,
+                    )?;
+                    create_comment(
+                        tx,
+                        &c,
+                        "eng",
+                        ticket.page.page.id,
+                        None,
+                        "on the ticket",
+                        &web(),
+                        1_798_194_642,
+                    )?;
+                    export_space(tx, Actor::User(&a), "eng", &web(), 2_000_000_000)
+                })
+                .await
+                .unwrap();
+
+            let notes = text(&export, "Notes.md");
+            assert!(
+                notes.ends_with(
+                    "Alpha beta gamma\n\n## Comments\n\n\
+                     **carol**, 2026-12-25 10:30 UTC, resolved\n\n> beta\n\nfirst **bold**\n\n\
+                     Reply from **bob**, 2026-12-25 11:30 UTC\n\nreply text\n\n\
+                     **carol**, 2026-12-25 10:53 UTC\n\nsecond\n"
+                ),
+                "{notes}"
+            );
+            assert!(!text(&export, "Quiet.md").contains("## Comments"));
+            let ticket = text(&export, "tickets/ENG-1 Fix it.md");
+            assert!(
+                ticket.ends_with(
+                    "\n\n## Comments\n\n**carol**, 2026-12-25 10:30 UTC\n\non the ticket\n"
+                ),
+                "{ticket}"
+            );
         });
     }
 

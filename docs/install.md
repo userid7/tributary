@@ -200,4 +200,4 @@ As on Linux, an older binary cannot read a newer database: to go back, put the o
 
 ## Take your content with you
 
-Any space admin can download a space from **Space settings, Export space**: a zip of every page and ticket as Markdown, with attachments, that opens as an Obsidian vault. On the server, `trib export obsidian <space-key> <dir>` writes the same vault into a new folder. This is an export of one space's content, not a backup: it leaves out users, roles, history, comments and the trash. Use `trib backup` for backups.
+Any space admin can download a space from **Space settings, Export space**: a zip of every page and ticket as Markdown, with attachments, that opens as an Obsidian vault. On the server, `trib export obsidian <space-key> <dir>` writes the same vault into a new folder. The export carries each note's ticket links and comments, but not history, users, roles or the trash: it is a way out, not a backup. Use `trib backup` for a full copy.
