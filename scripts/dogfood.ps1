@@ -2,7 +2,7 @@
 Runs the Tributary instance we use to develop Tributary (tickets and a mirror of the docs).
 The binary and data live in %LOCALAPPDATA%\Tributary, apart from the repo, so a dev build never locks or replaces it.
 
-  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 start     # start in the background on http://127.0.0.1:8080
+  powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 start     # start in the background on 0.0.0.0:8080 (http://<LAN IP>:8080)
   powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 stop
   powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 backup    # stop, copy the data folder into %LOCALAPPDATA%\Tributary\backups\<time>, start again
   powershell -ExecutionPolicy Bypass -File scripts/dogfood.ps1 upgrade   # stop, backup, copy target\release\trib.exe in, start (migrations run on start)
@@ -13,8 +13,12 @@ $ErrorActionPreference = 'Stop'
 $Home_ = Join-Path $env:LOCALAPPDATA 'Tributary'
 $Exe = Join-Path $Home_ 'trib.exe'
 $env:TRIB_DATA_DIR = Join-Path $Home_ 'data'
-$env:TRIB_BIND = '127.0.0.1:8080'
-$env:TRIB_BASE_URL = 'http://127.0.0.1:8080'
+# Reachable from the LAN (owner's choice, 2026-12-25). The base URL is this PC's LAN address, found at each start because
+# DHCP can change it: browsers elsewhere send it as Origin. 127.0.0.1 keeps working (same-origin, and MCP allows loopback).
+$env:TRIB_BIND = '0.0.0.0:8080'
+$lan = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+    Select-Object -First 1).IPv4Address.IPAddress
+$env:TRIB_BASE_URL = if ($lan) { "http://${lan}:8080" } else { 'http://127.0.0.1:8080' }
 
 function Get-Server { Get-Process trib -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } }
 
