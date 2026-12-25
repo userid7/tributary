@@ -215,6 +215,34 @@ pub fn router_with_mode(
         blobs,
         max_upload_bytes: files.max_upload_bytes,
     };
+    // Every route that can make an account, a password or a sign-in link.
+    let account_admin = Router::new()
+        .route("/admin/users", get(users::list).post(users::create))
+        .route("/admin/users/{username}", get(users::detail))
+        .route(
+            "/admin/users/{username}/reset-password",
+            post(users::reset_password),
+        )
+        .route(
+            "/admin/users/{username}/sign-in-link",
+            post(users::sign_in_link),
+        )
+        .route(
+            "/admin/users/{username}/deactivate",
+            post(users::deactivate),
+        )
+        .route(
+            "/admin/users/{username}/reactivate",
+            post(users::reactivate),
+        )
+        .route(
+            "/admin/users/{username}/site-admin",
+            put(users::set_site_admin),
+        )
+        .route_layer(axum::middleware::from_extractor_with_state::<
+            auth::AccountAdmin,
+            _,
+        >(state.clone()));
     let api = Router::new()
         .route("/health", get(health))
         .route("/login", post(auth::login))
@@ -410,28 +438,7 @@ pub fn router_with_mode(
             axum::routing::delete(pages::purge),
         )
         .route("/people", get(users::people))
-        .route("/admin/users", get(users::list).post(users::create))
-        .route("/admin/users/{username}", get(users::detail))
-        .route(
-            "/admin/users/{username}/reset-password",
-            post(users::reset_password),
-        )
-        .route(
-            "/admin/users/{username}/sign-in-link",
-            post(users::sign_in_link),
-        )
-        .route(
-            "/admin/users/{username}/deactivate",
-            post(users::deactivate),
-        )
-        .route(
-            "/admin/users/{username}/reactivate",
-            post(users::reactivate),
-        )
-        .route(
-            "/admin/users/{username}/site-admin",
-            put(users::set_site_admin),
-        )
+        .merge(account_admin)
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state.clone());

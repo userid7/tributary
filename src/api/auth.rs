@@ -162,13 +162,40 @@ impl FromRequestParts<AppState> for SessionUser {
                 "API keys can't make or revoke keys. Do that in the browser.",
             ));
         }
-        let AuthUser(user) = AuthUser::from_request_parts(parts, st).await?;
-        if parts.extensions.get::<NoLogin>().is_some() {
-            return Err(session_required(
-                "Without sign-in, keys can't be made or revoked here. Run trib user create-key on this machine.",
-            ));
-        }
-        Ok(SessionUser(user))
+        signed_in(
+            parts,
+            st,
+            "Without sign-in, keys can't be made or revoked here. Run trib user create-key on this machine.",
+        )
+        .await
+        .map(SessionUser)
+    }
+}
+
+/// The user of a real session or key, never the owner of a request without sign-in.
+async fn signed_in(parts: &mut Parts, st: &AppState, refusal: &str) -> Result<User, Response> {
+    let AuthUser(user) = AuthUser::from_request_parts(parts, st).await?;
+    if parts.extensions.get::<NoLogin>().is_some() {
+        return Err(session_required(refusal));
+    }
+    Ok(user)
+}
+
+/// Guards the routes that make accounts, passwords and sign-in links: they would outlive
+/// `--no-login`. A route layer, so no handler checks it.
+pub struct AccountAdmin;
+
+impl FromRequestParts<AppState> for AccountAdmin {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        signed_in(
+            parts,
+            st,
+            "Without sign-in, accounts can't be managed here. Use trib user on this machine.",
+        )
+        .await
+        .map(|_| AccountAdmin)
     }
 }
 

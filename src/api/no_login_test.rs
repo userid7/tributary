@@ -191,3 +191,64 @@ async fn keys_cannot_be_made_and_cross_site_writes_are_still_refused() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{origin}");
     }
 }
+
+#[tokio::test]
+async fn accounts_and_sign_in_links_need_a_real_session_or_key() {
+    let (app, db) = app().await;
+    const PW: &str = "correct horse battery";
+    db.write(|tx| {
+        crate::domain::auth::create_user(tx, "alice", "Alice", PW, true, 2)?;
+        crate::domain::auth::create_user(tx, "bob", "Bob", PW, false, 2).map(|_| ())
+    })
+    .await
+    .unwrap();
+    let new = json!({ "username": "carol", "display_name": "Carol", "site_admin": true });
+    let routes = [
+        ("GET", "/api/admin/users", None),
+        ("POST", "/api/admin/users", Some(new)),
+        ("GET", "/api/admin/users/bob", None),
+        ("POST", "/api/admin/users/bob/reset-password", None),
+        ("POST", "/api/admin/users/bob/sign-in-link", None),
+        ("POST", "/api/admin/users/bob/deactivate", None),
+        ("POST", "/api/admin/users/bob/reactivate", None),
+        (
+            "PUT",
+            "/api/admin/users/bob/site-admin",
+            Some(json!({ "site_admin": true })),
+        ),
+    ];
+    for (method, path, body) in &routes {
+        let (s, res) = call(&app, method, path, &[], body.clone()).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{method} {path}");
+        assert_eq!(res["code"], "session_required", "{method} {path}");
+    }
+
+    let req = Request::post("/api/login")
+        .header(header::HOST, HOST)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "username": "alice", "password": PW }).to_string(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_string();
+    let key = db
+        .write(|tx| crate::domain::tokens::create_token_for(tx, "alice", "script", 3))
+        .await
+        .unwrap()
+        .1;
+    let bearer = format!("Bearer {key}");
+    for auth in [
+        ("cookie", cookie.as_str()),
+        ("authorization", bearer.as_str()),
+    ] {
+        let (s, _) = call(&app, "GET", "/api/admin/users", &[auth], None).await;
+        assert_eq!(s, StatusCode::OK, "{auth:?}");
+    }
+    let session = [("cookie", cookie.as_str())];
+    for (method, path, body) in &routes {
+        let (s, res) = call(&app, method, path, &session, body.clone()).await;
+        assert!(s.is_success(), "{method} {path}: {s} {res}");
+    }
+}
