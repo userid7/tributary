@@ -191,7 +191,10 @@ pub async fn tree(
     Path(key): Path<String>,
 ) -> Response {
     // Read the generation before the snapshot: a tree built after this read is at least this fresh.
-    let generation = st.db.tree_gen();
+    let generation = match st.db.tree_gen().await {
+        Ok(g) => g,
+        Err(e) => return error_response(e),
+    };
     let (u, k) = (user.clone(), key.clone());
     let space = match st.db.read(move |tx| pages::tree_space(tx, &u, &k)).await {
         Ok(id) => id.0,

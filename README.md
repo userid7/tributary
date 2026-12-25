@@ -108,6 +108,12 @@ Prebuilt binaries and a Docker image are coming with the first release (M5).
 On a trusted office network, let other machines reach it and tell it the address they use:
 
 ```sh
+trib serve -H
+```
+
+It prints the address other machines use (`Network: http://192.168.1.20:8080`). `-p` changes the port, and `-H <address>` listens on one address only. To give people a name instead of the address, set `TRIB_BASE_URL` (or `TRIB_BIND` for the listen address) in the environment:
+
+```sh
 TRIB_BIND=0.0.0.0:8080 TRIB_BASE_URL=http://your-server:8080 trib serve
 ```
 
@@ -130,6 +136,20 @@ claude mcp add --transport http --scope user trib http://127.0.0.1:8080/mcp --he
 ```
 
 Then ask your agent to "search the wiki for our deploy steps" or "create a ticket for the login bug in TRIB".
+
+### Agent only
+
+For one person who only uses Tributary through an agent there is no server to run, no account and no key. Put this in the agent's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "trib": { "command": "trib", "args": ["mcp"], "env": { "TRIB_DATA_DIR": "/path/to/data" } }
+  }
+}
+```
+
+The agent starts `trib mcp` itself. To read what it wrote, run `trib serve --no-login` on the same folder and open http://127.0.0.1:8080; it can run while the agent works. `--no-login` is for one person: anyone who can reach the address has full rights.
 
 ### Bring your data
 

@@ -4,6 +4,7 @@
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { keys as t } from '../app/strings/apikeys.js'
+  import { session } from '../app/session.svelte.js'
 
   // Profile's API keys section: loads, creates and revokes. Creating a key is the Connect an agent page.
   let status = $state('loading')
@@ -39,10 +40,12 @@
     }
   }
 
-  load()
+  if (session.noLogin) status = 'no_login'
+  else load()
 </script>
 
 <ApiKeysPanel
+  username={session.user?.username}
   {status}
   {tokens}
   {alert}

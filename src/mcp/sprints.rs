@@ -64,7 +64,7 @@ pub struct Restored {
     #[schemars(with = "i64")]
     version: u32,
     /// Link to the ticket screen for a ticket, to the page otherwise.
-    url: String,
+    url: Option<String>,
     /// Mentioned usernames that exist but cannot see the space (nobody was notified for them).
     mentions_without_access: Vec<String>,
     /// What happened, in words.

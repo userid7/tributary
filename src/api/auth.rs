@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::{AppState, error_response};
 use crate::domain::Error;
 use crate::domain::auth::{self, Client, LoginOutcome, PasswordOutcome, SESSION_SECS};
-use crate::domain::{tokens, welcome};
+use crate::domain::{tokens, users, welcome};
 use crate::store::sqlite::Db;
 use crate::store::{ApiToken, User};
 
@@ -113,7 +113,11 @@ impl FromRequestParts<AppState> for ClientIp {
     }
 }
 
-/// A logged-in user, from the session cookie or an API key.
+/// Marks a request that acts as the owner because it carried no session or key.
+#[derive(Clone)]
+struct NoLogin;
+
+/// A logged-in user, from the session cookie or an API key. In no-login mode, else the owner.
 pub struct AuthUser(pub User);
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -126,17 +130,27 @@ impl FromRequestParts<AppState> for AuthUser {
                 .map(|KeyAuth(user, _)| AuthUser(user))
                 .map_err(error_response);
         }
-        let token =
-            token_from(&parts.headers).ok_or_else(|| error_response(Error::Unauthenticated))?;
-        st.db
-            .read(move |tx| auth::authenticate(tx, &token, now()))
-            .await
-            .map(AuthUser)
-            .map_err(error_response)
+        let session = match token_from(&parts.headers) {
+            Some(token) => {
+                st.db
+                    .read(move |tx| auth::authenticate(tx, &token, now()))
+                    .await
+            }
+            None => Err(Error::Unauthenticated),
+        };
+        match session {
+            Err(Error::Unauthenticated) if st.no_login => {
+                let owner = st.db.read(users::owner).await.map_err(error_response)?;
+                parts.extensions.insert(NoLogin);
+                Ok(AuthUser(owner))
+            }
+            other => other.map(AuthUser).map_err(error_response),
+        }
     }
 }
 
-/// Like `AuthUser` but only the session cookie counts: a key cannot make or revoke keys.
+/// Like `AuthUser` but only the session cookie counts: neither a key nor a request without
+/// sign-in can make or revoke keys.
 pub struct SessionUser(pub User);
 
 impl FromRequestParts<AppState> for SessionUser {
@@ -144,19 +158,53 @@ impl FromRequestParts<AppState> for SessionUser {
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
         if bearer_from(&parts.headers).is_some() {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(json!({
-                    "code": "session_required",
-                    "message": "API keys can't make or revoke keys. Do that in the browser.",
-                })),
-            )
-                .into_response());
+            return Err(session_required(
+                "API keys can't make or revoke keys. Do that in the browser.",
+            ));
         }
-        AuthUser::from_request_parts(parts, st)
-            .await
-            .map(|AuthUser(u)| SessionUser(u))
+        signed_in(
+            parts,
+            st,
+            "Without sign-in, keys can't be made or revoked here. Run trib user create-key on this machine.",
+        )
+        .await
+        .map(SessionUser)
     }
+}
+
+/// The user of a real session or key, never the owner of a request without sign-in.
+async fn signed_in(parts: &mut Parts, st: &AppState, refusal: &str) -> Result<User, Response> {
+    let AuthUser(user) = AuthUser::from_request_parts(parts, st).await?;
+    if parts.extensions.get::<NoLogin>().is_some() {
+        return Err(session_required(refusal));
+    }
+    Ok(user)
+}
+
+/// Guards the routes that make accounts, passwords and sign-in links: they would outlive
+/// `--no-login`. A route layer, so no handler checks it.
+pub struct AccountAdmin;
+
+impl FromRequestParts<AppState> for AccountAdmin {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        signed_in(
+            parts,
+            st,
+            "Without sign-in, accounts can't be managed here. Use trib user on this machine.",
+        )
+        .await
+        .map(|_| AccountAdmin)
+    }
+}
+
+fn session_required(message: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({ "code": "session_required", "message": message })),
+    )
+        .into_response()
 }
 
 fn user_json(u: &User) -> Value {
@@ -310,6 +358,7 @@ pub async fn me(State(st): State<AppState>, AuthUser(user): AuthUser) -> Json<Va
     Json(json!({
         "user": user_json(&user),
         "max_upload_bytes": st.max_upload_bytes,
+        "no_login": st.no_login,
     }))
 }
 

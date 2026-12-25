@@ -20,6 +20,50 @@ pub const PEOPLE_MAX_LIMIT: u32 = 25;
 const CURSOR_PREFIX: &str = "u1_";
 const TEMP_PASSWORD_ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
 
+/// Every active user. A team has a few hundred at most.
+fn active_users(tx: &mut dyn Tx) -> Result<Vec<UserSummary>> {
+    tx.list_users(&UserQuery {
+        search: None,
+        status: UserStatusFilter::Active,
+        after_username: None,
+        limit: u32::MAX,
+    })
+}
+
+pub fn active_user_count(tx: &mut dyn Tx) -> Result<usize> {
+    Ok(active_users(tx)?.len())
+}
+
+pub fn oldest_site_admin(tx: &mut dyn Tx) -> Result<Option<User>> {
+    let admins = active_users(tx)?.into_iter().filter(|u| u.is_site_admin);
+    match admins.min_by_key(|u| (u.created_at, u.id.0)) {
+        Some(u) => tx.user(u.id),
+        None => Ok(None),
+    }
+}
+
+/// The person a request without sign-in acts as (SPEC section 13): the oldest active site admin.
+/// A temporary password never blocks them, since nothing asks for a password.
+pub fn owner(tx: &mut dyn Tx) -> Result<User> {
+    let mut user = oldest_site_admin(tx)?.ok_or(Error::Unauthenticated)?;
+    user.must_change_password = false;
+    Ok(user)
+}
+
+/// On an instance with no users at all, makes `owner`, with a password nobody knows.
+pub fn create_owner_if_empty(tx: &mut dyn Tx, now: i64) -> Result<()> {
+    let anyone = tx.list_users(&UserQuery {
+        search: None,
+        status: UserStatusFilter::All,
+        after_username: None,
+        limit: 1,
+    })?;
+    if anyone.is_empty() {
+        auth::create_user(tx, "owner", "Owner", &auth::new_token()?, true, now)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserPage {
     pub users: Vec<UserSummary>,

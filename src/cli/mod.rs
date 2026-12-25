@@ -11,7 +11,11 @@ pub enum Command {
     Help(&'static str),
     /// A first word that is no command (`trib bogus`, `trib bogus --help`): name it, show the usage, exit 2.
     Unknown(String),
-    Serve,
+    Serve(ServeFlags),
+    /// `trib mcp [--user <username>]`.
+    Mcp {
+        user: Option<String>,
+    },
     UserCreate {
         username: String,
         display_name: Option<String>,
@@ -54,6 +58,34 @@ pub enum Command {
     },
 }
 
+/// The flags of `trib serve`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ServeFlags {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub no_login: bool,
+    pub headless: bool,
+}
+
+impl ServeFlags {
+    /// `TRIB_BIND` with the flags put over it.
+    fn bind(&self, env: &str) -> String {
+        if self.host.is_none() && self.port.is_none() {
+            return env.to_string();
+        }
+        let (env_host, env_port) = env.rsplit_once(':').unwrap_or((env, "8080"));
+        let host = match &self.host {
+            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+            Some(h) => h.clone(),
+            None => env_host.to_string(),
+        };
+        let port = self
+            .port
+            .map_or_else(|| env_port.to_string(), |p| p.to_string());
+        format!("{host}:{port}")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tracker {
     Jira,
@@ -65,8 +97,14 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub bind: String,
     pub base_url: String,
+    /// `TRIB_BASE_URL` was given: it is then the only trusted origin and the host in links.
+    pub base_url_set: bool,
     pub max_upload_mb: u64,
     pub trust_proxy: bool,
+    /// `TRIB_NO_LOGIN=1` or `--no-login`: no accounts, one owner (SPEC section 13).
+    pub no_login: bool,
+    /// `TRIB_HEADLESS=1` or `--headless`: no web app.
+    pub headless: bool,
 }
 
 impl Config {
@@ -79,7 +117,16 @@ impl Config {
 
         let data_dir = PathBuf::from(non_empty("TRIB_DATA_DIR").unwrap_or_else(|| "./data".into()));
         let bind = non_empty("TRIB_BIND").unwrap_or_else(|| "127.0.0.1:8080".into());
-        let base_url = non_empty("TRIB_BASE_URL").unwrap_or_else(|| format!("http://{bind}"));
+        let given = non_empty("TRIB_BASE_URL");
+        let base_url_set = given.is_some();
+        let base_url = given.unwrap_or_else(|| match wildcard_port(&bind) {
+            // `http://0.0.0.0` opens nowhere: build links on this machine's address.
+            Some(port) => {
+                let host = primary_ip().map_or_else(|| "127.0.0.1".into(), |ip| ip.to_string());
+                http_origin(&host, port)
+            }
+            None => format!("http://{bind}"),
+        });
         let max_upload_mb = match non_empty("TRIB_MAX_UPLOAD_MB") {
             Some(raw) => {
                 let n: u64 = raw.parse().map_err(|_| {
@@ -98,10 +145,84 @@ impl Config {
             data_dir,
             bind,
             base_url,
+            base_url_set,
             max_upload_mb,
             trust_proxy,
+            no_login: non_empty("TRIB_NO_LOGIN").as_deref() == Some("1"),
+            headless: non_empty("TRIB_HEADLESS").as_deref() == Some("1"),
         })
     }
+}
+
+/// The port, when `bind` listens on every address (`0.0.0.0` or `::`).
+fn wildcard_port(bind: &str) -> Option<u16> {
+    bind.parse::<std::net::SocketAddr>()
+        .ok()
+        .filter(|a| a.ip().is_unspecified())
+        .map(|a| a.port())
+}
+
+/// The address other machines reach this one at. Connecting a UDP socket only picks a route:
+/// no packet is sent.
+fn primary_ip() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+/// `http://host:port` as a browser writes an Origin (no `:80`).
+fn http_origin(host: &str, port: u16) -> String {
+    match port {
+        80 => format!("http://{host}"),
+        p => format!("http://{host}:{p}"),
+    }
+}
+
+/// The local hosts of SPEC section 13: the loopback names and the primary (or bound) address.
+fn serve_mode(cfg: &Config) -> api::ServeMode {
+    let mut mode = api::ServeMode {
+        no_login: cfg.no_login,
+        headless: cfg.headless,
+        ..Default::default()
+    };
+    let every_address = wildcard_port(&cfg.bind).filter(|_| !cfg.base_url_set);
+    if every_address.is_none() && !cfg.no_login {
+        return mode;
+    }
+    let mut names: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(Into::into).into();
+    match cfg.bind.parse::<std::net::SocketAddr>() {
+        Ok(a) if a.ip().is_unspecified() => names.extend(primary_ip().map(|ip| ip.to_string())),
+        Ok(a) if a.is_ipv6() => names.push(format!("[{}]", a.ip())),
+        Ok(a) => names.push(a.ip().to_string()),
+        Err(_) => {}
+    }
+    if let Some(port) = every_address {
+        mode.local_origins = names.iter().map(|n| http_origin(n, port)).collect();
+    }
+    mode.local_hosts = names;
+    mode
+}
+
+fn parse_serve(rest: &[&str]) -> Result<Command, ()> {
+    let mut flags = ServeFlags::default();
+    let mut it = rest.iter().peekable();
+    while let Some(&arg) = it.next() {
+        match arg {
+            "-H" | "--host" => {
+                let addr = it.next_if(|a| !a.starts_with('-'));
+                flags.host = Some(addr.map_or("0.0.0.0", |a| a).to_string());
+            }
+            "-p" | "--port" => {
+                let port = it.next().and_then(|p| p.parse().ok()).filter(|p| *p > 0);
+                flags.port = Some(port.ok_or(())?);
+            }
+            "--no-login" => flags.no_login = true,
+            "--headless" => flags.headless = true,
+            _ => return Err(()),
+        }
+    }
+    Ok(Command::Serve(flags))
 }
 
 pub fn parse_command<I, S>(args: I) -> Result<Command, ()>
@@ -122,7 +243,7 @@ where
         && !first.starts_with('-')
         && !matches!(
             first,
-            "serve" | "user" | "import" | "backup" | "restore" | "export"
+            "serve" | "mcp" | "user" | "import" | "backup" | "restore" | "export"
         )
     {
         return Ok(Command::Unknown(first.to_string()));
@@ -131,7 +252,11 @@ where
         return Ok(Command::Help(usage_for(&args[..at])));
     }
     match args.as_slice() {
-        ["serve"] => Ok(Command::Serve),
+        ["serve", rest @ ..] => parse_serve(rest),
+        ["mcp"] => Ok(Command::Mcp { user: None }),
+        ["mcp", "--user", name] if !name.starts_with('-') => Ok(Command::Mcp {
+            user: Some((*name).to_string()),
+        }),
         ["user", "create", rest @ ..] => {
             let (mut username, mut display_name, mut site_admin) = (None, None, false);
             let mut it = rest.iter();
@@ -270,6 +395,7 @@ usage: trib <command> [options]
 
 commands:
   serve                       run the server
+  mcp                         serve an agent over standard input and output, with no server
   backup                      copy the database and files into a new folder
   restore                     put a backup back (stop the server first)
   export obsidian             write a space as a folder of Markdown notes
@@ -284,14 +410,36 @@ commands:
 Run `trib <command> --help` for one command, `trib --version` for the version.";
 
 const SERVE_USAGE: &str = "\
-usage: trib serve
+usage: trib serve [-H [<addr>]] [-p <port>] [--no-login] [--headless]
 
-Runs migrations, then serves the wiki. Settings come from environment variables:
+Runs migrations, then serves the wiki.
+  -H, --host [<addr>]  listen on <addr>; without <addr>, on every address (0.0.0.0)
+  -p, --port <port>    listen on <port>
+Both win over TRIB_BIND. Listening on every address without TRIB_BASE_URL, this machine's
+own addresses are trusted and printed at startup.
+  --no-login           no accounts: everyone who can reach the server acts as the owner
+                       (the oldest active site admin, made if there are no users)
+  --headless           no web app: only /mcp, /api, /files and /health
+
+Settings come from environment variables:
   TRIB_DATA_DIR        data folder (default ./data)
   TRIB_BIND            listen address (default 127.0.0.1:8080)
   TRIB_BASE_URL        public address; https:// makes the login cookie Secure
   TRIB_MAX_UPLOAD_MB   largest attachment (default 25)
-  TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy";
+  TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy
+  TRIB_NO_LOGIN        1 is the same as --no-login
+  TRIB_HEADLESS        1 is the same as --headless";
+
+const MCP_USAGE: &str = "\
+usage: trib mcp [--user <username>]
+
+MCP over standard input and output on TRIB_DATA_DIR, with no server, port or key. Your agent
+starts it, for example in .mcp.json:
+  {\"mcpServers\": {\"trib\": {\"command\": \"trib\", \"args\": [\"mcp\"],
+    \"env\": {\"TRIB_DATA_DIR\": \"/path/to/data\"}}}}
+  --user <username>    act as this user (default: the owner, the oldest active site admin;
+                       made as `owner` if there are no users)
+Answers carry web addresses only when TRIB_BASE_URL is set. It can run beside trib serve.";
 
 const BACKUP_USAGE: &str = "\
 usage: trib backup <dir>
@@ -304,8 +452,8 @@ Put the backup on another disk or machine to survive a disk failure.";
 const RESTORE_USAGE: &str = "\
 usage: trib restore <dir>
 
-Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve first: restore
-refuses while the server runs. The backup is checked before anything changes. The current
+Puts a backup made by `trib backup` into TRIB_DATA_DIR. Stop trib serve and trib mcp first:
+restore refuses while either runs. The backup is checked before anything changes. The current
 database and files are moved to <data>/before-restore-<date>-<time>/, never deleted.";
 
 const EXPORT_USAGE: &str = "\
@@ -387,6 +535,7 @@ Imports tickets into a space where tickets are on.
 fn usage_for(words: &[&str]) -> &'static str {
     match words {
         ["serve", ..] => SERVE_USAGE,
+        ["mcp", ..] => MCP_USAGE,
         ["backup", ..] => BACKUP_USAGE,
         ["export", ..] => EXPORT_USAGE,
         ["restore", ..] => RESTORE_USAGE,
@@ -520,14 +669,38 @@ pub fn run() -> i32 {
                 1
             }
         },
-        Command::Serve => {
-            let cfg = match Config::from_env() {
+        Command::Mcp { user } => match mcp(user.as_deref()) {
+            Ok(()) => 0,
+            Err((code, message)) => {
+                eprintln!("error: {message}");
+                code
+            }
+        },
+        Command::Serve(flags) => {
+            let env = |k: &str| std::env::var(k).ok();
+            let bind = flags.bind(
+                &env("TRIB_BIND")
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| "127.0.0.1:8080".into()),
+            );
+            let mut cfg = match Config::from_lookup(|k| match k {
+                "TRIB_BIND" => Some(bind.clone()),
+                _ => env(k),
+            }) {
                 Ok(c) => c,
                 Err(err) => {
                     eprintln!("config error: {err}");
                     return 1;
                 }
             };
+            cfg.no_login |= flags.no_login;
+            cfg.headless |= flags.headless;
+            if cfg.no_login
+                && let Err((code, message)) = prepare_no_login(&cfg)
+            {
+                eprintln!("error: {message}");
+                return code;
+            }
             if let Err(err) = serve(cfg) {
                 eprintln!("server error: {}", sentence(&*err));
                 return 1;
@@ -886,6 +1059,95 @@ fn import_tracker(
     Ok(report)
 }
 
+/// Before `--no-login` serves: makes the owner on an empty instance, and refuses a team
+/// instance (exit 2).
+fn prepare_no_login(cfg: &Config) -> Result<(), (i32, String)> {
+    let failed = |e: &dyn std::error::Error| (1, e.to_string());
+    let db = Db::open(cfg.data_dir.join("tributary.db")).map_err(|e| failed(&e))?;
+    db.migrate().map_err(|e| failed(&e))?;
+    check_no_login(&db)
+}
+
+fn check_no_login(db: &Db) -> Result<(), (i32, String)> {
+    use crate::domain::users;
+    let (active, has_admin) = run_write(db, |tx, now| {
+        users::create_owner_if_empty(tx, now)?;
+        Ok((
+            users::active_user_count(tx)?,
+            users::oldest_site_admin(tx)?.is_some(),
+        ))
+    })
+    .map_err(|e| (1, sentence(&e)))?;
+    if active > 1 {
+        return Err((
+            2,
+            format!(
+                "--no-login is for one person, and there are {active} active users here. Deactivate the others with `trib user deactivate <username>`, or start without --no-login."
+            ),
+        ));
+    }
+    if !has_admin {
+        return Err((
+            2,
+            "--no-login needs an active site admin. Make one with `trib user create --site-admin <username>`.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Who `trib mcp` acts as: `--user`, else the owner. A missing or deactivated user is exit 2.
+fn stdio_user(db: &Db, name: Option<&str>) -> Result<crate::domain::UserId, (i32, String)> {
+    use crate::domain::users;
+    let wanted = name.map(str::to_string);
+    let found = run_write(db, move |tx, now| {
+        users::create_owner_if_empty(tx, now)?;
+        match wanted {
+            Some(n) => Ok(tx.user_by_name(&n)?.filter(|u| u.deactivated_at.is_none())),
+            None => users::oldest_site_admin(tx),
+        }
+    })
+    .map_err(|e| (1, sentence(&e)))?;
+    found.map(|u| u.id).ok_or_else(|| {
+        let message = match name {
+            Some(n) => format!("There is no active user called {n}."),
+            None => "There is no active site admin. Make one with `trib user create --site-admin <username>`, or pass --user.".into(),
+        };
+        (2, message)
+    })
+}
+
+/// `trib mcp`. Standard output belongs to JSON-RPC: everything else goes to standard error.
+fn mcp(user: Option<&str>) -> Result<(), (i32, String)> {
+    let failed = |e: &dyn std::fmt::Display| (1, e.to_string());
+    let cfg = Config::from_env().map_err(|e| (1, e))?;
+    let db = Db::open(cfg.data_dir.join("tributary.db")).map_err(|e| failed(&e))?;
+    db.migrate().map_err(|e| failed(&e))?;
+    let user = stdio_user(&db, user)?;
+    let wiki = crate::mcp::Wiki::stdio(
+        db,
+        cfg.base_url_set.then_some(cfg.base_url.as_str()),
+        std::sync::Arc::new(crate::store::blobs::FsBlobs::new(
+            cfg.data_dir.join("files"),
+        )),
+        cfg.max_upload_mb * 1024 * 1024,
+        user,
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(8)
+        .build()
+        .map_err(|e| failed(&e))?;
+    rt.block_on(wiki.serve_session(rmcp::transport::stdio()))
+        .map_err(|e| failed(&e))
+}
+
+/// Without sign-in, whoever reaches the address is the owner.
+fn no_login_warning(cfg: &Config) -> Option<&'static str> {
+    (cfg.no_login && !is_loopback_bind(&cfg.bind)).then_some(
+        "warning: --no-login on a non-loopback address: anyone who can reach this address has full admin rights.",
+    )
+}
+
 fn run_write<T: Send + 'static>(
     db: &Db,
     f: impl FnOnce(&mut dyn crate::store::Tx, i64) -> crate::domain::Result<T> + Send + 'static,
@@ -966,7 +1228,7 @@ fn is_loopback_bind(bind: &str) -> bool {
 
 /// Plain http on a reachable address: login works (the cookie is not Secure) but nothing is encrypted.
 fn plain_http_warning(cfg: &Config) -> Option<&'static str> {
-    (cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
+    (!cfg.no_login && cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
         "warning: TRIB_BASE_URL is http:// and the server listens on a non-loopback address. Browsers on other machines can log in, but passwords and pages travel unencrypted. Put Tributary behind HTTPS and set TRIB_BASE_URL to the https:// address.",
     )
 }
@@ -991,10 +1253,20 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             cfg.max_upload_mb,
             cfg.trust_proxy
         );
+        if let Some(port) = wildcard_port(&cfg.bind) {
+            eprintln!("Local: {}", http_origin("127.0.0.1", port));
+            if let Some(ip) = primary_ip() {
+                eprintln!("Network: {}", http_origin(&ip.to_string(), port));
+            }
+        }
+        if let Some(w) = no_login_warning(&cfg) {
+            eprintln!("{w}");
+        }
         if let Some(w) = plain_http_warning(&cfg) {
             eprintln!("{w}");
         }
-        let app = api::router_with_files(
+        let mode = serve_mode(&cfg);
+        let app = api::router_with_mode(
             db,
             api::ApiConfig {
                 base_url: cfg.base_url.clone(),
@@ -1004,6 +1276,7 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
                 dir: cfg.data_dir.join("files"),
                 max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
             },
+            mode,
         )?;
         axum::serve(
             listener,
@@ -1025,7 +1298,10 @@ mod tests {
 
     #[test]
     fn parse_command_accepts_only_serve() {
-        assert_eq!(parse_command(["trib", "serve"]), Ok(Command::Serve));
+        assert_eq!(
+            parse_command(["trib", "serve"]),
+            Ok(Command::Serve(ServeFlags::default()))
+        );
         assert_eq!(parse_command(["trib"]), Err(()));
         assert_eq!(parse_command(["trib", "user"]), Err(()));
         assert_eq!(parse_command(["trib", "user", "create"]), Err(()));
@@ -1633,5 +1909,158 @@ mod tests {
         ] {
             assert_eq!(parse_command(bad.clone()), Err(()), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn serve_flags_parse_and_win_over_trib_bind() {
+        let bind = |args: &[&str]| {
+            let args: Vec<&str> = ["trib", "serve"].iter().chain(args).copied().collect();
+            match parse_command(args) {
+                Ok(Command::Serve(f)) => Ok(f.bind("10.0.0.5:9000")),
+                other => Err(format!("{other:?}")),
+            }
+        };
+        let ok = |s: &str| Ok::<_, String>(s.to_string());
+        assert_eq!(bind(&[]), ok("10.0.0.5:9000"));
+        assert_eq!(bind(&["-H"]), ok("0.0.0.0:9000"));
+        assert_eq!(bind(&["--host", "192.168.1.2"]), ok("192.168.1.2:9000"));
+        assert_eq!(bind(&["-H", "::"]), ok("[::]:9000"));
+        assert_eq!(bind(&["-p", "81"]), ok("10.0.0.5:81"));
+        assert_eq!(bind(&["-H", "-p", "81"]), ok("0.0.0.0:81"));
+        assert_eq!(
+            bind(&["--port", "81", "-H", "127.0.0.1"]),
+            ok("127.0.0.1:81")
+        );
+        for bad in [&["-p"][..], &["-p", "0"], &["-p", "x"], &["extra"]] {
+            assert!(bind(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_address_without_a_base_url_trusts_its_own_origins() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let cfg =
+            Config::from_lookup(|k| (k == "TRIB_BIND").then(|| "0.0.0.0:8123".into())).unwrap();
+        assert!(!cfg.base_url.contains("0.0.0.0"), "{}", cfg.base_url);
+        let mode = serve_mode(&cfg);
+        let api_cfg = api::ApiConfig {
+            base_url: cfg.base_url.clone(),
+            trust_proxy: false,
+        };
+        let app = api::router_with_mode(
+            Db::open_in_memory().unwrap(),
+            api_cfg,
+            api::FilesConfig::default(),
+            mode,
+        )
+        .unwrap();
+        for (origin, ok) in [
+            (cfg.base_url.as_str(), true),
+            ("http://127.0.0.1:8123", true),
+            ("http://localhost:8123", true),
+            ("http://127.0.0.1:9999", false),
+            ("http://evil.example:8123", false),
+        ] {
+            let req = Request::post("/api/logout")
+                .header("host", "rewritten")
+                .header("origin", origin)
+                .body(Body::empty())
+                .unwrap();
+            let status = app.clone().oneshot(req).await.unwrap().status();
+            assert_eq!(status != StatusCode::FORBIDDEN, ok, "{origin}: {status}");
+        }
+        // With TRIB_BASE_URL set, it stays the only trusted origin.
+        let set = Config::from_lookup(|k| match k {
+            "TRIB_BIND" => Some("0.0.0.0:8123".into()),
+            "TRIB_BASE_URL" => Some("https://wiki.example.com".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(serve_mode(&set).local_origins.is_empty());
+    }
+
+    #[test]
+    fn no_login_makes_the_owner_once_and_refuses_a_team() {
+        let db = Db::open_in_memory().unwrap();
+        check_no_login(&db).unwrap();
+        check_no_login(&db).unwrap();
+        let (names, events) = run_write(&db, |tx, _| {
+            let owner = crate::domain::users::owner(tx)?;
+            Ok((
+                (
+                    owner.username,
+                    owner.display_name,
+                    owner.is_site_admin,
+                    owner.must_change_password,
+                ),
+                tx.audit_events(10)?,
+            ))
+        })
+        .unwrap();
+        assert_eq!(names, ("owner".into(), "Owner".into(), true, false));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.action, "user.created");
+        assert_eq!(events[0].event.actor_via.as_deref(), Some("cli"));
+
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        let (code, message) = check_no_login(&db).unwrap_err();
+        assert_eq!(code, 2);
+        assert!(message.contains("2 active users"), "{message}");
+
+        // One active user who is not an admin is nobody to act as.
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        assert_eq!(check_no_login(&db).unwrap_err().0, 2);
+    }
+
+    #[test]
+    fn no_login_warns_only_off_loopback_and_flags_the_environment() {
+        let cfg = |bind: &str, on: &str| {
+            let (bind, on) = (bind.to_string(), on.to_string());
+            Config::from_lookup(move |k| match k {
+                "TRIB_BIND" => Some(bind.clone()),
+                "TRIB_NO_LOGIN" => Some(on.clone()),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(no_login_warning(&cfg("0.0.0.0:8080", "1")).is_some());
+        assert!(no_login_warning(&cfg("192.168.1.5:8080", "1")).is_some());
+        assert!(no_login_warning(&cfg("127.0.0.1:8080", "1")).is_none());
+        assert!(no_login_warning(&cfg("0.0.0.0:8080", "0")).is_none());
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "1")).is_none());
+    }
+
+    #[test]
+    fn mcp_parses_and_acts_as_the_owner_or_the_named_active_user() {
+        assert_eq!(
+            parse_command(["trib", "mcp"]),
+            Ok(Command::Mcp { user: None })
+        );
+        assert_eq!(
+            parse_command(["trib", "mcp", "--user", "bob"]),
+            Ok(Command::Mcp {
+                user: Some("bob".into())
+            })
+        );
+        assert_eq!(parse_command(["trib", "mcp", "--user"]), Err(()));
+        assert_eq!(
+            parse_command(["trib", "mcp", "--help"]),
+            Ok(Command::Help(MCP_USAGE))
+        );
+
+        let db = Db::open_in_memory().unwrap();
+        let owner = stdio_user(&db, None).unwrap();
+        assert_eq!(stdio_user(&db, Some("owner")).unwrap(), owner);
+        assert_eq!(stdio_user(&db, Some("nobody")).unwrap_err().0, 2);
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        assert_ne!(stdio_user(&db, Some("bob")).unwrap(), owner);
+        // Several users are fine here: the agent is on this machine.
+        assert_eq!(stdio_user(&db, None).unwrap(), owner);
+        deactivate_user(&db, "bob").unwrap();
+        assert_eq!(stdio_user(&db, Some("bob")).unwrap_err().0, 2);
     }
 }

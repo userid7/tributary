@@ -29,7 +29,7 @@ pub struct AttachmentItem {
     size: i64,
     mime: String,
     /// Full web address of the file. Opening it needs the same login or key as the wiki.
-    url: String,
+    url: Option<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -57,7 +57,7 @@ pub struct UploadAttachmentOutput {
     size: i64,
     mime: String,
     /// Full web address of the file. Opening it needs the same login or key as the wiki.
-    url: String,
+    url: Option<String>,
     /// Ready Markdown link (`![name](/files/...)` for images, `[name](/files/...)` otherwise) for `edit_section` or `update_page`.
     markdown: String,
 }
@@ -75,14 +75,16 @@ impl Wiki {
         } else {
             format!("{max_bytes} bytes")
         };
-        ErrorData::invalid_params(
-            format!(
-                "Files over {limit} go through POST {}/api/spaces/{key}/pages/{page_id}/attachments?filename={} with your key; see SKILL.md.",
-                self.base_url,
-                attachments::encode_filename(filename),
+        let message = match &self.base_url {
+            Some(base) => format!(
+                "Files over {limit} go through POST {base}/api/spaces/{key}/pages/{page_id}/attachments?filename={} with your key; see SKILL.md.",
+                attachments::encode_filename(filename)
             ),
-            None,
-        )
+            None => format!(
+                "Files over {limit} don't fit through this tool. Run trib serve on this data folder and upload there."
+            ),
+        };
+        ErrorData::invalid_params(message, None)
     }
 }
 
@@ -112,7 +114,7 @@ impl Wiki {
                     filename: a.filename.clone(),
                     size: a.size,
                     mime: a.mime.clone(),
-                    url: format!("{}{}", self.base_url, attachments::file_path(a)),
+                    url: self.web_url(&attachments::file_path(a)),
                 })
                 .collect(),
         }))
@@ -201,7 +203,7 @@ impl Wiki {
             filename: a.filename,
             size: a.size,
             mime: a.mime,
-            url: format!("{}{path}", self.base_url),
+            url: self.web_url(&path),
             markdown,
         }))
     }

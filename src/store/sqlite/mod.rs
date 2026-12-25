@@ -118,10 +118,25 @@ impl Db {
         migrate::apply(&mut writer)
     }
 
-    /// Changes whenever a committed write changed a page tree (page created, renamed, moved, deleted,
-    /// restored or purged). A cached tree is valid while this number is the one read before it was built.
-    pub fn tree_gen(&self) -> u64 {
-        self.0.tree_gen.load(Ordering::Acquire)
+    /// Changes whenever a committed write may have changed a page tree: this process's own counter
+    /// (page created, renamed, moved, deleted, restored or purged) and SQLite's `data_version`, which
+    /// moves when another process commits (`trib mcp` beside `trib serve`). A cached tree is valid
+    /// while this is the pair read before it was built.
+    pub async fn tree_gen(&self) -> Result<(u64, i64)> {
+        let inner = self.0.clone();
+        tokio::task::spawn_blocking(move || {
+            // `data_version` is per connection: always the writer, whose own commits leave it alone.
+            let conn = inner
+                .writer
+                .lock()
+                .map_err(|e| Error::Storage(e.to_string().into()))?;
+            let others = conn
+                .query_row("PRAGMA data_version", [], |r| r.get(0))
+                .map_err(storage_err)?;
+            Ok((inner.tree_gen.load(Ordering::Acquire), others))
+        })
+        .await
+        .map_err(|e| Error::Storage(Box::new(e)))?
     }
 
     #[allow(dead_code)]

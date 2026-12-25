@@ -795,3 +795,7 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Section gaps.** A section has no outer margin of its own; the parent stack sets the gap. Where a stack's gap is the block gap (page view, Space settings, Profile), the parent adds `calc(var(--section-gap) - var(--block-gap))` above the section with `:global()`. Home puts the margin on the block in the column, so an empty column adds no gap.
 - **One left edge.** Ghost buttons that start a line, the space bar's button, Administration's tabs, the space list and the rail's file links pull back by their side padding.
 - **Titles (S14).** One `h1` rule in `styles/base.css`; a screen does not style its `h1`. Home's block headings and `AuthLayout` keep their own.
+
+### Built (personal modes)
+
+- **No-login mode (TRIB-93).** `session.noLogin` comes from `no_login` in `GET /api/me`. `HeaderMenu` drops Log out and points Administration at Spaces; `AdminShell` drops Users and Groups (their routes show Not found); Profile swaps the password form for one line; `ApiKeysPanel` has a `no_login` state (the `trib user create-key` command, no request to `/api/me/tokens`), and Connect an agent shows the same command. Tests: `app/noLogin.test.js`.

@@ -1,5 +1,8 @@
 export const keys = {
   heading: 'API keys',
+  noLoginLabel: 'Make a key on the machine that runs Tributary',
+  noLoginCommand: (username) => `trib user create-key ${username} "My agent"`,
+  noLoginHint: 'Keys cannot be made in the browser here. Change "My agent" to the name your edits should show.',
   tableLabel: 'Your API keys',
   connect: 'Connect an agent',
   columns: { name: 'Key', created: 'Created', lastUsed: 'Last used', actions: 'Actions' },

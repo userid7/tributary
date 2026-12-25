@@ -7,13 +7,16 @@
   import Icon from '../ui/Icon.svelte'
   import InlineConfirm from '../ui/InlineConfirm.svelte'
   import Loading from '../ui/Loading.svelte'
+  import ReadonlyField from '../ui/ReadonlyField.svelte'
   import { relativeTime, exactTime } from '../app/time.js'
   import { keys as t } from '../app/strings/apikeys.js'
   import { clientName } from '../app/strings/connect.js'
 
-  // status: 'loading' | 'error' | 'ready'. `onrevoke(token)` runs after the inline confirm.
+  // status: 'loading' | 'error' | 'ready' | 'no_login' (keys come from the command line, as `username`).
+  // `onrevoke(token)` runs after the inline confirm.
   let {
     status,
+    username = undefined,
     tokens = [],
     alert = undefined,
     confirming = $bindable(undefined),
@@ -39,7 +42,9 @@
     {/if}
   </div>
 
-  {#if status === 'loading'}
+  {#if status === 'no_login'}
+    <ReadonlyField label={t.noLoginLabel} value={t.noLoginCommand(username)} hint={t.noLoginHint} mono />
+  {:else if status === 'loading'}
     <Loading variant="rows" label={t.loading} />
   {:else if status === 'error'}
     <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: onretry }} />

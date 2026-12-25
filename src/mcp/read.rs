@@ -36,7 +36,7 @@ pub struct SearchHitItem {
     /// The ticket key such as `ENG-42` when the hit is a ticket, else null.
     ticket_key: Option<String>,
     /// Link for people: the ticket screen for a ticket, the page otherwise.
-    url: String,
+    url: Option<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -119,7 +119,7 @@ pub struct ReadPageOutput {
     via: Option<String>,
     updated_at: i64,
     /// The ticket screen for a ticket, the page otherwise.
-    url: String,
+    url: Option<String>,
     /// The ticket key such as `ENG-42` when the page is a ticket, else null.
     ticket_key: Option<String>,
     backlinks: Vec<PageRefItem>,
@@ -170,7 +170,7 @@ pub struct RecentChangeItem {
     /// The ticket key such as `ENG-42` when the page is a ticket, else null.
     ticket_key: Option<String>,
     /// Link for people: the ticket screen for a ticket, the page otherwise.
-    url: String,
+    url: Option<String>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -268,12 +268,12 @@ impl Wiki {
         id: PageId,
         slug: &str,
         ticket: Option<&tickets::TicketRef>,
-    ) -> String {
+    ) -> Option<String> {
         let path = match ticket {
             Some(t) => tickets::ticket_path(space_key, t.number),
             None => pages::page_path(space_key, id, slug),
         };
-        format!("{}{path}", self.base_url)
+        self.web_url(&path)
     }
 }
 

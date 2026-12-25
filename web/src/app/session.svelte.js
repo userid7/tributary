@@ -25,6 +25,7 @@ function setUser(user, maxUploadBytes) {
 export async function loadSession() {
   const res = await api.get('/api/me')
   if (res.ok) {
+    session.noLogin = res.data.no_login
     setUser(res.data.user, res.data.max_upload_bytes)
   } else if (res.status === 403 && res.code === 'password_change_required') {
     session.user = null

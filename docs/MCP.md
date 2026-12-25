@@ -45,6 +45,20 @@ Add this to `~/.cursor/mcp.json` and reload Cursor:
 
 Codex, Antigravity, T3 Code and other clients are on the Connect an agent page; the text for each is listed in SPEC section 12.
 
+## Without a server (stdio)
+
+On the machine that holds the data, the agent can start Tributary itself. No server, port or key:
+
+```json
+{
+  "mcpServers": {
+    "trib": { "command": "trib", "args": ["mcp"], "env": { "TRIB_DATA_DIR": "/path/to/data" } }
+  }
+}
+```
+
+Use the full path of `trib` if it is not on the agent's `PATH`, and an absolute `TRIB_DATA_DIR` (the default `./data` depends on where the agent starts). Add `"--user", "<username>"` to `args` to act as someone other than the owner. Edits show the name the client announces, such as "via claude-code". It can run beside `trib serve` on the same folder.
+
 ## Check it
 
 - Open `https://wiki.example.com/SKILL.md` in a browser on the agent's machine. It needs no key. If it loads, the machine can reach the server; if not, fix the network or the address first.

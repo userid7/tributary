@@ -144,7 +144,7 @@ pub struct TicketSaved {
     version: u32,
     title: String,
     /// Link to the ticket for people.
-    url: String,
+    url: Option<String>,
     ticket: TicketFields,
 }
 
@@ -277,7 +277,7 @@ pub struct TicketRowItem {
     points: Option<f64>,
     /// Key of the epic the ticket belongs to, such as `ENG-3`.
     epic_key: Option<String>,
-    url: String,
+    url: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -441,12 +441,8 @@ pub(super) fn sprint_row(v: SprintView) -> SprintRow {
 
 impl Wiki {
     /// The ticket screen, `/s/<space>/t/<number>`; the page URL only redirects there.
-    pub(super) fn ticket_url(&self, space_key: &str, number: i64) -> String {
-        format!(
-            "{}{}",
-            self.base_url,
-            tickets::ticket_path(space_key, number)
-        )
+    pub(super) fn ticket_url(&self, space_key: &str, number: i64) -> Option<String> {
+        self.web_url(&tickets::ticket_path(space_key, number))
     }
 
     fn ticket_saved(&self, v: &TicketView) -> Json<TicketSaved> {

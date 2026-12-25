@@ -53,10 +53,11 @@
     demo ?? {
       name: session.user?.display_name,
       profileHref: session.status === 'in' ? '/profile' : undefined,
-      adminHref: session.user?.is_site_admin ? '/admin/users' : undefined,
+      // Without sign-in there are no users or groups to manage, and nothing to log out of.
+      adminHref: session.user?.is_site_admin ? (session.noLogin ? '/admin/spaces' : '/admin/users') : undefined,
       ontheme: toggleTheme,
       themeLabel: theme.current === 'dark' ? t.toLight : t.toDark,
-      onlogout: logOut,
+      onlogout: session.noLogin ? undefined : logOut,
     },
   )
   let signedIn = $derived(Boolean(b.profileHref))

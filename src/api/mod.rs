@@ -4,6 +4,7 @@ mod auth;
 mod comments;
 mod export;
 mod groups;
+mod hosts;
 mod notify;
 mod page_download;
 mod pages;
@@ -19,6 +20,8 @@ mod users;
 
 pub use auth::now;
 pub(crate) use auth::{authenticate_key, bearer_from, client_ip};
+pub use hosts::ServeMode;
+pub(crate) use hosts::{host_name, known_host, trusted};
 
 use std::sync::Arc;
 
@@ -53,7 +56,9 @@ impl Default for ApiConfig {
     }
 }
 
-pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, (u64, Arc<Vec<u8>>)>>>;
+/// Space id to (`Db::tree_gen` when built, the JSON).
+pub type TreeCache = Arc<std::sync::Mutex<std::collections::HashMap<i64, CachedTree>>>;
+type CachedTree = ((u64, i64), Arc<Vec<u8>>);
 
 #[derive(Clone)]
 pub struct AppState {
@@ -61,11 +66,13 @@ pub struct AppState {
     pub trust_proxy: bool,
     /// The session cookie carries `Secure` only when `TRIB_BASE_URL` is https.
     pub secure_cookie: bool,
+    /// Personal use: a request without a session or key acts as the owner.
+    pub no_login: bool,
     /// `TRIB_BASE_URL` without a trailing slash: sign-in links are built on it.
     pub base_url: String,
     /// One password hash at a time (SPEC section 5, Passwords).
     pub hash_gate: Arc<Semaphore>,
-    /// Serialised page trees by space: (`Db::tree_gen` when built, JSON). Only read after the role check.
+    /// Serialised page trees by space. Only read after the role check.
     pub tree_cache: TreeCache,
     /// Attachment bytes on disk (`<data>/files`).
     pub blobs: Arc<FsBlobs>,
@@ -167,17 +174,33 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
     router_with_files(db, cfg, FilesConfig::default())
 }
 
+#[cfg(test)]
 pub fn router_with_files(
     db: Db,
     cfg: ApiConfig,
     files: FilesConfig,
 ) -> Result<Router, ConfigError> {
-    let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
+    router_with_mode(db, cfg, files, ServeMode::default())
+}
+
+pub fn router_with_mode(
+    db: Db,
+    cfg: ApiConfig,
+    files: FilesConfig,
+    mode: ServeMode,
+) -> Result<Router, ConfigError> {
+    let (hosts, origins) = trusted(&cfg.base_url, &mode);
+    let mut csrf = CsrfLayer::new();
+    for origin in &origins {
+        csrf = csrf.add_trusted_origin(origin)?;
+    }
     let blobs = Arc::new(FsBlobs::new(files.dir));
     let mcp = crate::mcp::router(
         db.clone(),
         &cfg.base_url,
+        (hosts.clone(), origins),
         cfg.trust_proxy,
+        &mode,
         blobs.clone(),
         files.max_upload_bytes,
     );
@@ -185,12 +208,41 @@ pub fn router_with_files(
         db,
         trust_proxy: cfg.trust_proxy,
         secure_cookie: cfg.base_url.starts_with("https://"),
+        no_login: mode.no_login,
         base_url: cfg.base_url.trim_end_matches('/').to_string(),
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
         blobs,
         max_upload_bytes: files.max_upload_bytes,
     };
+    // Every route that can make an account, a password or a sign-in link.
+    let account_admin = Router::new()
+        .route("/admin/users", get(users::list).post(users::create))
+        .route("/admin/users/{username}", get(users::detail))
+        .route(
+            "/admin/users/{username}/reset-password",
+            post(users::reset_password),
+        )
+        .route(
+            "/admin/users/{username}/sign-in-link",
+            post(users::sign_in_link),
+        )
+        .route(
+            "/admin/users/{username}/deactivate",
+            post(users::deactivate),
+        )
+        .route(
+            "/admin/users/{username}/reactivate",
+            post(users::reactivate),
+        )
+        .route(
+            "/admin/users/{username}/site-admin",
+            put(users::set_site_admin),
+        )
+        .route_layer(axum::middleware::from_extractor_with_state::<
+            auth::AccountAdmin,
+            _,
+        >(state.clone()));
     let api = Router::new()
         .route("/health", get(health))
         .route("/login", post(auth::login))
@@ -386,28 +438,7 @@ pub fn router_with_files(
             axum::routing::delete(pages::purge),
         )
         .route("/people", get(users::people))
-        .route("/admin/users", get(users::list).post(users::create))
-        .route("/admin/users/{username}", get(users::detail))
-        .route(
-            "/admin/users/{username}/reset-password",
-            post(users::reset_password),
-        )
-        .route(
-            "/admin/users/{username}/sign-in-link",
-            post(users::sign_in_link),
-        )
-        .route(
-            "/admin/users/{username}/deactivate",
-            post(users::deactivate),
-        )
-        .route(
-            "/admin/users/{username}/reactivate",
-            post(users::reactivate),
-        )
-        .route(
-            "/admin/users/{username}/site-admin",
-            put(users::set_site_admin),
-        )
+        .merge(account_admin)
         .fallback(api_not_found)
         .layer(csrf)
         .with_state(state.clone());
@@ -415,11 +446,24 @@ pub fn router_with_files(
         .route("/files/{sha}/{filename}", get(attachments::serve))
         .with_state(state);
 
-    let app = Router::new()
-        .nest("/api", api)
-        .merge(files)
-        .merge(mcp)
-        .fallback(assets::serve);
+    let app = Router::new().nest("/api", api).merge(files).merge(mcp);
+    let mut app = if mode.headless {
+        let gone = format!(
+            "This Tributary runs without a web app. Agents connect at {}/mcp.",
+            cfg.base_url.trim_end_matches('/')
+        );
+        app.route("/health", get(health))
+            .fallback(move || std::future::ready((StatusCode::NOT_FOUND, gone.clone())))
+    } else {
+        app.fallback(assets::serve)
+    };
+    if mode.no_login {
+        let names: Vec<String> = hosts.iter().map(|h| host_name(h)).collect();
+        app = app.layer(axum::middleware::from_fn_with_state(
+            Arc::new(names),
+            known_host,
+        ));
+    }
     Ok(SECURITY_HEADERS.into_iter().fold(app, |r, (name, value)| {
         r.layer(SetResponseHeaderLayer::overriding(
             name,
@@ -428,6 +472,8 @@ pub fn router_with_files(
     }))
 }
 
+#[cfg(test)]
+mod no_login_test;
 #[cfg(test)]
 mod people_test;
 
