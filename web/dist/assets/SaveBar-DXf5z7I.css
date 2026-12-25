@@ -1,0 +1,1 @@
+.save-bar.svelte-18wnywu{z-index:2;align-items:center;gap:var(--s-3);padding:var(--s-3) 0 calc(var(--s-3) + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);flex-wrap:wrap;display:flex;position:sticky;bottom:0}html:has(.save-bar){scroll-padding-bottom:calc(var(--touch-target) + var(--s-6))}
