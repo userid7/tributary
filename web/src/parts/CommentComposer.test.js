@@ -80,11 +80,12 @@ describe('CommentComposer', () => {
   it('shows Attach file with the paperclip and its label for editors, and the file hint; viewers get neither', () => {
     const first = render(CommentComposer, { props: { label: 'Add a comment', me, attach: attach() } })
     expect(screen.getByRole('button', { name: 'Attach file' })).toBeTruthy()
-    expect(screen.getByText(/Attach a file, or drop or paste one here/)).toBeTruthy()
+    expect(screen.getByText('Drop or paste a file here.').className).toContain('keys-only')
     first.unmount()
     render(CommentComposer, { props: { label: 'Add a comment', me } })
     expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull()
-    expect(screen.getByText('Markdown works. Type @ to mention someone. Ctrl+Enter posts.')).toBeTruthy()
+    expect(screen.getByText('Ctrl+Enter posts.').className).toContain('keys-only')
+    expect(screen.queryByText('Drop or paste a file here.')).toBeNull()
   })
 
   it('uploads a picked file with progress, then appends [name](url) to the text and tells the page', async () => {
