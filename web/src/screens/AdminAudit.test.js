@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
 import App from '../App.svelte'
+import { actionLabel } from '../app/strings/auditTable.js'
+import { exactTime } from '../app/time.js'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
 
@@ -46,12 +48,46 @@ function as(user, handler) {
   globalThis.fetch = vi.fn(async (url, init) => handler(url, init ?? {}) ?? json(404, { code: 'not_found', message: 'not found' }))
 }
 
+describe('audit labels', () => {
+  it('has a label for every code the server writes (DESIGN 7.1 S6)', () => {
+    const codes = `auth.login auth.login_failed auth.locked auth.logout auth.password_changed user.created
+      user.updated user.password_reset user.signin_link_created user.signin_link_used user.deactivated
+      user.reactivated user.site_admin_granted user.site_admin_revoked group.created group.renamed
+      group.deleted group.member_added group.member_removed space.created space.updated space.deleted
+      space.restored space.exported space.role_granted space.role_changed space.role_revoked page.created
+      page.updated page.moved page.deleted page.restored page.purged page.template_set page.template_cleared
+      attachment.uploaded attachment.deleted attachment.restored comment.created comment.updated
+      comment.deleted comment.resolved comment.reopened token.created token.revoked token.client_seen
+      site.backed_up site.restored tickets.enabled tickets.prefix_set ticket_status.created
+      ticket_status.updated ticket_status.deleted ticket_field.created ticket_field.updated
+      ticket_field.deleted sprint.started sprint.closed`.split(/\s+/)
+    for (const code of codes) expect(actionLabel(code), code).not.toBe(code)
+    expect(actionLabel('widget.frobbed')).toBe('widget.frobbed')
+  })
+})
+
 describe('Admin Audit log', () => {
+  it('shows the exact local time in the details, with the ISO string kept on the element (DESIGN 5.3)', async () => {
+    visit('/admin/audit')
+    as(admin, (url) => {
+      if (url === '/api/spaces') return json(200, { spaces: sampleSpaces })
+      if (url.startsWith('/api/admin/audit')) return json(200, { events: [sampleEvents[0]], next_cursor: null })
+    })
+    render(App)
+    const table = await screen.findByRole('table', { name: 'Audit log' })
+    await fireEvent.click(within(table).getByRole('button', { expanded: false, name: /./ }))
+    const iso = new Date(sampleEvents[0].at * 1000).toISOString()
+    const time = screen.getByText('Time').nextElementSibling.querySelector('time')
+    expect(time.textContent).toBe(exactTime(sampleEvents[0].at))
+    expect(time.getAttribute('datetime')).toBe(iso)
+    expect(time.getAttribute('title')).toBe(iso)
+  })
+
   it('puts an agent key name on its own line and shows an unlabelled event code once', async () => {
     visit('/admin/audit')
     const event = {
       ...sampleEvents[0],
-      action: 'comment.resolved',
+      action: 'widget.frobbed',
       actor: { username: 'alice', display_name: 'Alice Admin', via: 'Claude Code (this PC)' },
     }
     as(admin, (url) => {
@@ -60,7 +96,7 @@ describe('Admin Audit log', () => {
     })
     render(App)
     const table = await screen.findByRole('table', { name: 'Audit log' })
-    const code = within(table).getAllByText('comment.resolved')
+    const code = within(table).getAllByText((_, el) => el.className.startsWith('mono') && el.textContent === 'widget.frobbed')
     expect(code).toHaveLength(1)
     const name = within(table).getByText('Alice Admin')
     // The compact key mark: the glyph, with the key's name in its accessible name and tooltip (D8).

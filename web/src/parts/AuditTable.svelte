@@ -5,7 +5,7 @@
   import AgentMarker from './AgentMarker.svelte'
   import { session } from '../app/session.svelte.js'
   import { relativeTime, exactTime } from '../app/time.js'
-  import { actionLabel, diffRows, summarizeEvent, table as t } from '../app/strings/audit.js'
+  import { actionLabel, diffRows, summarizeEvent, table as t } from '../app/strings/auditTable.js'
 
   let { events = [], showSpace = true, label = t.label } = $props()
 
@@ -114,7 +114,7 @@
       <dl class="meta">
         <div class="meta-item">
           <dt>{t.detail.time}</dt>
-          <dd class="mono">{isoOf(row.at)}</dd>
+          <dd><time datetime={isoOf(row.at)} title={isoOf(row.at)}>{exactTime(row.at)}</time></dd>
         </div>
         {#if actionLabel(row.action) !== row.action}
           <div class="meta-item">
