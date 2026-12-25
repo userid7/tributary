@@ -25,10 +25,12 @@ Settings are environment variables (SPEC section 13):
 | Variable | What to set |
 |---|---|
 | `TRIB_DATA_DIR` | Where the data lives. Pick a folder only the service account can write. |
-| `TRIB_BIND` | Listen address. Keep `127.0.0.1:8080` and put a reverse proxy in front. |
+| `TRIB_BIND` | Listen address. Keep `127.0.0.1:8080` and put a reverse proxy in front. `trib serve -H [<address>]` and `-p <port>` win over it. |
 | `TRIB_BASE_URL` | The public address people type, for example `https://wiki.example.com`. `https://` makes the login cookie Secure. |
 | `TRIB_TRUST_PROXY` | `1` when a reverse proxy sits in front, so the audit log records real client addresses. |
 | `TRIB_MAX_UPLOAD_MB` | Largest attachment. Default 25. |
+
+Without a proxy or a domain, `trib serve -H` listens on every address, trusts this machine's own address and prints it at startup (`Network: http://...`). Only the primary network address counts; set `TRIB_BASE_URL` to use another one.
 
 TLS is out of scope: terminate it in a reverse proxy. A Caddy site block is enough (Caddy passes `Host` and `Origin` through unchanged, which Tributary needs):
 

@@ -11,7 +11,7 @@ pub enum Command {
     Help(&'static str),
     /// A first word that is no command (`trib bogus`, `trib bogus --help`): name it, show the usage, exit 2.
     Unknown(String),
-    Serve,
+    Serve(ServeFlags),
     UserCreate {
         username: String,
         display_name: Option<String>,
@@ -54,6 +54,32 @@ pub enum Command {
     },
 }
 
+/// The flags of `trib serve`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ServeFlags {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+}
+
+impl ServeFlags {
+    /// `TRIB_BIND` with the flags put over it.
+    fn bind(&self, env: &str) -> String {
+        if self.host.is_none() && self.port.is_none() {
+            return env.to_string();
+        }
+        let (env_host, env_port) = env.rsplit_once(':').unwrap_or((env, "8080"));
+        let host = match &self.host {
+            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+            Some(h) => h.clone(),
+            None => env_host.to_string(),
+        };
+        let port = self
+            .port
+            .map_or_else(|| env_port.to_string(), |p| p.to_string());
+        format!("{host}:{port}")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tracker {
     Jira,
@@ -65,6 +91,8 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub bind: String,
     pub base_url: String,
+    /// `TRIB_BASE_URL` was given: it is then the only trusted origin and the host in links.
+    pub base_url_set: bool,
     pub max_upload_mb: u64,
     pub trust_proxy: bool,
 }
@@ -79,7 +107,16 @@ impl Config {
 
         let data_dir = PathBuf::from(non_empty("TRIB_DATA_DIR").unwrap_or_else(|| "./data".into()));
         let bind = non_empty("TRIB_BIND").unwrap_or_else(|| "127.0.0.1:8080".into());
-        let base_url = non_empty("TRIB_BASE_URL").unwrap_or_else(|| format!("http://{bind}"));
+        let given = non_empty("TRIB_BASE_URL");
+        let base_url_set = given.is_some();
+        let base_url = given.unwrap_or_else(|| match wildcard_port(&bind) {
+            // `http://0.0.0.0` opens nowhere: build links on this machine's address.
+            Some(port) => {
+                let host = primary_ip().map_or_else(|| "127.0.0.1".into(), |ip| ip.to_string());
+                http_origin(&host, port)
+            }
+            None => format!("http://{bind}"),
+        });
         let max_upload_mb = match non_empty("TRIB_MAX_UPLOAD_MB") {
             Some(raw) => {
                 let n: u64 = raw.parse().map_err(|_| {
@@ -98,10 +135,69 @@ impl Config {
             data_dir,
             bind,
             base_url,
+            base_url_set,
             max_upload_mb,
             trust_proxy,
         })
     }
+}
+
+/// The port, when `bind` listens on every address (`0.0.0.0` or `::`).
+fn wildcard_port(bind: &str) -> Option<u16> {
+    bind.parse::<std::net::SocketAddr>()
+        .ok()
+        .filter(|a| a.ip().is_unspecified())
+        .map(|a| a.port())
+}
+
+/// The address other machines reach this one at. Connecting a UDP socket only picks a route:
+/// no packet is sent.
+fn primary_ip() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+/// `http://host:port` as a browser writes an Origin (no `:80`).
+fn http_origin(host: &str, port: u16) -> String {
+    match port {
+        80 => format!("http://{host}"),
+        p => format!("http://{host}:{p}"),
+    }
+}
+
+/// The local hosts of SPEC section 13: the loopback names and the primary (or bound) address.
+fn serve_mode(cfg: &Config) -> api::ServeMode {
+    let mut mode = api::ServeMode::default();
+    if let Some(port) = wildcard_port(&cfg.bind)
+        && !cfg.base_url_set
+    {
+        let mut names: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(Into::into).into();
+        names.extend(primary_ip().map(|ip| ip.to_string()));
+        mode.local_origins = names.iter().map(|n| http_origin(n, port)).collect();
+        mode.local_hosts = names;
+    }
+    mode
+}
+
+fn parse_serve(rest: &[&str]) -> Result<Command, ()> {
+    let mut flags = ServeFlags::default();
+    let mut it = rest.iter().peekable();
+    while let Some(&arg) = it.next() {
+        match arg {
+            "-H" | "--host" => {
+                let addr = it.next_if(|a| !a.starts_with('-'));
+                flags.host = Some(addr.map_or("0.0.0.0", |a| a).to_string());
+            }
+            "-p" | "--port" => {
+                let port = it.next().and_then(|p| p.parse().ok()).filter(|p| *p > 0);
+                flags.port = Some(port.ok_or(())?);
+            }
+            _ => return Err(()),
+        }
+    }
+    Ok(Command::Serve(flags))
 }
 
 pub fn parse_command<I, S>(args: I) -> Result<Command, ()>
@@ -131,7 +227,7 @@ where
         return Ok(Command::Help(usage_for(&args[..at])));
     }
     match args.as_slice() {
-        ["serve"] => Ok(Command::Serve),
+        ["serve", rest @ ..] => parse_serve(rest),
         ["user", "create", rest @ ..] => {
             let (mut username, mut display_name, mut site_admin) = (None, None, false);
             let mut it = rest.iter();
@@ -284,9 +380,15 @@ commands:
 Run `trib <command> --help` for one command, `trib --version` for the version.";
 
 const SERVE_USAGE: &str = "\
-usage: trib serve
+usage: trib serve [-H [<addr>]] [-p <port>]
 
-Runs migrations, then serves the wiki. Settings come from environment variables:
+Runs migrations, then serves the wiki.
+  -H, --host [<addr>]  listen on <addr>; without <addr>, on every address (0.0.0.0)
+  -p, --port <port>    listen on <port>
+Both win over TRIB_BIND. Listening on every address without TRIB_BASE_URL, this machine's
+own addresses are trusted and printed at startup.
+
+Settings come from environment variables:
   TRIB_DATA_DIR        data folder (default ./data)
   TRIB_BIND            listen address (default 127.0.0.1:8080)
   TRIB_BASE_URL        public address; https:// makes the login cookie Secure
@@ -520,8 +622,17 @@ pub fn run() -> i32 {
                 1
             }
         },
-        Command::Serve => {
-            let cfg = match Config::from_env() {
+        Command::Serve(flags) => {
+            let env = |k: &str| std::env::var(k).ok();
+            let bind = flags.bind(
+                &env("TRIB_BIND")
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| "127.0.0.1:8080".into()),
+            );
+            let cfg = match Config::from_lookup(|k| match k {
+                "TRIB_BIND" => Some(bind.clone()),
+                _ => env(k),
+            }) {
                 Ok(c) => c,
                 Err(err) => {
                     eprintln!("config error: {err}");
@@ -991,10 +1102,17 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             cfg.max_upload_mb,
             cfg.trust_proxy
         );
+        if let Some(port) = wildcard_port(&cfg.bind) {
+            eprintln!("Local: {}", http_origin("127.0.0.1", port));
+            if let Some(ip) = primary_ip() {
+                eprintln!("Network: {}", http_origin(&ip.to_string(), port));
+            }
+        }
         if let Some(w) = plain_http_warning(&cfg) {
             eprintln!("{w}");
         }
-        let app = api::router_with_files(
+        let mode = serve_mode(&cfg);
+        let app = api::router_with_mode(
             db,
             api::ApiConfig {
                 base_url: cfg.base_url.clone(),
@@ -1004,6 +1122,7 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
                 dir: cfg.data_dir.join("files"),
                 max_upload_bytes: cfg.max_upload_mb * 1024 * 1024,
             },
+            mode,
         )?;
         axum::serve(
             listener,
@@ -1025,7 +1144,10 @@ mod tests {
 
     #[test]
     fn parse_command_accepts_only_serve() {
-        assert_eq!(parse_command(["trib", "serve"]), Ok(Command::Serve));
+        assert_eq!(
+            parse_command(["trib", "serve"]),
+            Ok(Command::Serve(ServeFlags::default()))
+        );
         assert_eq!(parse_command(["trib"]), Err(()));
         assert_eq!(parse_command(["trib", "user"]), Err(()));
         assert_eq!(parse_command(["trib", "user", "create"]), Err(()));
@@ -1633,5 +1755,76 @@ mod tests {
         ] {
             assert_eq!(parse_command(bad.clone()), Err(()), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn serve_flags_parse_and_win_over_trib_bind() {
+        let bind = |args: &[&str]| {
+            let args: Vec<&str> = ["trib", "serve"].iter().chain(args).copied().collect();
+            match parse_command(args) {
+                Ok(Command::Serve(f)) => Ok(f.bind("10.0.0.5:9000")),
+                other => Err(format!("{other:?}")),
+            }
+        };
+        let ok = |s: &str| Ok::<_, String>(s.to_string());
+        assert_eq!(bind(&[]), ok("10.0.0.5:9000"));
+        assert_eq!(bind(&["-H"]), ok("0.0.0.0:9000"));
+        assert_eq!(bind(&["--host", "192.168.1.2"]), ok("192.168.1.2:9000"));
+        assert_eq!(bind(&["-H", "::"]), ok("[::]:9000"));
+        assert_eq!(bind(&["-p", "81"]), ok("10.0.0.5:81"));
+        assert_eq!(bind(&["-H", "-p", "81"]), ok("0.0.0.0:81"));
+        assert_eq!(
+            bind(&["--port", "81", "-H", "127.0.0.1"]),
+            ok("127.0.0.1:81")
+        );
+        for bad in [&["-p"][..], &["-p", "0"], &["-p", "x"], &["extra"]] {
+            assert!(bind(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_address_without_a_base_url_trusts_its_own_origins() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let cfg =
+            Config::from_lookup(|k| (k == "TRIB_BIND").then(|| "0.0.0.0:8123".into())).unwrap();
+        assert!(!cfg.base_url.contains("0.0.0.0"), "{}", cfg.base_url);
+        let mode = serve_mode(&cfg);
+        let api_cfg = api::ApiConfig {
+            base_url: cfg.base_url.clone(),
+            trust_proxy: false,
+        };
+        let app = api::router_with_mode(
+            Db::open_in_memory().unwrap(),
+            api_cfg,
+            api::FilesConfig::default(),
+            mode,
+        )
+        .unwrap();
+        for (origin, ok) in [
+            (cfg.base_url.as_str(), true),
+            ("http://127.0.0.1:8123", true),
+            ("http://localhost:8123", true),
+            ("http://127.0.0.1:9999", false),
+            ("http://evil.example:8123", false),
+        ] {
+            let req = Request::post("/api/logout")
+                .header("host", "rewritten")
+                .header("origin", origin)
+                .body(Body::empty())
+                .unwrap();
+            let status = app.clone().oneshot(req).await.unwrap().status();
+            assert_eq!(status != StatusCode::FORBIDDEN, ok, "{origin}: {status}");
+        }
+        // With TRIB_BASE_URL set, it stays the only trusted origin.
+        let set = Config::from_lookup(|k| match k {
+            "TRIB_BIND" => Some("0.0.0.0:8123".into()),
+            "TRIB_BASE_URL" => Some("https://wiki.example.com".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(serve_mode(&set).local_origins.is_empty());
     }
 }

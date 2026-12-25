@@ -406,32 +406,15 @@ async fn skill() -> Response {
         .into_response()
 }
 
-/// `scheme://host[:port]` and the bare `host[:port]` forms of the base URL, plus loopback.
-fn allowed(base_url: &str) -> (Vec<String>, Vec<String>) {
-    let base = base_url.trim_end_matches('/');
-    let authority = base.split_once("://").map_or(base, |(_, rest)| rest);
-    let authority = authority.split('/').next().unwrap_or_default();
-    let mut hosts = vec![authority.to_string()];
-    // `[::1]:8080` and `host:8080` lose the port; a Host header without one is still ours.
-    if let Some(bare) = authority.rsplit_once(':').filter(|(h, p)| {
-        !h.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && !h.ends_with(':')
-    }) {
-        hosts.push(bare.0.to_string());
-    }
-    hosts.extend(["localhost", "127.0.0.1", "::1"].map(String::from));
-    let origin = base.split('/').take(3).collect::<Vec<_>>().join("/");
-    (hosts, vec![origin])
-}
-
 /// `/mcp` (Bearer key, outside the CSRF layer: it takes no cookie) and `GET /SKILL.md`.
 pub fn router(
     db: Db,
     base_url: &str,
+    (hosts, origins): (Vec<String>, Vec<String>),
     trust_proxy: bool,
     blobs: Arc<FsBlobs>,
     max_upload_bytes: u64,
 ) -> Router {
-    let (hosts, origins) = allowed(base_url);
     let cfg = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)

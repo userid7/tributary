@@ -4,6 +4,7 @@ mod auth;
 mod comments;
 mod export;
 mod groups;
+mod hosts;
 mod notify;
 mod page_download;
 mod pages;
@@ -19,6 +20,8 @@ mod users;
 
 pub use auth::now;
 pub(crate) use auth::{authenticate_key, bearer_from, client_ip};
+pub use hosts::ServeMode;
+pub(crate) use hosts::trusted;
 
 use std::sync::Arc;
 
@@ -172,11 +175,25 @@ pub fn router_with_files(
     cfg: ApiConfig,
     files: FilesConfig,
 ) -> Result<Router, ConfigError> {
-    let csrf = CsrfLayer::new().add_trusted_origin(cfg.base_url.trim_end_matches('/'))?;
+    router_with_mode(db, cfg, files, ServeMode::default())
+}
+
+pub fn router_with_mode(
+    db: Db,
+    cfg: ApiConfig,
+    files: FilesConfig,
+    mode: ServeMode,
+) -> Result<Router, ConfigError> {
+    let (hosts, origins) = trusted(&cfg.base_url, &mode);
+    let mut csrf = CsrfLayer::new();
+    for origin in &origins {
+        csrf = csrf.add_trusted_origin(origin)?;
+    }
     let blobs = Arc::new(FsBlobs::new(files.dir));
     let mcp = crate::mcp::router(
         db.clone(),
         &cfg.base_url,
+        (hosts, origins),
         cfg.trust_proxy,
         blobs.clone(),
         files.max_upload_bytes,

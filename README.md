@@ -108,6 +108,12 @@ Prebuilt binaries and a Docker image are coming with the first release (M5).
 On a trusted office network, let other machines reach it and tell it the address they use:
 
 ```sh
+trib serve -H
+```
+
+It prints the address other machines use (`Network: http://192.168.1.20:8080`). `-p` changes the port, and `-H <address>` listens on one address only. To give people a name instead of the address, set `TRIB_BASE_URL` (or `TRIB_BIND` for the listen address) in the environment:
+
+```sh
 TRIB_BIND=0.0.0.0:8080 TRIB_BASE_URL=http://your-server:8080 trib serve
 ```
 
