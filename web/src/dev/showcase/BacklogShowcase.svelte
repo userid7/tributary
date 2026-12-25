@@ -1,6 +1,7 @@
 <script>
   import BacklogRow from '../../parts/BacklogRow.svelte'
   import SprintBox from '../../parts/SprintBox.svelte'
+  import InlineConfirm from '../../ui/InlineConfirm.svelte'
   import SprintDialog from '../../parts/SprintDialog.svelte'
   import Button from '../../ui/Button.svelte'
 
@@ -56,6 +57,8 @@
   </div>
 
   <div class="group">
+    <h3>InlineConfirm, primary: starting a sprint before its start date (SprintBox shows it under the header)</h3>
+    <InlineConfirm message="Sprint 15 is set to start on Dec 28. Start it today?" confirmLabel="Start today" confirmVariant="primary" onConfirm={() => {}} onCancel={() => {}} />
     <h3>SprintBox, the backlog: rows, empty (editor, with the Create ticket row), empty (viewer)</h3>
     <SprintBox tickets={[tickets[2], row(39, { title: 'Sample ticket 39' })]} canEdit {targetsFor} onquick={done} />
     <SprintBox tickets={[]} canEdit onquick={done} />

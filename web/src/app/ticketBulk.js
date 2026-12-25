@@ -10,7 +10,7 @@ export const FIELDS = {
 
 const url = (spaceKey) => `/api/spaces/${encodeURIComponent(spaceKey)}/tickets/bulk`
 
-export const bulkSet = (spaceKey, rows, field, value) => api.post(url(spaceKey), { numbers: rows.map((r) => r.number), set: { [FIELDS[field].key]: value } })
+export const bulkSet = (spaceKey, rows, field, value, extra) => api.post(url(spaceKey), { numbers: rows.map((r) => r.number), set: { [FIELDS[field].key]: value }, ...extra })
 export const bulkTrash = (spaceKey, rows) => api.post(url(spaceKey), { numbers: rows.map((r) => r.number), trash: true })
 
 // Undo sends the earlier value back, one call per distinct earlier value (the server applies one value a call).
@@ -21,7 +21,9 @@ export async function bulkUndo(spaceKey, rows, field) {
     groups.set(v, [...(groups.get(v) ?? []), r])
   }
   for (const [value, group] of groups) {
-    const res = await bulkSet(spaceKey, group, field, value)
+    // A status change sends each card back to the place it had, not to the bottom of the column.
+    const extra = field === 'status' ? { ranks: Object.fromEntries(group.map((r) => [r.number, r.rank])) } : undefined
+    const res = await bulkSet(spaceKey, group, field, value, extra)
     if (!res.ok) return false
   }
   return true

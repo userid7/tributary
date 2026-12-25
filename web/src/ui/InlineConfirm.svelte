@@ -2,7 +2,8 @@
   import { onMount } from 'svelte'
   import Button from './Button.svelte'
 
-  let { message, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel } = $props()
+  // `confirmVariant="primary"` is for a question that destroys nothing: the strip loses its red too.
+  let { message, confirmLabel, cancelLabel = 'Cancel', confirmVariant = 'destructive', onConfirm, onCancel } = $props()
 
   let cancelBtn = $state(null)
   const origin = document.activeElement
@@ -25,11 +26,11 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="strip" role="group" aria-label={message} {onkeydown}>
+<div class="strip" role="group" aria-label={message} data-tone={confirmVariant} {onkeydown}>
   <p class="message">{message}</p>
   <div class="actions">
     <span bind:this={cancelBtn}><Button size="mini" onclick={() => onCancel?.()}>{cancelLabel}</Button></span>
-    <Button variant="destructive" size="mini" onclick={() => onConfirm?.()}>{confirmLabel}</Button>
+    <Button variant={confirmVariant} size="mini" onclick={() => onConfirm?.()}>{confirmLabel}</Button>
   </div>
 </div>
 
@@ -43,6 +44,11 @@
     padding: var(--s-3);
     background: var(--del-bg);
     color: var(--del-ink);
+  }
+
+  .strip[data-tone='primary'] {
+    background: var(--chrome);
+    color: var(--ink);
   }
 
   .message {

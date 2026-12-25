@@ -3,7 +3,8 @@
   import QuickCreate from './QuickCreate.svelte'
   import Button from '../ui/Button.svelte'
   import Icon from '../ui/Icon.svelte'
-  import { totalsOf, dateRange } from '../app/board.js'
+  import InlineConfirm from '../ui/InlineConfirm.svelte'
+  import { totalsOf, dateRange, shortDay, today } from '../app/board.js'
   import { backlog as t } from '../app/strings/backlog.js'
 
   // One box of the backlog screen (DESIGN 5.25): a sprint, or the backlog itself when `sprint` is null.
@@ -12,6 +13,7 @@
   // sprint (the running one) and Edit. The whole box is a drop target (`data-drop` = the sprint id, or
   // "backlog"); `over` outlines it while something is dragged over. `targetsFor` gives the Move to menu's
   // places for each row (`targetsFor(ticket)` answers [{ id, label }]); `onmove(ticket, id)` reports a menu choice.
+  // Start sprint before the sprint's start date asks first; `onstartearly` is the "Start today" answer.
   // Editors get the Create ticket row at the end when `onquick({ title, type })` is given (it answers { ok, message? }).
   let {
     sprint = null,
@@ -24,6 +26,7 @@
     blockedBy = null,
     reportHref = undefined,
     onstart = undefined,
+    onstartearly = undefined,
     oncomplete = undefined,
     onedit = undefined,
     onquick = undefined,
@@ -35,6 +38,17 @@
   let totals = $derived(totalsOf(tickets))
   let range = $derived(sprint ? dateRange(sprint.starts_on, sprint.ends_on) : null)
   const noteId = $props.id()
+  let asking = $state(false)
+
+  function start() {
+    if (sprint.starts_on > today()) asking = true
+    else onstart?.()
+  }
+
+  function startEarly() {
+    asking = false
+    onstartearly?.()
+  }
 </script>
 
 <section class="box" data-drop={id} data-over={over ? 'true' : undefined} data-state={sprint?.state} aria-label={t.boxLabel(name)}>
@@ -52,13 +66,16 @@
     {#if canEdit && sprint}
       <Button variant="ghost" size="mini" onclick={onedit}>{t.edit}</Button>
       {#if sprint.state === 'planned'}
-        <Button size="mini" disabled={blockedBy !== null} aria-describedby={blockedBy ? noteId : undefined} onclick={onstart}>{t.start}</Button>
+        <Button size="mini" disabled={blockedBy !== null} aria-describedby={blockedBy ? noteId : undefined} onclick={start}>{t.start}</Button>
       {:else if sprint.state === 'active'}
         <Button size="mini" onclick={oncomplete}>{t.complete}</Button>
       {/if}
     {/if}
   </header>
   {#if blockedBy && canEdit && sprint?.state === 'planned'}<p class="note" id={noteId}>{t.running(blockedBy)}</p>{/if}
+  {#if asking}
+    <InlineConfirm message={t.early(name, shortDay(sprint.starts_on))} confirmLabel={t.startToday} cancelLabel={t.cancel} confirmVariant="primary" onConfirm={startEarly} onCancel={() => (asking = false)} />
+  {/if}
   {#if tickets.length === 0}
     <p class="empty">
       {#if sprint}{canEdit ? t.emptySprint : t.emptySprintViewer}{:else}{canEdit ? t.emptyBacklog : t.emptyBacklogViewer}{/if}

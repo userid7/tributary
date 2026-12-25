@@ -160,7 +160,7 @@
         {#if comment.via}<AgentMarker keyName={comment.via} owner={name} isMe={isMine} />{/if}
         <span aria-hidden="true">·</span>
         <time datetime={new Date(comment.created_at * 1000).toISOString()} title={exactTime(comment.created_at)}>
-          {relativeTime(comment.created_at)}
+          <span class="time-screen">{relativeTime(comment.created_at)}</span><span class="time-print">{exactTime(comment.created_at)}</span>
         </time>
         {#if comment.edited_at}
           <span aria-hidden="true">·</span>

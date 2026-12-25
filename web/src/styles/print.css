@@ -3,7 +3,9 @@
    (`.print-meta`) is added by PageActions during `beforeprint`, and links get `data-print-href` there.
    The ticket view (`.ticket-view`, DESIGN 5.25) prints its key, title, fields, text, sub-tasks, links and comments;
    TicketHeader sets the light theme the same way. */
-.print-meta {
+.print-meta,
+/* A time carries both forms: "4 minutes ago" on screen, the date and time on paper. */
+.time-print {
   display: none;
 }
 
@@ -36,6 +38,14 @@
     display: block;
     padding: 0;
     max-width: none;
+  }
+
+  .time-screen {
+    display: none;
+  }
+
+  .time-print {
+    display: inline;
   }
 
   .print-meta {

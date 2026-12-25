@@ -21,6 +21,7 @@ const row = (n, over = {}) => ({
   status: statuses[0],
   assignee: null,
   priority: 'medium',
+  rank: n * 1024,
   sprint: null,
   updated_at: 1,
   fields: [],
@@ -107,7 +108,7 @@ describe('bulk edit in the ticket list', () => {
 
     await toasts[0].action.onclick()
     expect(bulkCalls()).toHaveLength(2)
-    expect(bulkCalls()[1].body).toEqual({ numbers: [1, 3], set: { status_id: 1 } })
+    expect(bulkCalls()[1].body).toEqual({ numbers: [1, 3], set: { status_id: 1 }, ranks: { 1: 1024, 3: 3072 } })
     expect(onchanged).toHaveBeenCalledTimes(2)
   })
 

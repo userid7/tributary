@@ -737,3 +737,10 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Chart colours (s7):** `--chart-todo`, `--chart-progress` and `--chart-done` replace `--chart-low`, `--chart-mid` and `--chart-high` in `tokens.css`; the chart classes (`low`, `mid`, `high`) keep their names. `styles/chartContrast.test.js` reads `tokens.css` and asserts 3:1 against the surface and between stacked bands in both themes (DESIGN 5.25).
 - **Audit log (s12):** `strings/audit.js` labels `site.backed_up` ("Backup made") and `site.restored` ("Backup restored"), summarises them as "Backed up to <dir>" and "Restored from <dir>", and adds the "Backups and restores" filter. Test: `parts/AuditLog.test.js`.
 - **Words (s15):** ticket activity shows priorities as `strings/tickets.js` does ("Highest", "Medium"); `titleOf` in `app/title.svelte.js` does not repeat the app name. Tests: `app/ticketActivity.test.js`, `app/title.test.js`.
+
+### Built (fix round 5: web)
+
+- **Undo keeps rank (TRIB-79).** `bulkUndo` sends `ranks` (each row's `rank` before the change) with a status undo; see SPEC 17.6e.
+- **Audit table (TRIB-80).** `AdminAudit` has no width limit. `AuditTable` stacks the key mark under the person, lets only too-long tokens break (`--audit-text-min`, `--audit-name-max`), breaks event codes after `.` and `_`, and leaves the IP column out from 640 to 1279 px (it stays in the details).
+- **Print times (TRIB-83).** `CommentItem` renders `.time-screen` and `.time-print`; `styles/print.css` picks one.
+- **Early start (TRIB-84).** `SprintBox` asks with `InlineConfirm` (`confirmVariant="primary"`, new) before starting ahead of the start date; `BacklogView.startToday` patches the date, starts, and focuses Complete sprint after the reload.
