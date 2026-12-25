@@ -97,6 +97,14 @@ pub async fn ticket_markdown(
         .await
     {
         Ok(file) => attachment(file),
+        Err(Error::NotFound) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "code": "not_found",
+                "message": format!("There is no ticket {number} in this space."),
+            })),
+        )
+            .into_response(),
         Err(e) => error_response(e),
     }
 }
