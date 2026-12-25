@@ -45,6 +45,13 @@
     color: var(--ink-muted);
   }
 
+  /* Under 1024 px the space bar names the space, so the first crumb (the space) goes (DESIGN 7.1 P1). */
+  @media (max-width: 1023px) {
+    .item:first-child:not(:only-child) {
+      display: none;
+    }
+  }
+
   .link:hover {
     color: var(--action);
   }

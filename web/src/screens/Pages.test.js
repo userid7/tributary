@@ -242,7 +242,7 @@ describe('Page view', () => {
     expect(treeCalls).toBe(1)
 
     // Navigating via drawer opens the page, closes the drawer, and reuses the cached tree.
-    const pagesBtn = screen.getByRole('button', { name: 'Pages' })
+    const pagesBtn = screen.getByRole('button', { name: /: pages and tickets$/ })
     await fireEvent.click(pagesBtn)
     const dialog = await screen.findByRole('dialog', { name: 'Pages' })
     await fireEvent.click(within(dialog).getByRole('treeitem', { name: 'Overview' }))

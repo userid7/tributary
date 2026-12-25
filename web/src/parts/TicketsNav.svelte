@@ -9,4 +9,15 @@
   let items = $derived(['list', 'board', 'backlog', 'epics', 'reports'].map((id) => ({ id, label: t[id], href: id === 'list' ? base : `${base}/${id}` })))
 </script>
 
-<Tabs {items} {current} label={t.label} />
+<!-- From 1024 px the sidebar lists these views (DESIGN 7.1 D3). -->
+<div class="views">
+  <Tabs {items} {current} label={t.label} />
+</div>
+
+<style>
+  @media (min-width: 1024px) {
+    .views {
+      display: none;
+    }
+  }
+</style>

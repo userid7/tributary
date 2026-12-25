@@ -34,18 +34,19 @@
 <script>
   import { tick } from 'svelte'
   import Icon from '../ui/Icon.svelte'
+  import Avatar from '../ui/Avatar.svelte'
   import { notices } from '../app/notifications.svelte.js'
   import { session, logOut } from '../app/session.svelte.js'
   import { theme, toggleTheme } from '../app/theme.svelte.js'
   import { bell } from '../app/strings/inbox.js'
 
-  // The narrow header's one menu button (DESIGN 5.2): a disclosure, not a role=menu widget, because its rows are
-  // links and buttons. It holds what the wide bar shows on the right, and draws nothing at 800 px and wider (Header
-  // hides its own row by CSS at the same width). The count comes from `notices`, which the bell keeps fresh.
-  // `signedIn` adds the Inbox and Profile rows; the sign-in screens only get theme and Log out.
+  // The header's one menu (DESIGN 5.2, 7.1 D1): a disclosure, not a role=menu widget, because its rows are links
+  // and buttons. Under 800 px it is the Menu button, with the Inbox row and the unread count; from 800 px, signed
+  // in, it is the account button (the bell covers the Inbox). Signed out and wide, it draws nothing: Header's plain
+  // row serves the sign-in screens. The count comes from `notices`, which the bell keeps fresh.
   // The Showcase sets `demo` (replaces what the menu reads from the session and the theme), `forced` (draw at any
-  // width), `unread` (a fixed count) and `open`.
-  let { demo = undefined, open = $bindable(false), unread = undefined, forced = false } = $props()
+  // width; with `account`, the wide look), `unread` (a fixed count) and `open`.
+  let { demo = undefined, open = $bindable(false), unread = undefined, forced = false, account = false } = $props()
 
   // The same person, theme and log out that every screen hands to Header; a profile link means signed in.
   let b = $derived(
@@ -64,10 +65,24 @@
   const panelId = `header-menu-${uid}`
   let root = $state(null)
   let panel = $state(null)
-  let count = $derived(signedIn ? (unread ?? notices.unread) : 0)
+  let wide = $derived(forced ? account : !narrow.on)
+  let count = $derived(signedIn && !wide ? (unread ?? notices.unread) : 0)
 
+  // The rows, built from what is known about the person: a mode without accounts drops rows here.
+  let items = $derived(
+    [
+      signedIn && !wide && { href: '/inbox', label: t.inbox, note: count > 0 ? t.unread(count) : undefined },
+      signedIn && { href: b.profileHref, label: t.profile, note: b.name },
+      b.adminHref && { href: b.adminHref, label: t.admin },
+      b.ontheme && { label: b.themeLabel, run: b.ontheme },
+      b.onlogout && { label: t.logout, run: b.onlogout },
+    ].filter(Boolean),
+  )
+
+  let shown
   $effect(() => {
-    if (!forced && !narrow.on) open = false // the window grew past 800 px
+    if (shown !== undefined && shown !== wide) open = false // the window crossed 800 px
+    shown = wide
   })
 
   const button = () => root?.querySelector('button')
@@ -112,36 +127,39 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-{#if forced || narrow.on}
+{#if forced || narrow.on || signedIn}
 <div class="menu" bind:this={root} {onkeydown} {onfocusout}>
   <button
     type="button"
     class="toggle"
     aria-expanded={open}
     aria-controls={panelId}
-    aria-label={count > 0 ? t.menuUnread(count) : undefined}
+    aria-label={wide ? t.account(b.name) : count > 0 ? t.menuUnread(count) : undefined}
     onclick={toggle}
   >
-    <Icon name="menu" />
-    <span>{t.menu}</span>
-    {#if count > 0}<span class="badge" aria-hidden="true">{bell.badge(count)}</span>{/if}
+    {#if wide}
+      <Avatar name={b.name} decorative />
+      <span class="person">{b.name}</span>
+      <span class="chevron"><Icon name="chevron" /></span>
+    {:else}
+      <Icon name="menu" />
+      <span>{t.menu}</span>
+      {#if count > 0}<span class="badge" aria-hidden="true">{bell.badge(count)}</span>{/if}
+    {/if}
   </button>
   {#if open}
     <div class="panel" id={panelId} bind:this={panel}>
-      {#if signedIn}
-        <a class="row" href="/inbox" onclick={() => close(false)}>
-          {t.inbox}
-          {#if count > 0}<span class="count">{t.unread(count)}</span>{/if}
-        </a>
-      {/if}
-      {#if b.name && b.profileHref}
-        <a class="row" href={b.profileHref} onclick={() => close(false)}>{t.profile}<span class="count">{b.name}</span></a>
-      {:else if b.name}
-        <span class="who">{b.name}</span>
-      {/if}
-      {#if b.adminHref}<a class="row" href={b.adminHref} onclick={() => close(false)}>{t.admin}</a>{/if}
-      {#if b.ontheme}<button type="button" class="row" onclick={run(b.ontheme)}>{b.themeLabel}</button>{/if}
-      {#if b.onlogout}<button type="button" class="row" onclick={run(b.onlogout)}>{t.logout}</button>{/if}
+      {#if b.name && !signedIn}<span class="who">{b.name}</span>{/if}
+      {#each items as item (item.label)}
+        {#if item.href}
+          <a class="row" href={item.href} onclick={() => close(false)}>
+            {item.label}
+            {#if item.note}<span class="count">{item.note}</span>{/if}
+          </a>
+        {:else}
+          <button type="button" class="row" onclick={run(item.run)}>{item.label}</button>
+        {/if}
+      {/each}
     </div>
   {/if}
 </div>
@@ -191,6 +209,19 @@
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);
     cursor: pointer;
+  }
+
+  .person {
+    max-width: var(--key-name-max);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chevron {
+    display: inline-flex;
+    color: var(--ink-muted);
+    transform: rotate(90deg);
   }
 
   .toggle:hover,

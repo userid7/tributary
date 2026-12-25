@@ -179,14 +179,14 @@ describe('PageTree', () => {
     expect(onretry).toHaveBeenCalledTimes(1)
   })
 
-  it('opens drawer from Pages button, traps focus, closes on Escape with focus return, and closes on page open', async () => {
+  it('opens the drawer from the space bar, traps focus, closes on Escape with focus return, and closes on page open', async () => {
     render(PageTree, {
       spaceKey: 'eng',
       pages: samplePages,
       canEdit: true,
     })
 
-    const trigger = screen.getByRole('button', { name: 'Pages' })
+    const trigger = screen.getByRole('button', { name: 'eng: pages and tickets' })
     trigger.focus()
     await fireEvent.click(trigger)
     await tick()
@@ -206,7 +206,7 @@ describe('PageTree', () => {
     await fireEvent.keyDown(window, { key: 'Tab' })
     expect(document.activeElement).toBe(first)
 
-    // Escape closes and returns focus to Pages button
+    // Escape closes and returns focus to the space bar button
     await fireEvent.keyDown(window, { key: 'Escape' })
     await tick()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -253,10 +253,19 @@ describe('PageTree', () => {
       vi.unstubAllGlobals()
     })
 
-    it('shows Tickets only when the space has tickets on, and hides admin rows from a viewer', async () => {
-      answer({ key: 'tix', name: 'Ops', role: 'viewer', tickets_enabled: true })
+    it('lists the ticket views when the space has tickets on, and hides admin rows from a viewer', async () => {
+      const space = { key: 'tix', name: 'Ops', role: 'viewer', tickets_enabled: true }
+      const sprints = [{ id: 1, name: 'Sprint 3', state: 'closed' }, { id: 2, name: 'Sprint 4', state: 'active' }]
+      vi.stubGlobal('fetch', vi.fn(async (url) => new Response(JSON.stringify(url.endsWith('/sprints') ? { sprints } : { space }), { status: 200 })))
+      route.path = '/s/tix/tickets/backlog'
       render(PageTree, { spaceKey: 'tix', pages: [], canEdit: false })
-      expect((await screen.findByRole('link', { name: 'Tickets' })).getAttribute('href')).toBe('/s/tix/tickets')
+      const board = await screen.findByRole('link', { name: 'Board Sprint 4' })
+      expect(board.getAttribute('href')).toBe('/s/tix/tickets/board')
+      expect(screen.getByRole('link', { name: 'List' }).getAttribute('href')).toBe('/s/tix/tickets')
+      expect(screen.getByRole('link', { name: 'Epics' }).getAttribute('href')).toBe('/s/tix/tickets/epics')
+      expect(screen.getByRole('link', { name: 'Reports' }).getAttribute('href')).toBe('/s/tix/tickets/reports')
+      expect(screen.getByRole('link', { name: 'Backlog' }).getAttribute('aria-current')).toBe('page')
+      expect(board.hasAttribute('aria-current')).toBe(false)
       expect(screen.queryByRole('link', { name: 'Trash' })).toBeNull()
       expect(screen.queryByRole('link', { name: 'Space settings' })).toBeNull()
       vi.unstubAllGlobals()

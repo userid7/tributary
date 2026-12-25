@@ -5,7 +5,6 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import Loading from '../ui/Loading.svelte'
   import { api } from '../app/api.js'
-  import { session, logOut } from '../app/session.svelte.js'
   import { treeState, topLevelPages } from '../app/spaceTree.svelte.js'
   import { space as t } from '../app/strings/spaces.js'
 
@@ -30,20 +29,9 @@
   $effect(() => {
     load(params.key)
   })
-  import { toggleTheme, theme } from '../app/theme.svelte.js'
-  import { bar } from '../app/strings/bar.js'
 </script>
 
-<Header
-  name={session.user?.display_name}
-  profileHref="/profile"
-  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
-  adminLabel={bar.admin}
-  logoutLabel={t.logout}
-  onlogout={logOut}
-  ontheme={toggleTheme}
-  themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
-/>
+<Header profileHref="/profile" />
 <div class="space-shell">
   {#if status !== 'missing'}
     <SpaceTree key={params.key} {canEdit} />

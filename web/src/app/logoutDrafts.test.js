@@ -34,6 +34,12 @@ async function clickLogOut() {
   render(App)
   await screen.findByRole('heading', { name: 'Page not found' })
   await waitFor(() => expect(session.leave).toBeTruthy()) // the header's late pieces, with the Log out question
+  await chooseLogOut()
+}
+
+// Log out sits in the account menu (DESIGN 7.1 D1).
+async function chooseLogOut() {
+  await fireEvent.click(await screen.findByRole('button', { name: 'Account menu, Alice' }))
   await fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
 }
 
@@ -87,7 +93,7 @@ describe('Log out with drafts on this device', () => {
     expect(loggedOut()).toBe(false)
     expect(session.status).toBe('in')
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    await chooseLogOut()
     dialog = await screen.findByRole('dialog', { name: 'Log out with unsaved drafts?' })
     await fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

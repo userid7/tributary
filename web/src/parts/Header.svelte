@@ -3,18 +3,15 @@
   import { session } from '../app/session.svelte.js'
   import { bar } from '../app/strings/bar.js'
 
-  // App bar: wordmark on the left, optional centred search, signed-in person and Log out on the right.
-  // `profileHref` makes the name a link to Profile. `ontheme` shows the theme toggle.
-  // Under 800 px the right side is hidden by CSS and the lazy `session.menu` (HeaderMenu, which reads the same
-  // session and theme the screens pass in) takes its place.
+  // App bar: wordmark on the left, optional centred search, then the bell and the lazy `session.menu` (HeaderMenu:
+  // account menu from 800 px, Menu under it; it reads the session and theme itself). `profileHref` means signed in.
+  // Without it (the sign-in screens) the bar holds theme, name and Log out, which the Menu replaces under 800 px.
   // `HeaderSearch` is loaded lazily by App when signed in so every screen's first load stays under budget.
   let {
     name = undefined,
     logoutLabel = 'Log out',
     onlogout = undefined,
     profileHref = undefined,
-    adminHref = undefined,
-    adminLabel = 'Administration',
     ontheme = undefined,
     themeLabel = 'Switch theme',
   } = $props()
@@ -27,15 +24,13 @@
     <session.search />
   {/if}
   <div class="who" data-menu={session.menu ? '' : undefined}>
-    {#if adminHref}<Button variant="ghost" href={adminHref}>{adminLabel}</Button>{/if}
-    {#if ontheme}<Button variant="ghost" onclick={ontheme}>{themeLabel}</Button>{/if}
-    {#if profileHref && session.bell}<session.bell />{/if}
-    {#if name && profileHref}
-      <Button variant="ghost" href={profileHref}>{name}</Button>
-    {:else if name}
-      <span class="name">{name}</span>
+    {#if profileHref}
+      {#if session.bell}<session.bell />{/if}
+    {:else}
+      {#if ontheme}<Button variant="ghost" onclick={ontheme}>{themeLabel}</Button>{/if}
+      {#if name}<span class="name">{name}</span>{/if}
+      {#if onlogout}<Button variant="ghost" onclick={onlogout}>{logoutLabel}</Button>{/if}
     {/if}
-    {#if onlogout}<Button variant="ghost" onclick={onlogout}>{logoutLabel}</Button>{/if}
   </div>
   {#if session.menu}<session.menu />{/if}
 </header>
@@ -77,7 +72,7 @@
     color: var(--ink-muted);
   }
 
-  /* The Menu button (HeaderMenu) replaces this row under 800 px; the bell inside it keeps the count fresh. */
+  /* Under 800 px the Menu button replaces this; the hidden bell still keeps the count fresh. */
   @media (max-width: 799px) {
     .who[data-menu] {
       display: none;

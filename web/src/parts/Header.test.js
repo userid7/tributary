@@ -21,15 +21,29 @@ describe('Header', () => {
     expect(screen.getByText('Tributary')).toBeTruthy()
   })
 
-  it('keeps the full row on a wide screen: theme, name and Log out are on the bar, no Menu button', () => {
+  it('wide and signed in: one account button holds Profile, Administration, theme and Log out, with no Inbox row', async () => {
     session.menu = HeaderMenu
+    session.status = 'in'
+    session.user = { display_name: 'Rina Putri', is_site_admin: true }
     narrow.on = false
-    render(Header, { name: 'Rina Putri', profileHref: '/profile', ontheme: () => {}, themeLabel: 'Switch to dark theme', onlogout: () => {} })
-    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Rina Putri' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy()
+    render(Header, { profileHref: '/profile' })
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Menu/ })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Account menu, Rina Putri' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(toggle)
+    const panel = within(document.getElementById(toggle.getAttribute('aria-controls')))
+    await waitFor(() => expect(document.activeElement).toBe(panel.getByRole('link', { name: /^Profile/ })))
+    expect(panel.getByRole('link', { name: 'Administration' }).getAttribute('href')).toBe('/admin/users')
+    expect(panel.getByRole('button', { name: /^Switch to/ })).toBeTruthy()
+    expect(panel.getByRole('button', { name: 'Log out' })).toBeTruthy()
+    expect(panel.queryByRole('link', { name: 'Inbox' })).toBeNull()
+    await fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    await tick()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toggle)
     session.menu = null
+    session.user = null
   })
 
   it('marks the row for the stylesheet to hide under 800 px only once the Menu is loaded', () => {

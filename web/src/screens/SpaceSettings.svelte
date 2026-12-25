@@ -10,10 +10,7 @@
   import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { go, route } from '../app/router.svelte.js'
-  import { session, logOut } from '../app/session.svelte.js'
-  import { toggleTheme, theme } from '../app/theme.svelte.js'
   import { space as sp } from '../app/strings/spaces.js'
-import { bar } from '../app/strings/bar.js'
   import { settings as t, details as dt, danger as dg } from '../app/strings/settings.js'
 
   let { params } = $props()
@@ -29,6 +26,7 @@ import { bar } from '../app/strings/bar.js'
 
   const base = $derived(`/s/${encodeURIComponent(params.key)}/settings`)
   let isAdmin = $derived(space?.role === 'admin')
+  let canEdit = $derived(isAdmin || space?.role === 'editor')
   let tab = $derived(
     isAdmin && route.path.endsWith('/members')
       ? 'members'
@@ -102,16 +100,16 @@ import { bar } from '../app/strings/bar.js'
   }
 </script>
 
-<Header
-  name={session.user?.display_name}
-  profileHref="/profile"
-  adminHref={session.user?.is_site_admin ? '/admin/users' : undefined}
-  adminLabel={bar.admin}
-  logoutLabel={sp.logout}
-  onlogout={logOut}
-  ontheme={toggleTheme}
-  themeLabel={theme.current === 'dark' ? t.theme.toLight : t.theme.toDark}
-/>
+<Header profileHref="/profile" />
+<div class="space-shell">
+{#if status !== 'missing'}
+  <!-- Lazy: the sidebar (DESIGN 7.1 D7) does not fit this screen's first load. The slot holds its width. -->
+  {#await import('../parts/SpaceTree.svelte')}
+    <div class="sidebar-slot"></div>
+  {:then { default: SpaceTree }}
+    <SpaceTree key={params.key} {canEdit} />
+  {/await}
+{/if}
 <main class="main">
   {#if status === 'loading'}
     <Loading variant="rows" label={t.loading} />
@@ -121,7 +119,6 @@ import { bar } from '../app/strings/bar.js'
   {:else if status === 'error'}
     <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => loadSpace(params.key) }} />
   {:else}
-    <a class="back" href={`/s/${encodeURIComponent(space.key)}`}>{t.back(space.name)}</a>
     <h1 class="title">{t.heading}</h1>
     <Tabs {items} current={tab} label={t.tabsLabel} />
     {#if tab === 'members'}
@@ -165,6 +162,7 @@ import { bar } from '../app/strings/bar.js'
     {/if}
   {/if}
 </main>
+</div>
 
 {#if needDeleteDialog && space}
   {#await import('../parts/DeleteSpaceDialog.svelte') then { default: DeleteSpaceDialog }}
@@ -178,7 +176,21 @@ import { bar } from '../app/strings/bar.js'
 {/if}
 
 <style>
+  .space-shell {
+    display: flex;
+    min-height: calc(100vh - var(--header-h));
+  }
+
+  .sidebar-slot {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: var(--chrome);
+    border-right: 1px solid var(--line);
+  }
+
   .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
@@ -193,9 +205,9 @@ import { bar } from '../app/strings/bar.js'
 
   .title {
     margin: 0;
-    font-size: var(--t-h2);
-    line-height: var(--t-h2-lh);
-    letter-spacing: var(--t-h2-ls);
+    font-size: var(--t-title);
+    line-height: var(--t-title-lh);
+    letter-spacing: var(--t-title-ls);
     font-weight: 700;
   }
 
@@ -227,7 +239,23 @@ import { bar } from '../app/strings/bar.js'
     display: flex;
   }
 
+  @media (max-width: 1023px) {
+    .space-shell {
+      flex-direction: column;
+    }
+
+    .sidebar-slot {
+      display: none;
+    }
+  }
+
   @media (max-width: 639px) {
+    .title {
+      font-size: var(--t-h2);
+      line-height: var(--t-h2-lh);
+      letter-spacing: var(--t-h2-ls);
+    }
+
     .main {
       padding-left: var(--main-pad-x-mobile);
       padding-right: var(--main-pad-x-mobile);
