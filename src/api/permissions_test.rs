@@ -634,6 +634,14 @@ fn table() -> Vec<Row> {
             [404, 403, 201, 201, 201, 401, 201, 201, 403],
         ),
         live(
+            "download a ticket as Markdown",
+            "viewer",
+            "GET",
+            "/api/spaces/eng/tickets/1/markdown",
+            None,
+            see,
+        ),
+        live(
             "edit a ticket",
             "editor",
             "PATCH",

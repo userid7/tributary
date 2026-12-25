@@ -9,12 +9,14 @@ use serde_json::json;
 use crate::domain::attachments::encode_filename;
 use crate::domain::auth::Client;
 use crate::domain::comments::CommentAnchor;
+use crate::domain::page_download::Download;
 use crate::domain::spaces::{self, Role};
 use crate::domain::tickets::sprints::date_from_days;
 use crate::domain::users::Actor;
 use crate::domain::{CommentId, Error, PageId, Result, UserId};
 use crate::store::{
     Comment, LinkKind, NewAuditEvent, Space, TicketQuery, TicketSort, TicketSummary, TreeNode, Tx,
+    User,
 };
 
 pub enum Content {
@@ -259,6 +261,26 @@ fn ticket_note(tx: &mut dyn Tx, plan: &Plan, i: usize) -> Result<String> {
         front_matter(&head),
         with_comments(&body, &comments)
     ))
+}
+
+/// Viewers and above: ticket `number` as the export writes its note (front matter, text, links and
+/// comments), with the file name `<KEY-n> <title>.md`.
+pub fn ticket_download(tx: &mut dyn Tx, actor: &User, key: &str, number: i64) -> Result<Download> {
+    let space = spaces::require_role(tx, actor, key, Role::Viewer)?.space;
+    let row = tx
+        .ticket_by_number(space.id, number)?
+        .ok_or(Error::NotFound)?;
+    let plan = plan(tx, space)?;
+    let i = plan
+        .tickets
+        .iter()
+        .position(|t| t.page_id == row.page_id)
+        .ok_or(Error::NotFound)?;
+    let (key, title) = (&plan.names[i].0, &plan.tickets[i].title);
+    Ok(Download {
+        filename: format!("{}.md", file_name(&format!("{key} {title}"))),
+        body: ticket_note(tx, &plan, i)?,
+    })
 }
 
 /// Space admins and site admins (and the command line). Audits `space.exported`, so it needs a
