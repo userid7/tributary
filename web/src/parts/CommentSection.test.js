@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte'
+import { readFileSync } from 'node:fs'
 import CommentSection from './CommentSection.svelte'
+import { exactTime } from '../app/time.js'
 
 const alice = { id: 1, username: 'alice', display_name: 'Alice Wong' }
 const bob = { id: 2, username: 'bob', display_name: 'Bob Santoso' }
@@ -57,6 +59,17 @@ describe('CommentSection', () => {
     expect(edited.getAttribute('title')).toBeTruthy()
     expect(container.querySelector('#comment-2').getAttribute('data-highlighted')).toBe('true')
     expect(container.querySelector('#comment-1').getAttribute('data-highlighted')).toBeNull()
+  })
+
+  it('carries the date and time for print beside the relative time, switched by print.css', () => {
+    const { container } = show()
+    const time = container.querySelector('#comment-1 time')
+    expect(time.querySelector('.time-screen').textContent).toBe('2 hours ago')
+    expect(time.querySelector('.time-print').textContent).toBe(exactTime(at))
+    const [screenCss, printCss] = readFileSync('src/styles/print.css', 'utf8').split('@media print') // vitest runs from web/
+    expect(screenCss).toMatch(/\.time-print\s*\{\s*display: none/)
+    expect(printCss).toMatch(/\.time-screen\s*\{\s*display: none/)
+    expect(printCss).toMatch(/\.time-print\s*\{\s*display: inline/)
   })
 
   it('adds mention-you to a mention of the signed-in user and to nobody else', () => {

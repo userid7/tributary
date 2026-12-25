@@ -699,6 +699,7 @@ Board: "M3-01 Team trial" on the design canvas (proposed 2026-12-19, revised the
 **Taking a page out.**
 - **Download Markdown** is a link to `/api/spaces/<key>/pages/<id>/markdown` (a real download; the title becomes the file name).
 - **Print or save as PDF** calls `window.print()`. The print stylesheet (`styles/print.css`) shows only the page title, a line "Version 3, last updated 25 December 2026" and the content. Hidden: the header, sidebar and page tree, breadcrumbs, actor line, title-row actions, right rail, attachments panel, comments, toasts and drafts notices. Links show their address after the text (`a[href]::after`, not for in-page `#` links or `[[links]]`), code blocks wrap, and images, tables and Mermaid diagrams are at most the page width. Both themes print as light: the page sets `data-theme="light"` on `beforeprint` and restores the person's theme on `afterprint`. The version line is added by the page view on `beforeprint` (hidden on screen), and link addresses come from a `data-print-href` attribute it sets at the same time.
+- **Times on paper (fix round 5):** a printed comment shows the date and time as the tooltip does ("Dec 25, 2026, 6:17 AM"), never "now" or "4 minutes ago". Both forms are in the page and the print stylesheet picks one. Activity does not print.
 - Tickets have the same two items in a More menu on the ticket view (§5.25, Taking a ticket out).
 
 ### 5.25 Tickets (M4, list, view, create, My tickets and settings built; board, backlog and sprints not yet)
