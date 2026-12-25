@@ -8,6 +8,7 @@
     variant = 'secondary',
     size = 'default',
     align = 'start',
+    up = false, // opens above the button (a bar at the bottom of the screen)
     panelRole = 'dialog',
     panelLabel = label,
     initialFocus = undefined,
@@ -76,6 +77,7 @@
       bind:this={panel}
       class="panel"
       data-align={align}
+      data-up={up ? 'true' : undefined}
       id={panelId}
       role={panelRole}
       aria-label={panelLabel}
@@ -105,6 +107,11 @@
     border: 1px solid var(--line);
     border-radius: var(--r-3);
     box-shadow: var(--shadow-float);
+  }
+
+  .panel[data-up] {
+    top: auto;
+    bottom: calc(100% + var(--s-1));
   }
 
   .panel[data-align='start'] {

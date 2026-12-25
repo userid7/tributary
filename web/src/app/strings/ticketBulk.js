@@ -6,6 +6,7 @@ export const bulk = {
   selectAll: 'Select all tickets shown',
   bar: 'Change the selected tickets',
   selected: (count) => `${count} selected`,
+  selectedFirst: (count) => `${count} selected. The actions are at the bottom of the list.`,
   status: 'Status',
   assignee: 'Assignee',
   sprint: 'Sprint',

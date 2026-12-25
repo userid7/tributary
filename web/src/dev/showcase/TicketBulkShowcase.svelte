@@ -13,7 +13,7 @@
 <section class="panel">
   <h2>Bulk edit in the ticket list (DESIGN 5.25)</h2>
   <p class="note">
-    Editors get a checkbox on each row and one in the header for the rows shown; the bar shows how many are selected with Status, Assignee, Sprint and Priority menus, Move to trash and Clear. Escape clears the selection. Sample content.
+    Editors get a checkbox on each row and one in the header for the rows shown; the bar after the list (sticky at the bottom of the screen) shows how many are selected with Status, Assignee, Sprint and Priority menus, Move to trash and Clear. Escape clears the selection. Sample content.
   </p>
 
   <div class="group">
@@ -22,7 +22,7 @@
   </div>
 
   <div class="group">
-    <h3>The table with checkboxes: select rows and the bar loads above it (its choices cannot load here)</h3>
+    <h3>The table with checkboxes: select rows and the bar loads after it, sticky at the bottom of the screen (its choices cannot load here)</h3>
     <TicketTable {rows} compact={false} spaceKey="eng" canEdit onchanged={() => {}} />
   </div>
 

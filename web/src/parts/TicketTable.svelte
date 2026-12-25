@@ -19,7 +19,7 @@
   // on the ticket (DESIGN 5.25, phone list). `compact` forces either layout (the Showcase); it defaults to `narrow`.
   // `fields` are the custom fields shown as extra columns; each row carries its set values in `r.fields`.
   // Bulk edit (SPEC 17.6e): with `canEdit` and `onchanged` each row gets a checkbox and the table one in the header for
-  // the rows shown; the bar above loads with the first selection (`spaceKey` names the space it changes) and Escape
+  // the rows shown; the bar after the list (sticky at the bottom of the screen) loads with the first selection (`spaceKey` names the space it changes) and Escape
   // clears the selection. `onchanged()` is called after the server changed tickets so the list loads again. Without
   // them there are no boxes (My tickets, the sprint report).
   let { rows, sort = 'rank', order = undefined, onsort = undefined, label = t.tableLabel, fields = [], compact = undefined, spaceKey = undefined, canEdit = false, onchanged = undefined } = $props()
@@ -48,6 +48,15 @@
     if (e.key === 'Escape' && selected.length && !document.querySelector('.bulk-bar [aria-expanded="true"]')) selected = []
   }
 
+  // Said when the count changes: the first time it also says where the actions are (the bar sits after the list).
+  let said = $state('')
+  let was = 0
+  $effect(() => {
+    const n = selected.length
+    said = n ? (was ? b.selected(n) : b.selectedFirst(n)) : ''
+    was = n
+  })
+
   const chosen = (r) => selected.includes(r.id)
   let every = $derived(rows.length > 0 && rows.every(chosen))
   let any = $derived(rows.some(chosen))
@@ -62,9 +71,6 @@
 
 <svelte:window {onkeydown} />
 
-{#if Bar && picked.length}
-  <div class="bulk-bar"><Bar {spaceKey} rows={picked} onclear={() => (selected = [])} ondone={onchanged} /></div>
-{/if}
 {#if compact ?? narrow.on}
   <ul class="rows" aria-label={label}>
     {#each rows as r (r.id)}
@@ -158,8 +164,19 @@
   </table>
 </div>
 {/if}
+{#if Bar && picked.length}
+  <div class="bulk-bar"><Bar {spaceKey} rows={picked} onclear={() => (selected = [])} ondone={onchanged} /></div>
+{/if}
+<p class="sr" role="status">{said}</p>
 
 <style>
+  .bulk-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: var(--s-3);
+  }
+
   .box {
     border: 1px solid var(--line);
     border-radius: var(--r-2);

@@ -12,7 +12,7 @@
   import { priorities, priorityOrder } from '../app/strings/tickets.js'
   import { bulk as t } from '../app/strings/ticketBulk.js'
 
-  // The bar above the ticket list while tickets are selected (SPEC 17.6e): how many, a menu each for Status,
+  // The bar after the ticket list, sticky at the bottom of the screen, while tickets are selected (SPEC 17.6e): how many, a menu each for Status,
   // Assignee, Sprint and Priority, Move to trash and Clear. `rows` are the selected rows (they carry the earlier
   // values Undo sends back); `ondone` is called after the server changed tickets so the list reloads, and the
   // selection is cleared by `onclear`. Its choices (statuses, sprints) load with the bar.
@@ -83,26 +83,26 @@
 </script>
 
 <div class="bar" role="group" aria-label={t.bar}>
-  <p class="count" role="status">{t.selected(rows.length)}</p>
-  <Menu bind:open={open.status} label={t.status}>
+  <p class="count">{t.selected(rows.length)}</p>
+  <Menu up bind:open={open.status} label={t.status}>
     {#each statuses as s (s.id)}
       <MenuItem disabled={busy} onclick={() => apply('status', s.id, (n) => t.moved(n, s.name))}>{s.name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.assignee} label={t.assignee}>
+  <Menu up bind:open={open.assignee} label={t.assignee}>
     <MenuItem disabled={busy} onclick={() => apply('assignee', session.user?.username, (n) => t.assigned(n, t.you))}>{t.assignToMe}</MenuItem>
     <MenuItem disabled={busy} onclick={() => apply('assignee', null, (n) => t.assigned(n, null))}>{t.unassign}</MenuItem>
     {#each people as p (p.username)}
       <MenuItem disabled={busy} onclick={() => apply('assignee', p.username, (n) => t.assigned(n, p.display_name))}>{p.display_name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.sprint} label={t.sprint}>
+  <Menu up bind:open={open.sprint} label={t.sprint}>
     <MenuItem disabled={busy} onclick={() => apply('sprint', null, (n) => t.sprinted(n, null))}>{t.noSprint}</MenuItem>
     {#each sprints as s (s.id)}
       <MenuItem disabled={busy} onclick={() => apply('sprint', s.id, (n) => t.sprinted(n, s.name))}>{s.name}</MenuItem>
     {/each}
   </Menu>
-  <Menu bind:open={open.priority} label={t.priority}>
+  <Menu up bind:open={open.priority} label={t.priority}>
     {#each priorityOrder as p (p)}
       <MenuItem disabled={busy} onclick={() => apply('priority', p, (n) => t.prioritised(n, priorities[p]))}>{priorities[p]}</MenuItem>
     {/each}
@@ -123,9 +123,8 @@
     align-items: center;
     gap: var(--s-2);
     padding: var(--s-2) var(--s-3);
-    border: 1px solid var(--line);
-    border-radius: var(--r-2);
-    background: var(--sunken);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
   }
 
   .count {
