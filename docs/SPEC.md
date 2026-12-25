@@ -644,7 +644,7 @@ The built web app is embedded in the binary and served by `src/assets.rs`.
 
 ### First user
 
-`trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger.
+`trib user create --site-admin <username>` on the CLI. There is no web setup page, so a fresh install exposed to the internet can't be claimed by a stranger. The only exception is no-login mode and `trib mcp`, which create `owner` themselves; both are switched on by someone on the machine.
 
 ### Config
 
@@ -659,12 +659,17 @@ Environment variables, each with a default:
 | `TRIB_SMTP_URL` | not read yet (email is a later phase, nothing sends mail today) | e.g. `smtps://user:pass@smtp.example.com:465` |
 | `TRIB_SMTP_FROM` | not read yet | Sender address |
 | `TRIB_TRUST_PROXY` | `0` | `1` trusts the first `X-Forwarded-For` hop for the client IP in the audit log and login lockout |
+| `TRIB_NO_LOGIN` | `0` | `1` is the same as `trib serve --no-login` (see "Personal and agent-only use" below) |
+| `TRIB_HEADLESS` | `0` | `1` is the same as `trib serve --headless` |
+
+`trib serve -H` / `-p` win over `TRIB_BIND`. When the host is `0.0.0.0` or `::` and `TRIB_BASE_URL` is not set, the base URL is not `http://0.0.0.0:...`; see "Personal and agent-only use".
 
 ### CLI
 
 | Command | What it does |
 |---|---|
-| `trib serve` | Runs migrations, then serves |
+| `trib serve [-H [<addr>]] [-p <port>] [--no-login] [--headless]` | Runs migrations, then serves. `-H`/`--host` sets the host (`-H` alone means `0.0.0.0`), `-p`/`--port` the port; both win over `TRIB_BIND`. `--no-login` and `--headless`: see "Personal and agent-only use". |
+| `trib mcp [--user <username>]` | MCP over standard input and output on `TRIB_DATA_DIR`, with no server, port or key. See "Personal and agent-only use". |
 | `trib backup <dir>` | `VACUUM INTO <dir>/tributary.db`, then the files folder into `<dir>/files` (hard links where the file system allows, else copies; `files/tmp`, where uploads in flight live, is left out). Safe while serving: the database copy is one read transaction, so a write open elsewhere neither blocks it nor leaks in half done. `<dir>` must not exist or be empty, else exit 2. Prints the database size, the file count and the restore command. Then writes the audit event `site.backed_up` into the live database. `trib backup` with no folder prints the usage of `backup` (exit 2). |
 | `trib restore <dir>` | Puts a backup back into `TRIB_DATA_DIR`. Refuses with exit 2 and "Stop trib serve first, then run restore again." when it cannot take an exclusive lock on the live database. Checks the backup with `PRAGMA integrity_check` before anything changes (a failure exits 1 and leaves the data alone), copies it next to the live data, then moves the current database and files folder to `<data>/before-restore-<YYYYMMDD-HHMMSS>/` (UTC; never deleted) and renames the copy into place. Prints where the old data went. Writes the audit event `site.restored` into the restored database after the copy. `trib restore` with no folder prints the usage of `restore` (exit 2). |
 | `trib user create [--site-admin] [--display-name <name>] <username>` / `trib user reset-password [--link] <username>` / `trib user deactivate <username>` | Manage users. `create` asks for the password twice without echo on a terminal, or reads one line from a pipe. `reset-password` generates a new one-time temporary password, sets `must_change_password`, ends all sessions for that user, and prints the temporary password once. `reset-password --link` instead prints a one-time sign-in link built on `TRIB_BASE_URL` (works once, expires in 7 days), leaves the current password and sessions alone, and audits `user.signin_link_created`. `deactivate` sets `deactivated_at`, ends all sessions, and refuses the last active site admin. Each writes its audit event (`user.created`, `user.password_reset` or `user.signin_link_created`, `user.deactivated`) with the command line as actor (no user, no IP, shown as "Local"). Needs no running server. |
@@ -697,6 +702,44 @@ Owner decision, 2026-12-25: a space can be taken out as Markdown by the people w
 - **Comments.** Every page and ticket note ends with a `## Comments` section when it has comments (none: no section). Each comment is a line `**<display name>**, <YYYY-MM-DD HH:MM> UTC` (`, resolved` added when it is resolved), a blank line, then the comment's Markdown; a comment on selected text starts with a line `> <quoted text>` and a blank line. Replies follow their parent as `Reply from **<name>**, <date> UTC`. A comment made with an agent key names the key after the person: `**<display name>** via <key name>, <date> UTC`. Oldest first. Deleted comments are left out, and so are the comments of trashed pages (they go with the page).
 - **Round trip.** `trib import obsidian` of an export gives the same titles, the same tree and the same text under each front matter block (the importer keeps front matter in the body). A re-imported note's `## Comments` section comes back as part of the page text, not as comments. Tickets come back as ordinary pages under a `tickets` page, with their fields only in the front matter: the importer does not create tickets from a vault. Page order among siblings follows the importer's alphabetical sort, not the original tree order.
 - **Memory.** The page texts of one space are held in memory while the list is built (a space of 10,000 pages is tens of megabytes); attachments never are.
+
+### Personal and agent-only use (epic TRIB-91, owner decision 2026-12-25)
+
+Three switches for one person who doesn't want accounts, or who only uses Tributary through an agent. A team instance doesn't change: with none of them set, everything above holds.
+
+**Listening on every address (TRIB-92).**
+- `trib serve -H` listens on `0.0.0.0`; `-H <addr>` on that address; `-p <n>` sets the port. Flags win over `TRIB_BIND`; the default stays `127.0.0.1:8080`.
+- When the host is `0.0.0.0` or `::` and `TRIB_BASE_URL` is not set, the server works out its own addresses: the loopback names (`localhost`, `127.0.0.1`, `[::1]`) and its primary network address, found by connecting a UDP socket towards a public address (no packet is sent; standard library only). These are the **local hosts**. CSRF trusts an `Origin` whose host is a local host on the bound port. Built links (sign-in links, MCP answers) use the primary address, or `127.0.0.1` when there is none.
+- Startup prints `Local: http://127.0.0.1:<port>` and `Network: http://<primary>:<port>`, the way Vite does.
+- `TRIB_BASE_URL`, when set, still wins: it is the only trusted origin and the only host in built links.
+- Limit: only the primary address counts. A second network card's address is refused by the CSRF check (and, in no-login mode, by the host check). Set `TRIB_BASE_URL` to use that address.
+
+**No-login mode (TRIB-93).** `trib serve --no-login` (or `TRIB_NO_LOGIN=1`).
+- Every web, API and MCP request without a session or key acts as the **owner**: the oldest active site admin. On an instance with no users, startup creates `owner` (display name "Owner", site admin) with a random password nobody knows and `must_change_password` not set, and writes `user.created` with the command line as actor.
+- It works on any address. Loopback is only the default, so `--no-login` alone stays on this machine, and `--no-login -H` is the explicit choice to open it. On a non-loopback address, startup logs one warning: anyone who can reach the address has full admin rights.
+- **Refuses a team instance:** it won't start when more than one active user exists. It says how many there are, and that you either deactivate them with `trib user deactivate` or drop the flag (exit 2).
+- **Host check on every route.** Every request's `Host` must be a local host, or the `TRIB_BASE_URL` host when that is set, with or without the port. Anything else gets `403` before any handler runs, for `/api`, `/files`, `/mcp`, `/health` and the web app alike. Reason: no cookie protects these routes, so without the check a website could rebind its own domain to this machine and read the API from a visitor's browser (DNS rebinding).
+- **No keys from a no-login request.** It is not a signed-in session: the `/api/me/tokens` routes answer `403 session_required` to it, as they do to a Bearer request. Reason: nobody who can reach the server can mint a key that outlives the flag. Keys come from `trib user create-key` on the machine. A request that does carry a valid session or key still acts as that user.
+- CSRF (Origin) checks stay on.
+- `GET /api/me` adds `no_login: true`. The web app then hides sign-in, Log out, Change password, creating API keys (Profile shows the `trib user create-key` command instead), and the Users and Groups admin screens. Profile says "This Tributary runs without sign-in."
+- An MCP session without a key records `via <name>` from the client's own `clientInfo` (or `via MCP client` when it sends none), so history still tells an agent from a person. It writes no `token.client_seen`, since there is no key.
+- Turning the flag off needs no migration. Run `trib user reset-password owner` (or `--link`) to give the owner a password.
+
+**Headless mode (TRIB-94).** `trib serve --headless` (or `TRIB_HEADLESS=1`).
+- Serves `/mcp`, `/api`, `/files` and `/health`, and no web app. Any other path answers `404` in plain text: "This Tributary runs without a web app. Agents connect at <base>/mcp."
+- MCP answers carry `url: null` (the field stays, so the answer has the same shape), because no page would open.
+- With `--no-login`, headless HTTP needs no key either. Headless with login works as today: keys come from `trib user create-key`.
+
+**MCP over stdio: `trib mcp [--user <username>]`.**
+- The agent starts it itself, for example `.mcp.json` `{"command": "trib", "args": ["mcp"], "env": {"TRIB_DATA_DIR": "..."}}`. It is the same tools and domain functions as `/mcp`, over rmcp's stdio transport.
+- It acts as `--user`, or by default the owner as defined above; on an instance with no users it creates `owner`. An unknown or deactivated `--user` is refused on stderr with exit 2.
+- Standard output carries only JSON-RPC. Logs and warnings go to standard error.
+- Answers carry web URLs only when `TRIB_BASE_URL` is set; otherwise `url: null`.
+- Edits record `via <clientInfo name>`, as in no-login mode.
+- It can run beside a running `trib serve` on the same data. Writers wait on SQLite's 5-second busy timeout. The server's page tree cache keys on `PRAGMA data_version` (which changes when another connection commits) together with its own counter, so a page made over stdio shows in the server's tree on the next request.
+- `trib restore` refuses while either process holds the database: "Stop trib serve and trib mcp first, then run restore again."
+
+**Not in scope:** several network interfaces in the trusted list, a web setup page, and per-client identities in no-login mode (every keyless caller is the owner).
 
 ## 14. Quality bar
 
