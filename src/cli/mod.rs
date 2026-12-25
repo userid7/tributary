@@ -25,6 +25,10 @@ pub enum Command {
     UserDeactivate {
         username: String,
     },
+    UserCreateKey {
+        username: String,
+        name: String,
+    },
     ImportObsidian {
         vault_dir: PathBuf,
         space: String,
@@ -164,6 +168,12 @@ where
                 username: (*username).to_string(),
             })
         }
+        ["user", "create-key", username, name] if !username.starts_with('-') => {
+            Ok(Command::UserCreateKey {
+                username: (*username).to_string(),
+                name: (*name).to_string(),
+            })
+        }
         ["import", "obsidian", rest @ ..] => {
             let (mut vault_dir, mut space, mut as_user) = (None, None, None);
             let mut it = rest.iter();
@@ -266,6 +276,7 @@ commands:
   user create                 make a user
   user reset-password         give a user a new temporary password or a sign-in link
   user deactivate             turn a user off
+  user create-key             make an API key for a user, for an agent on this machine
   import obsidian             import a folder of Markdown notes
   import jira                 import a Jira CSV export
   import taiga                import a Taiga project export
@@ -312,6 +323,7 @@ commands:
   create <username>            make a user
   reset-password <username>    give a user a new temporary password or a sign-in link
   deactivate <username>        turn a user off
+  create-key <username> <name> make an API key for a user
 
 Run `trib user <command> --help` for one command.";
 
@@ -346,6 +358,14 @@ usage: trib user deactivate <username>
 
 Turns the user off and ends their sessions. The last active site admin cannot be deactivated.";
 
+const USER_CREATE_KEY_USAGE: &str = "\
+usage: trib user create-key <username> <name>
+
+Makes an API key for an active user and prints the secret once, on its own line, to standard
+output, so a script can store it without showing it (for example in an environment variable an
+MCP client reads). The key acts as the user; the audit log records it as made from the command
+line. The user sees it under Profile, API keys and can revoke it there.";
+
 const IMPORT_OBSIDIAN_USAGE: &str = "\
 usage: trib import obsidian <vault-dir> --space <key> [--as <username>]
 
@@ -373,6 +393,7 @@ fn usage_for(words: &[&str]) -> &'static str {
         ["user", "create", ..] => USER_CREATE_USAGE,
         ["user", "reset-password", ..] => USER_RESET_USAGE,
         ["user", "deactivate", ..] => USER_DEACTIVATE_USAGE,
+        ["user", "create-key", ..] => USER_CREATE_KEY_USAGE,
         ["user", ..] => USER_USAGE,
         ["import", "obsidian", ..] => IMPORT_OBSIDIAN_USAGE,
         ["import", "jira" | "taiga", ..] => IMPORT_TRACKER_USAGE,
@@ -419,6 +440,16 @@ pub fn run() -> i32 {
         },
         Command::UserResetPassword { username, link } => match user_reset_password(&username, link)
         {
+            Ok(secret) => {
+                println!("{secret}");
+                0
+            }
+            Err(err) => {
+                eprintln!("error: {}", capital(err));
+                1
+            }
+        },
+        Command::UserCreateKey { username, name } => match user_create_key(&username, &name) {
             Ok(secret) => {
                 println!("{secret}");
                 0
@@ -714,6 +745,16 @@ fn user_reset_password(username: &str, link: bool) -> Result<String, Box<dyn std
     let pw = reset_user_password(&db, username)?;
     eprintln!("reset password for {username}; copy it now, it will not be shown again");
     Ok(pw)
+}
+
+fn user_create_key(username: &str, name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let db = open_db()?;
+    let (username, name) = (username.to_string(), name.to_string());
+    let (token, secret) = run_write(&db, move |tx, now| {
+        crate::domain::tokens::create_token_for(tx, &username, &name, now)
+    })?;
+    eprintln!("made key \"{}\"", token.name);
+    Ok(secret)
 }
 
 fn user_deactivate(username: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -1185,6 +1226,22 @@ mod tests {
         assert_eq!(
             (e.actor_id, e.ip.clone(), e.actor_via.as_deref()),
             (None, None, Some("cli"))
+        );
+    }
+
+    #[test]
+    fn parse_user_create_key() {
+        assert_eq!(
+            parse_command(["trib", "user", "create-key", "bob", "Claude Code"]),
+            Ok(Command::UserCreateKey {
+                username: "bob".into(),
+                name: "Claude Code".into()
+            })
+        );
+        assert!(parse_command(["trib", "user", "create-key", "bob"]).is_err());
+        assert_eq!(
+            parse_command(["trib", "user", "create-key", "--help"]),
+            Ok(Command::Help(USER_CREATE_KEY_USAGE))
         );
     }
 

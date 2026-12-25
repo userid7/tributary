@@ -78,6 +78,21 @@ pub fn create_token(
     Ok((token, secret))
 }
 
+/// `trib user create-key`: a key for a named, active user, made on the server itself (the audit
+/// log records it as made from the command line). A missing or deactivated user is `NotFound`.
+pub fn create_token_for(
+    tx: &mut dyn Tx,
+    username: &str,
+    name: &str,
+    now: i64,
+) -> Result<(ApiToken, String)> {
+    let user = tx
+        .user_by_name(username)?
+        .filter(|u| u.deactivated_at.is_none())
+        .ok_or(Error::NotFound)?;
+    create_token(tx, &user, name, &Client::default(), now)
+}
+
 /// The caller's own live keys, newest first.
 pub fn list_tokens(tx: &mut dyn Tx, actor: &User) -> Result<Vec<ApiToken>> {
     tx.live_tokens(actor.id)
@@ -187,6 +202,46 @@ mod tests {
             Err(Error::Invalid(m)) => m,
             other => panic!("expected Invalid, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_command_line_makes_a_key_for_an_active_user_only() {
+        block_on(async {
+            let db = Db::open_in_memory().unwrap();
+            let bob = user(&db, "bob").await;
+            let (token, secret) = db
+                .write(|tx| create_token_for(tx, "bob", "Claude Code", 10))
+                .await
+                .unwrap();
+            assert!(secret.starts_with("trib_"));
+            let id = token.id;
+            let (owner, via) = db
+                .read(move |tx| {
+                    let owner = tx.live_tokens(bob.id)?.iter().any(|t| t.id == id);
+                    let ev = tx.audit_events(10)?;
+                    let via = ev
+                        .iter()
+                        .map(|e| &e.event)
+                        .find(|e| e.action == "token.created");
+                    Ok((owner, via.and_then(|e| e.actor_via.clone())))
+                })
+                .await
+                .unwrap();
+            assert!(owner);
+            assert_eq!(via.as_deref(), Some("cli"));
+            let missing = db.write(|tx| create_token_for(tx, "nobody", "k", 11)).await;
+            assert!(matches!(missing, Err(Error::NotFound)));
+            db.write(|tx| {
+                let id = tx.user_by_name("bob")?.unwrap().id;
+                tx.set_deactivated(id, Some(12))
+            })
+            .await
+            .unwrap();
+            let off = db
+                .write(|tx| create_token_for(tx, "bob", "Other", 13))
+                .await;
+            assert!(matches!(off, Err(Error::NotFound)));
+        })
     }
 
     #[test]
