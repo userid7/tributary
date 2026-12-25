@@ -269,7 +269,8 @@
 
   // The tab title names the page.
   $effect(() => {
-    if (page) setDetail(page.title)
+    if (status === 'missing') setDetail(false)
+    else if (page) setDetail(page.title)
   })
 </script>
 

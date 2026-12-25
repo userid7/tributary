@@ -54,9 +54,11 @@ export function applyTitle(path, status) {
   if (key) {
     const k = decodeURIComponent(key)
     space = spaceInfo(k)?.name
-    if (!space) loadSpaceInfo(k)
+    // Not on the space home: its sidebar asks once the space is known to be there, so a missing one is asked for once.
+    if (!space && !/^\/s\/[^/]+\/?$/.test(path)) loadSpaceInfo(k)
   }
   const mine = detail.path === path ? detail.text : ''
+  if (mine === false) return void (document.title = titleOf([t.notFound])) // a screen found nothing at this address
   document.title = titleOf(status === 'must_change' ? [t.choosePassword] : titleParts(path, { space, detail: mine }))
 }
 

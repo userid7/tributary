@@ -1,6 +1,7 @@
 <script>
   import { setDetail } from '../app/titleDetail.svelte.js'
   import Header from '../parts/Header.svelte'
+  import SpaceTree from '../parts/SpaceTree.svelte'
   import Breadcrumbs from '../parts/Breadcrumbs.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
@@ -136,7 +137,8 @@
 
   // The tab title names the page.
   $effect(() => {
-    if (page) setDetail(page.title)
+    if (status === 'missing') setDetail(false)
+    else if (page) setDetail(page.title)
   })
 </script>
 
@@ -150,7 +152,11 @@
   ontheme={toggleTheme}
   themeLabel={theme.current === 'dark' ? bar.toLight : bar.toDark}
 />
-<main class="main">
+<div class="space-shell">
+  {#if status !== 'missing'}
+    <SpaceTree key={params.key} currentId={Number.isInteger(id) ? id : undefined} {canEdit} />
+  {/if}
+  <main class="main">
   {#if status === 'loading'}
     <Loading variant="rows" label={t.loading} />
   {:else if status === 'missing'}
@@ -186,10 +192,18 @@
       {/await}
     </section>
   {/if}
-</main>
+  </main>
+</div>
 
 <style>
+  .space-shell {
+    display: flex;
+    min-height: calc(100vh - var(--header-h));
+  }
+
   .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--block-gap);
@@ -205,5 +219,11 @@
 
   .diff-screen > :global(nav) {
     margin-bottom: calc(var(--group-gap) - var(--block-gap));
+  }
+
+  @media (max-width: 1023px) {
+    .space-shell {
+      flex-direction: column;
+    }
   }
 </style>

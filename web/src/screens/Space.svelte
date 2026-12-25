@@ -33,8 +33,11 @@
 
 <Header profileHref="/profile" />
 <div class="space-shell">
-  {#if status !== 'missing'}
+  <!-- The tree asks about the space too, so it waits for the answer: a missing space is asked for once. -->
+  {#if status === 'ready' || status === 'error'}
     <SpaceTree key={params.key} {canEdit} />
+  {:else if status === 'loading'}
+    <div class="sidebar-slot" aria-hidden="true"></div>
   {/if}
   <main class="main">
     <a class="back" href="/">{t.back}</a>
@@ -71,9 +74,20 @@
     color: var(--action);
   }
 
+  .sidebar-slot {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: var(--chrome);
+    border-right: 1px solid var(--line);
+  }
+
   @media (max-width: 1023px) {
     .space-shell {
       flex-direction: column;
+    }
+
+    .sidebar-slot {
+      display: none;
     }
   }
 </style>
