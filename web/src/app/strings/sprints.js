@@ -51,6 +51,7 @@ export const complete = {
   cancel: 'Cancel',
   confirm: (name) => `Complete ${name}`,
   working: 'Completing…',
+  done: (name, moved, where) => `Completed ${name}.${moved ? ` ${moved} open ${moved === 1 ? 'ticket' : 'tickets'} moved to ${where}.` : ''}`,
   failTitle: 'Sprint not completed.',
   fail: 'Nothing changed. Check your connection and try again.',
   close: 'Close',

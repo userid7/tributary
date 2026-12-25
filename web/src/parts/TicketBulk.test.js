@@ -246,4 +246,27 @@ describe('bulk edit in the ticket list', () => {
     expect(onchanged).toHaveBeenCalled()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
   })
+
+  it('Escape inside the bar puts focus on select-all', async () => {
+    show()
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select ENG-1' }))
+    const button = await screen.findByRole('button', { name: 'Status' })
+    button.focus()
+    await fireEvent.keyDown(button, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select all tickets shown' })))
+  })
+
+  it('phone: Done in select mode puts focus on the Select button', async () => {
+    narrow.on = true
+    const select_ = document.body.appendChild(document.createElement('span'))
+    select_.className = 'select-mode'
+    select_.innerHTML = '<button>Select</button>'
+    show()
+    select.on = true
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'Select ENG-2' }))
+    const done = await screen.findByRole('button', { name: 'Done' })
+    done.focus()
+    await fireEvent.click(done)
+    await waitFor(() => expect(document.activeElement).toBe(select_.firstChild))
+  })
 })

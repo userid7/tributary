@@ -4,6 +4,7 @@ import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { localDay } from '../app/board.js'
 import { session } from '../app/session.svelte.js'
+import { toasts, clearToasts } from '../ui/toast.svelte.js'
 import { narrow } from '../app/viewport.svelte.js'
 import { layout, unlayout, at, down, move, up } from '../app/dnd.test.helper.js'
 
@@ -68,6 +69,7 @@ describe('Backlog', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
     layout()
+    clearToasts()
   })
   afterEach(unlayout)
 
@@ -317,5 +319,70 @@ describe('Backlog', () => {
     expect(await screen.findByText("Couldn't load the backlog.")).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('region', { name: 'Backlog, tickets' })).toBeTruthy()
+  })
+
+  it('Start sprint says so, and focus goes to the started sprint', async () => {
+    setup({
+      sprints: [{ ...s15, starts_on: '2020-01-06', ends_on: '2020-01-17' }],
+      tickets: [],
+      patch: () => json(200, {}),
+      post: (url, body, set) => (url.endsWith('/sprints/8/start') ? (set([{ ...s15, state: 'active' }]), json(200, {})) : null),
+    })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    await fireEvent.click(within(box('Sprint 15')).getByRole('button', { name: 'Start sprint' }))
+    await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start Sprint 15' }))
+    await waitFor(() => expect(toasts[0]?.message).toBe('Started Sprint 15.'))
+    await waitFor(() => expect(document.activeElement).toBe(within(box('Sprint 15')).getByRole('button', { name: 'Complete sprint' })))
+  })
+
+  it('Complete sprint says how many tickets moved, and focus goes to the first box heading', async () => {
+    setup({ post: (url, body, set) => (url.endsWith('/sprints/7/close') ? (set([s15]), json(200, {})) : null) })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    await fireEvent.click(within(box('Sprint 14')).getByRole('button', { name: 'Complete sprint' }))
+    await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Complete Sprint 14' }))
+    await waitFor(() => expect(toasts[0]?.message).toBe('Completed Sprint 14. 1 open ticket moved to Backlog.'))
+    await waitFor(() => expect(document.activeElement).toBe(within(box('Sprint 15')).getByRole('heading', { name: 'Sprint 15' })))
+  })
+
+  it('a menu move leaves focus on the next row menu, then on the backlog heading', async () => {
+    setup({ patch: () => json(200, {}) })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    const menu = (key) => document.querySelector(`[data-item="${key}"] .move [aria-controls]`)
+    const moveOn = async (key) => {
+      await fireEvent.click(menu(key))
+      await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Sprint 15' }))
+    }
+    await moveOn('ENG-3')
+    await waitFor(() => expect(document.activeElement).toBe(menu('ENG-4')))
+    await moveOn('ENG-4')
+    await waitFor(() => expect(document.activeElement).toBe(within(box('Backlog')).getByRole('heading', { name: 'Backlog' })))
+  })
+
+  it('a refused menu move puts focus back on the row menu', async () => {
+    setup({ patch: () => json(422, { code: 'invalid', message: 'No.' }) })
+    await screen.findByRole('region', { name: 'Backlog, tickets' })
+    await fireEvent.click(document.querySelector('[data-item="ENG-3"] .move [aria-controls]'))
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Sprint 15' }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-item="ENG-3"] .move [aria-controls]')))
+  })
+
+  it('on touch an empty sprint does not say to drag', async () => {
+    window.matchMedia = vi.fn(() => ({ matches: true }))
+    try {
+      setup()
+      await screen.findByRole('region', { name: 'Backlog, tickets' })
+      expect(within(box('Sprint 15')).getByText("No tickets in this sprint. Move tickets here with a ticket's menu in the backlog.")).toBeTruthy()
+    } finally {
+      delete window.matchMedia
+    }
+  })
+
+  it('names the backlog when its first load fails', async () => {
+    setup()
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init) => (url === '/api/spaces/eng' ? Promise.resolve(json(500, {})) : real(url, init)))
+    expect(await screen.findByText("Couldn't load the backlog.")).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 })

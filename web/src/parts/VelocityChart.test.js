@@ -30,4 +30,11 @@ describe('VelocityChart', () => {
     await fireEvent.click(err.getByRole('button', { name: 'Try again' }))
     expect(onretry).toHaveBeenCalled()
   })
+
+  it('when every sprint completed the same it says one number, not "between 0 and 0", and keeps the chart', () => {
+    render(VelocityChart, { data: { unit: 'points', sprints: [sp(1, 'Sprint 1', 15, 0), sp(2, 'Sprint 2', 3, 0)] } })
+    expect(screen.getByText('Last 2 sprints: 0 points done in each.')).toBeTruthy()
+    expect(screen.queryByText(/between/)).toBeNull()
+    expect(screen.queryByText('No finished sprints yet.')).toBeNull()
+  })
 })

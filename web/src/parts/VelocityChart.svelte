@@ -32,7 +32,10 @@
     if (!n) return ''
     if (n === 1) return t.one(list[0].name, fmt(list[0].completed), fmt(list[0].committed), unit)
     const done = list.map((s) => s.completed)
-    return t.many(n, fmt(done.reduce((a, b) => a + b, 0) / n), fmt(Math.min(...done)), fmt(Math.max(...done)), unit)
+    const avg = fmt(done.reduce((a, b) => a + b, 0) / n)
+    // One number when every sprint did the same: "between 0 and 0" reads like a bug.
+    if (Math.min(...done) === Math.max(...done)) return t.manySame(n, avg, unit)
+    return t.many(n, avg, fmt(Math.min(...done)), fmt(Math.max(...done)), unit)
   })
   const bars = (s, i) => {
     const mid = M.l + slot * (i + 0.5)

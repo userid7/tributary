@@ -3,6 +3,7 @@
   import Loading from '../ui/Loading.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import { dateRange, shortDay, daysLeft, localDay } from '../app/board.js'
+  import { scale } from '../app/chart.js'
   import { burndown as t } from '../app/strings/sprintReport.js'
 
   // The burndown chart of the sprint report (DESIGN 5.25): remaining work as a stepped `--action` line,
@@ -33,8 +34,8 @@
   let n = $derived(dates.length)
   let w = $derived(Math.max(W_MIN, width))
   let top = $derived(Math.max(data?.total ?? 0, ...(data?.days ?? []).map((d) => d.remaining), 1))
-  let step = $derived(top <= 10 ? 5 : top <= 50 ? 10 : top <= 100 ? 25 : 50)
-  let max = $derived(Math.ceil(top / step) * step)
+  let axis = $derived(scale(top)) // whole-number ticks: no 1.7 tickets
+  let max = $derived(axis.max)
   const x = (i) => M.l + (n < 2 ? 0 : (i * (w - M.l - M.r)) / (n - 1))
   const y = (v) => M.t + (H - M.t - M.b) * (1 - v / max)
   const fmt = (v) => String(Math.round(v * 10) / 10)
@@ -49,7 +50,6 @@
   let leftY = $derived(lastActual === null ? 0 : Math.abs(y(lastActual) - idealEnd) < 14 ? y(lastActual) - 7 : y(lastActual))
   let idealY = $derived(lastActual !== null && Math.abs(y(lastActual) - idealEnd) < 14 ? idealEnd + 9 : idealEnd)
   let todayIdx = $derived(dates.indexOf(today))
-  let ticks = $derived([0, 1, 2, 3].map((k) => (max * k) / 3))
   let labelEvery = $derived(Math.max(1, Math.ceil(n / Math.max(2, Math.floor((w - M.l - M.r) / 64)))))
   let range = $derived(dateRange(sprint.starts_on, sprint.ends_on))
   let title = $derived((points ? t.titlePoints : t.titleCount)(sprint.name, range))
@@ -100,7 +100,7 @@
     {:else}
       <div class="chart" bind:this={box}>
         <svg {width} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label={summary}>
-          {#each ticks as v (v)}
+          {#each axis.ticks as v (v)}
             <line class="axis" x1={M.l} x2={w - M.r} y1={y(v)} y2={y(v)} />
             <text class="tick" x={M.l - 6} y={y(v) + 4} text-anchor="end">{fmt(v)}</text>
           {/each}

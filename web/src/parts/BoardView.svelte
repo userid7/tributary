@@ -9,6 +9,7 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
+  import { tick } from 'svelte'
   import { api } from '../app/api.js'
   import { go, route } from '../app/router.svelte.js'
   import { session } from '../app/session.svelte.js'
@@ -100,7 +101,22 @@
     onend: () => (draggingKey = null),
   })
 
-  const onmove = (ticket, action, id) => move(ticket, ...menuTarget(tickets, ticket, action, id))
+  // The menu move redraws the card (in another column it is a new one), so focus goes to its Move button
+  // again. On a phone that card may be in a hidden column: then the column tab takes focus.
+  function focusCard(key) {
+    const button = document.querySelector(`[data-item="${key}"] .move [aria-controls]`)
+    button?.focus()
+    if (!button || document.activeElement !== button) document.querySelector('.tools [aria-pressed="true"]')?.focus()
+  }
+
+  async function onmove(ticket, action, id) {
+    const moved = move(ticket, ...menuTarget(tickets, ticket, action, id))
+    await tick()
+    focusCard(ticket.key)
+    await moved
+    await tick()
+    if (document.activeElement === document.body) focusCard(ticket.key) // rolled back
+  }
   const change = (next) => go(`/s/${enc}/tickets/board${searchFromFilters(next)}`, { replace: true })
   const clear = () => change({ category: 'open' })
 
@@ -129,6 +145,8 @@
     if (!res.ok) return { ok: false, status: res.status, message: res.message }
     completeOpen = false
     await refreshSprints()
+    await tick()
+    document.querySelector('main h1')?.focus() // Complete sprint is gone
     return { ok: true }
   }
 

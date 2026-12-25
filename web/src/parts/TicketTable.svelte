@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import Avatar from '../ui/Avatar.svelte'
   import TicketKey from './TicketKey.svelte'
   import BlockedMark from './BlockedMark.svelte'
@@ -66,6 +66,8 @@
     if (document.querySelector('.bulk-bar [aria-expanded="true"], [aria-modal="true"], dialog[open]')) return
     selected = []
     select.on = false
+    // Escape from inside the bar (or a phone row box) removes what had focus.
+    tick().then(() => document.activeElement === document.body && document.querySelector('.pick input, .select-mode button')?.focus())
   }
 
   // Said when the count changes: the first time it also says where the actions are (the bar sits after the list).

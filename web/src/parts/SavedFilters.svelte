@@ -27,6 +27,29 @@
   let renaming = $state(null) // the id being renamed
   let draft = $state('')
   let deleting = $state(null)
+  let panel = $state(null)
+
+  // The Saved filters button: the sibling before this menu's panel.
+  const trigger = () => panel?.closest('[role="dialog"]')?.previousElementSibling
+
+  // A row swaps between its buttons, the rename field and the delete strip; focus follows.
+  async function focusRow(id, selector) {
+    await tick()
+    panel?.querySelector(`li[data-id="${id}"] ${selector}`)?.focus()
+  }
+
+  function startRename(f) {
+    renaming = f.id
+    draft = f.name
+    message = ''
+    focusRow(f.id, 'input')
+  }
+
+  // `n` is the row button that opened the strip or the field: 2 Rename, 3 Delete.
+  function back(f, n) {
+    renaming = deleting = null
+    focusRow(f.id, `button:nth-of-type(${n})`)
+  }
 
   let base = $derived(`/api/spaces/${encodeURIComponent(spaceKey)}/filters`)
   const fail = (res) => (res.status === 0 || res.status >= 500 ? t.failed : res.message)
@@ -76,26 +99,32 @@
 
   async function rename(e, f) {
     e.preventDefault()
+    const button = trigger()
     const res = await api.patch(`${base}/${f.id}`, { name: draft })
     if (res.ok) {
       rows = rows.map((r) => (r.id === f.id ? res.data.filter : r))
       renaming = null
       message = ''
+      await tick()
+      button?.focus()
     } else message = fail(res)
   }
 
   async function remove(f) {
+    const button = trigger()
     deleting = null
     const res = await api.delete(`${base}/${f.id}`)
     if (res.ok) {
       rows = rows.filter((r) => r.id !== f.id)
       message = ''
     } else message = fail(res)
+    await tick()
+    button?.focus()
   }
 </script>
 
 <Popover bind:open={listOpen} label={t.list} panelLabel={t.listLabel} align="end">
-  <div class="saved">
+  <div class="saved" bind:this={panel}>
     <Button variant="ghost" aria-expanded={saveOpen} onclick={toggleSave}>{t.save}</Button>
     {#if saveOpen}
       <form class="save" onsubmit={save} bind:this={saveForm}>
@@ -113,19 +142,19 @@
     {:else}
       <ul class="rows" aria-label={t.listLabel}>
         {#each rows as f (f.id)}
-          <li>
+          <li data-id={f.id}>
             {#if renaming === f.id}
               <form class="rename" onsubmit={(e) => rename(e, f)}>
                 <Input label={t.rename} bind:value={draft} autocomplete="off" />
                 <Button type="submit" size="mini" variant="primary" disabled={!draft.trim()}>{t.renameSubmit}</Button>
-                <Button size="mini" variant="ghost" onclick={() => (renaming = null)}>{t.cancel}</Button>
+                <Button size="mini" variant="ghost" onclick={() => back(f, 2)}>{t.cancel}</Button>
               </form>
             {:else if deleting === f.id}
-              <InlineConfirm message={t.confirmRemove(f.name)} confirmLabel={t.remove} cancelLabel={t.cancel} onConfirm={() => remove(f)} onCancel={() => (deleting = null)} />
+              <InlineConfirm message={t.confirmRemove(f.name)} confirmLabel={t.remove} cancelLabel={t.cancel} onConfirm={() => remove(f)} onCancel={() => back(f, 3)} />
             {:else}
               <div class="row">
                 <Button variant="ghost" onclick={() => open(f)}><span class="sr">{t.open} </span>{f.name}</Button>
-                <Button size="mini" variant="ghost" onclick={() => ((renaming = f.id), (draft = f.name), (message = ''))}>{t.rename}<span class="sr"> {f.name}</span></Button>
+                <Button size="mini" variant="ghost" onclick={() => startRename(f)}>{t.rename}<span class="sr"> {f.name}</span></Button>
                 <Button size="mini" variant="ghost" onclick={() => ((deleting = f.id), (message = ''))}>{t.remove}<span class="sr"> {f.name}</span></Button>
               </div>
             {/if}

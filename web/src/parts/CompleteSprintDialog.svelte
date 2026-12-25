@@ -3,6 +3,7 @@
   import Button from '../ui/Button.svelte'
   import ChoiceGroup from '../ui/ChoiceGroup.svelte'
   import FormAlert from '../ui/FormAlert.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { complete as t } from '../app/strings/sprints.js'
 
   // Complete sprint (DESIGN 5.25): the counts, where the unfinished tickets go (the backlog or a planned
@@ -28,9 +29,11 @@
     if (busy) return
     alert = undefined
     busy = true
+    // Read before the call: the sprint is no longer the running one once it answers.
+    const done = t.done(sprint.name, unfinished, options.find((o) => o.value === moveTo).label)
     const res = await oncomplete(moveTo)
     busy = false
-    if (res.ok) return
+    if (res.ok) return pushToast({ message: done, duration: 5000 })
     alert = res.status === 422 ? { title: t.failTitle, message: res.message } : { title: t.failTitle, message: t.fail }
   }
 </script>

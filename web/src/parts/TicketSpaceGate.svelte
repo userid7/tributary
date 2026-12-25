@@ -42,7 +42,7 @@
   {:else if status === 'missing'}
     <EmptyState title={sp.notFoundTitle} cause={sp.notFound} action={{ label: sp.home, href: '/' }} />
   {:else if status === 'error'}
-    <ErrorState title={t.errorTitle} cause={t.error} action={{ label: t.retry, onclick: () => load(spaceKey) }} />
+    <ErrorState title={t.errorTitles[heading]} cause={t.error} action={{ label: t.retry, onclick: () => load(spaceKey) }} />
   {:else if !enabled}
     <h1>{heading}</h1>
     <EmptyState

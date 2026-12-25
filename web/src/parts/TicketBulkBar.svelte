@@ -38,6 +38,7 @@
   function done() {
     select.on = false
     onclear()
+    tick().then(focusList)
   }
 
   $effect(() => {

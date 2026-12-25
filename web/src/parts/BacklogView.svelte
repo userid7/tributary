@@ -8,6 +8,7 @@
   import ErrorState from '../ui/ErrorState.svelte'
   import Button from '../ui/Button.svelte'
   import Loading from '../ui/Loading.svelte'
+  import { pushToast } from '../ui/toast.svelte.js'
   import { api } from '../app/api.js'
   import { session } from '../app/session.svelte.js'
   import { backlog as t } from '../app/strings/backlog.js'
@@ -42,7 +43,9 @@
   let planned = $derived(sprints.filter((s) => s.state === 'planned'))
   const inBox = (s) => tickets.filter((x) => (x.sprint ?? null) === (s?.id ?? null) && (s || x.status.category !== 'done'))
   let ticking = 0
-  let focusStarted = null // the sprint whose Complete sprint button takes focus once its tickets are back
+  // Start and Complete sprint redraw the boxes; this is where focus goes once the tickets are back:
+  // a started sprint's id (its Complete sprint button), or 'first' (the first box's heading).
+  let focusNext = null
 
   async function loadTickets() {
     const mine = ++ticking
@@ -61,12 +64,13 @@
     tickets = [...openRes.tickets, ...activeRes.tickets.filter((x) => !seen.has(x.id))].filter((x) => x.type !== 'epic')
     truncated = openRes.truncated
     listStatus = 'ready'
-    if (focusStarted) {
-      const id = focusStarted
-      focusStarted = null
+    if (focusNext) {
+      const id = focusNext
+      focusNext = null
       await tick()
       // On a phone the button sits in the box's "⋯" menu, so focus goes to the menu's button.
-      document.querySelector(`[data-drop="${id}"] header > button:last-of-type, [data-drop="${id}"] header .dots button`)?.focus()
+      const next = id === 'first' ? '.boxes h2' : `[data-drop="${id}"] header > button:last-of-type, [data-drop="${id}"] header .dots button`
+      document.querySelector(next)?.focus()
     }
   }
 
@@ -99,6 +103,22 @@
     announce = t.moved(ticket.key, sprintId ? (sprints.find((s) => s.id === sprintId)?.name ?? '') : t.backlogTitle)
   }
 
+  const focusRow = (key) => document.querySelector(`[data-item="${key}"] .move [aria-controls]`)?.focus()
+
+  // A menu move takes the row (and its button) to another box: focus goes to the next row's menu button,
+  // or the backlog heading when there is none. A refused move puts the row, and focus, back.
+  async function menuMove(ticket, to) {
+    const keys = inBox(open.find((s) => s.id === ticket.sprint) ?? null).map((x) => x.key)
+    const next = keys[keys.indexOf(ticket.key) + 1]
+    const moved = moveTo(ticket, to)
+    await tick()
+    if (next) focusRow(next)
+    else document.querySelector('[data-drop="backlog"] h2')?.focus()
+    await moved
+    await tick()
+    if (moveError) focusRow(ticket.key)
+  }
+
   let dnd = $derived({
     enabled: canEdit && !moving,
     onstart: (key) => (draggingKey = key),
@@ -125,6 +145,10 @@
       if (res.ok && mode === 'start') res = await api.post(`${base}/${sprint.id}/start`)
     }
     if (!res.ok) return { ok: false, status: res.status, message: res.message }
+    if (mode === 'start') {
+      focusNext = sprint.id
+      pushToast({ message: t.started(values.name ?? sprint.name), duration: 5000 })
+    }
     await refreshSprints()
     return { ok: true }
   }
@@ -135,11 +159,8 @@
     const starts_on = today()
     if (!sprint.ends_on) return openSprint('start', { ...sprint, starts_on })
     moveError = ''
-    // The Start sprint button goes away and the tickets reload: loadTickets moves focus after that.
-    focusStarted = sprint.id
     const res = await saveSprint({ starts_on }, { mode: 'start', sprint })
     if (!res.ok) {
-      focusStarted = null
       moveError = t.notStarted(res.status === 422 ? res.message : null)
       await refreshSprints()
     }
@@ -160,6 +181,7 @@
     const res = await api.post(`${spaceApi(spaceKey)}/sprints/${active.id}/close`, { move_to: moveToId })
     if (!res.ok) return { ok: false, status: res.status, message: res.message }
     completeOpen = false
+    focusNext = 'first'
     await refreshSprints()
     return { ok: true }
   }
@@ -216,11 +238,11 @@
         onstartearly={() => startToday(s)}
         onedit={() => openSprint('edit', s)}
         oncomplete={openComplete}
-        onmove={moveTo}
+        onmove={menuMove}
         onquick={(x) => quickAdd(s, x)}
       />
     {/each}
-    <SprintBox tickets={inBox(null)} {canEdit} {targetsFor} {dnd} {draggingKey} over={target?.container === 'backlog'} onmove={moveTo} onquick={(x) => quickAdd(null, x)} />
+    <SprintBox tickets={inBox(null)} {canEdit} {targetsFor} {dnd} {draggingKey} over={target?.container === 'backlog'} onmove={menuMove} onquick={(x) => quickAdd(null, x)} />
   </div>
 {/if}
 <p class="sr" aria-live="polite">{announce}</p>
