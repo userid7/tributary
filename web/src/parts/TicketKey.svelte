@@ -48,6 +48,22 @@
     outline-offset: 2px;
   }
 
+  @media (pointer: coarse) {
+    .key[data-link='true'] {
+      position: relative;
+    }
+
+    .key[data-link='true']::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--touch-target));
+      height: max(100%, var(--touch-target));
+      transform: translate(-50%, -50%);
+    }
+  }
+
   .check {
     flex-shrink: 0;
   }

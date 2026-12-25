@@ -108,7 +108,9 @@
 
   @media (pointer: coarse) {
     .tab {
+      min-width: var(--touch-target);
       min-height: var(--touch-target);
+      justify-content: center;
     }
   }
 </style>

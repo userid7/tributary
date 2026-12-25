@@ -73,6 +73,22 @@
     text-decoration: underline;
   }
 
+  @media (pointer: coarse) {
+    .link {
+      position: relative;
+    }
+
+    .link::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--touch-target));
+      height: max(100%, var(--touch-target));
+      transform: translate(-50%, -50%);
+    }
+  }
+
   .meta {
     margin: 0;
     font-size: var(--t-small);
