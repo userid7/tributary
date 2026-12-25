@@ -82,7 +82,7 @@ describe('Login', () => {
     await fill('alice', 'correct horse battery')
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Your spaces' })).toBeTruthy())
     expect(screen.getByText(/Create the first space/)).toBeTruthy()
-    expect(screen.getByText('Alice')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Account menu, Alice' })).toBeTruthy()
   })
 
   it('shows one message for wrong credentials, in an alert, and clears the password', async () => {
@@ -150,6 +150,7 @@ describe('Login', () => {
     await screen.findByLabelText('Username')
     await fill('alice', 'correct horse battery')
     await screen.findByRole('heading', { name: 'Your spaces' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Account menu, Alice' }))
     await fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     await waitFor(() => expect(location.pathname).toBe('/login'))
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/logout', expect.objectContaining({ method: 'POST' }))

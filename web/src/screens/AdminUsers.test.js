@@ -54,13 +54,15 @@ describe('Admin access and Header link', () => {
     visit('/')
     as(admin, (url) => url === '/api/spaces' && json(200, { spaces: [] }))
     const first = render(App)
-    const link = await screen.findByRole('link', { name: 'Administration' })
+    await fireEvent.click(await screen.findByRole('button', { name: /^Account menu/ }))
+    const link = screen.getByRole('link', { name: 'Administration' })
     expect(link.getAttribute('href')).toBe('/admin/users')
     first.unmount()
 
     as(member, (url) => url === '/api/spaces' && json(200, { spaces: [] }))
     render(App)
     await screen.findByText('Your spaces')
+    await fireEvent.click(await screen.findByRole('button', { name: /^Account menu/ }))
     expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull()
   })
 
