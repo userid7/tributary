@@ -712,21 +712,24 @@ Three switches for one person who doesn't want accounts, or who only uses Tribut
 - When the host is `0.0.0.0` or `::` and `TRIB_BASE_URL` is not set, the server works out its own addresses: the loopback names (`localhost`, `127.0.0.1`, `[::1]`) and its primary network address, found by connecting a UDP socket towards a public address (no packet is sent; standard library only). These are the **local hosts**. CSRF trusts an `Origin` whose host is a local host on the bound port. Built links (sign-in links, MCP answers) use the primary address, or `127.0.0.1` when there is none.
 - Startup prints `Local: http://127.0.0.1:<port>` and `Network: http://<primary>:<port>`, the way Vite does.
 - `TRIB_BASE_URL`, when set, still wins: it is the only trusted origin and the only host in built links.
+- With `-H <addr>` on one address, that address is a local host too.
+- One function (`api::hosts::trusted`) builds the CSRF origins, the MCP `allowed_hosts` and `allowed_origins`, and the no-login host list, so they cannot drift.
 - Limit: only the primary address counts. A second network card's address is refused by the CSRF check (and, in no-login mode, by the host check). Set `TRIB_BASE_URL` to use that address.
 
 **No-login mode (TRIB-93).** `trib serve --no-login` (or `TRIB_NO_LOGIN=1`).
 - Every web, API and MCP request without a session or key acts as the **owner**: the oldest active site admin. On an instance with no users, startup creates `owner` (display name "Owner", site admin) with a random password nobody knows and `must_change_password` not set, and writes `user.created` with the command line as actor.
 - It works on any address. Loopback is only the default, so `--no-login` alone stays on this machine, and `--no-login -H` is the explicit choice to open it. On a non-loopback address, startup logs one warning: anyone who can reach the address has full admin rights.
-- **Refuses a team instance:** it won't start when more than one active user exists. It says how many there are, and that you either deactivate them with `trib user deactivate` or drop the flag (exit 2).
-- **Host check on every route.** Every request's `Host` must be a local host, or the `TRIB_BASE_URL` host when that is set, with or without the port. Anything else gets `403` before any handler runs, for `/api`, `/files`, `/mcp`, `/health` and the web app alike. Reason: no cookie protects these routes, so without the check a website could rebind its own domain to this machine and read the API from a visitor's browser (DNS rebinding).
+- A stale or unknown session cookie counts as none. A bad or revoked key is still `401`: it is never turned into the owner.
+- **Refuses a team instance:** it won't start when more than one active user exists. It says how many there are, and that you either deactivate them with `trib user deactivate` or drop the flag (exit 2). It also refuses (exit 2) when there are users but no active site admin to act as.
+- **Host check on every route.** Every request's `Host` must be a local host, or the `TRIB_BASE_URL` host when that is set, with or without the port. The check compares the host name and ignores the port; a request with no `Host`, or two, is refused. Anything else gets `403` before any handler runs, for `/api`, `/files`, `/mcp`, `/health` and the web app alike. Reason: no cookie protects these routes, so without the check a website could rebind its own domain to this machine and read the API from a visitor's browser (DNS rebinding).
 - **No keys from a no-login request.** It is not a signed-in session: the `/api/me/tokens` routes answer `403 session_required` to it, as they do to a Bearer request. Reason: nobody who can reach the server can mint a key that outlives the flag. Keys come from `trib user create-key` on the machine. A request that does carry a valid session or key still acts as that user.
 - CSRF (Origin) checks stay on.
 - `GET /api/me` adds `no_login: true`. The web app then hides sign-in, Log out, Change password, creating API keys (Profile shows the `trib user create-key` command instead), and the Users and Groups admin screens. Profile says "This Tributary runs without sign-in."
-- An MCP session without a key records `via <name>` from the client's own `clientInfo` (or `via MCP client` when it sends none), so history still tells an agent from a person. It writes no `token.client_seen`, since there is no key.
+- An MCP session without a key records `via <name>` from the client's own `clientInfo` (or `via MCP client` when it sends none), so history still tells an agent from a person. It writes no `token.client_seen`, since there is no key. The HTTP endpoint keeps no sessions, so a legacy client that names itself only at `initialize` is remembered in memory: the last one to initialize names every keyless call after it, the same limit as two clients sharing a key (§12). After a restart it is `via MCP client` until a client initializes again. A client that calls itself `web` or `cli` gets `via MCP client`, because those two mean a person.
 - Turning the flag off needs no migration. Run `trib user reset-password owner` (or `--link`) to give the owner a password.
 
 **Headless mode (TRIB-94).** `trib serve --headless` (or `TRIB_HEADLESS=1`).
-- Serves `/mcp`, `/api`, `/files` and `/health`, and no web app. Any other path answers `404` in plain text: "This Tributary runs without a web app. Agents connect at <base>/mcp."
+- Serves `/mcp`, `/api`, `/files` and `/health`, and no web app. Any other path answers `404` in plain text: "This Tributary runs without a web app. Agents connect at <base>/mcp." That includes `/SKILL.md`: the guide still travels as the MCP `instructions`. `/health` answers like `/api/health`.
 - MCP answers carry `url: null` (the field stays, so the answer has the same shape), because no page would open.
 - With `--no-login`, headless HTTP needs no key either. Headless with login works as today: keys come from `trib user create-key`.
 
@@ -736,7 +739,7 @@ Three switches for one person who doesn't want accounts, or who only uses Tribut
 - Standard output carries only JSON-RPC. Logs and warnings go to standard error.
 - Answers carry web URLs only when `TRIB_BASE_URL` is set; otherwise `url: null`.
 - Edits record `via <clientInfo name>`, as in no-login mode.
-- It can run beside a running `trib serve` on the same data. Writers wait on SQLite's 5-second busy timeout. The server's page tree cache keys on `PRAGMA data_version` (which changes when another connection commits) together with its own counter, so a page made over stdio shows in the server's tree on the next request.
+- It can run beside a running `trib serve` on the same data. Writers wait on SQLite's 5-second busy timeout. The server's page tree cache keys on `PRAGMA data_version` (which changes when another connection commits) together with its own counter, so a page made over stdio shows in the server's tree on the next request. `data_version` is per connection, so it is always read on the writer connection, where the server's own commits do not move it.
 - `trib restore` refuses while either process holds the database: "Stop trib serve and trib mcp first, then run restore again."
 
 **Not in scope:** several network interfaces in the trusted list, a web setup page, and per-client identities in no-login mode (every keyless caller is the owner).
