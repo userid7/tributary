@@ -156,9 +156,49 @@ describe('Space settings: Tickets', () => {
     a.unmount()
     open({ hasTickets: true })
     const locked = await screen.findByLabelText('Ticket prefix')
-    expect(locked.disabled).toBe(true)
+    // A fixed value is text, not a disabled input (DESIGN 5.10).
+    expect(locked.tagName).toBe('DIV')
+    expect(locked.textContent.trim()).toBe('ENG')
     expect(screen.getByText(/fixed because this space has tickets/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save prefix' })).toBeNull()
+  })
+
+  it('Move up and Move down keep focus on the moved row (F4)', async () => {
+    // A browser drops focus when the busy button disables; happy-dom does not, so do it mid-request.
+    open({
+      handler: (url, method) => {
+        const el = document.activeElement
+        if (method === 'POST' && el?.tagName === 'BUTTON') {
+          el.disabled = false
+          el.blur()
+        }
+      },
+    })
+    await screen.findByRole('list', { name: 'Statuses' })
+    const press = async (name) => {
+      const b = screen.getByRole('button', { name })
+      b.focus()
+      await fireEvent.click(b)
+    }
+    const at = (name) => waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name })))
+    await press('Move up Done')
+    await at('Move up Done')
+    await press('Move up Done')
+    await at('Move down Done') // now first: Move up is off
+    await press('Move up Estimate')
+    await at('Move down Estimate')
+  })
+
+  it('a status edit opens in its name field and closes back on its Edit button', async () => {
+    open()
+    await screen.findByRole('list', { name: 'Statuses' })
+    const edit = screen.getByRole('button', { name: 'Edit To do' })
+    await fireEvent.click(edit)
+    await waitFor(() => expect(document.activeElement.value).toBe('To do'))
+    document.activeElement.blur()
+    const strip = screen.getByRole('button', { name: 'Cancel' })
+    await fireEvent.click(strip)
+    await waitFor(() => expect(document.activeElement).toBe(edit))
   })
 
   it('adds a status, and asks for a name first', async () => {

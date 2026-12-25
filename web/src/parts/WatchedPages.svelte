@@ -3,15 +3,26 @@
   import EmptyState from '../ui/EmptyState.svelte'
   import ErrorState from '../ui/ErrorState.svelte'
   import Loading from '../ui/Loading.svelte'
+  import { refocus } from '../app/focus.js'
   import { notifySettings as t } from '../app/strings/notifySettings.js'
 
   // The pages you watch, each with Unwatch (DESIGN 5.24). `status`: 'loading' | 'error' | 'ready'.
   // A page is `{ id, title, space_name, href }`.
   let { status = 'loading', pages = [], onunwatch = undefined, onretry = undefined } = $props()
+
+  // The row goes away: focus the Unwatch that took its place, or the heading.
+  async function unwatch(event, page, i) {
+    const section = event.currentTarget.closest('section')
+    await onunwatch?.(page)
+    refocus(() => {
+      const left = section.querySelectorAll('.row button')
+      return left[Math.min(i, left.length - 1)] ?? section.querySelector('h2')
+    })
+  }
 </script>
 
 <section class="watched" aria-labelledby="watched-heading">
-  <h2 id="watched-heading" class="heading">
+  <h2 id="watched-heading" class="heading" tabindex="-1">
     {t.watchedHeading}
     {#if status === 'ready'}<span class="count">{pages.length}</span>{/if}
   </h2>
@@ -24,13 +35,13 @@
     <EmptyState title={t.emptyTitle} cause={t.empty} />
   {:else}
     <ul class="list">
-      {#each pages as p (p.id)}
+      {#each pages as p, i (p.id)}
         <li class="row">
           <div class="text">
             <a class="title" href={p.href}>{p.title}</a>
             <span class="space">{p.space_name}</span>
           </div>
-          <Button variant="ghost" size="mini" onclick={() => onunwatch?.(p)}>
+          <Button variant="ghost" size="mini" onclick={(e) => unwatch(e, p, i)}>
             {t.unwatch}<span class="sr-only"> {p.title}</span>
           </Button>
         </li>

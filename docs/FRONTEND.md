@@ -799,3 +799,11 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 ### Built (personal modes)
 
 - **No-login mode (TRIB-93).** `session.noLogin` comes from `no_login` in `GET /api/me`. `HeaderMenu` drops Log out and points Administration at Spaces; `AdminShell` drops Users and Groups (their routes show Not found); Profile swaps the password form for one line; `ApiKeysPanel` has a `no_login` state (the `trib user create-key` command, no request to `/api/me/tokens`), and Connect an agent shows the same command. Tests: `app/noLogin.test.js`.
+
+### Built (gate sweep: administration, space settings, profile)
+
+- **Focus after an action.** `app/focus.js`: `refocus(get)` puts focus on `get()` once the DOM settles, only if focus fell to `<body>`; `focusMoved(row, delta)` follows a row after Move up or Move down. A busy `Button` is disabled and so drops focus in a browser; happy-dom does not, so tests blur it by hand.
+- A change that re-reads its own screen keeps it mounted (`AdminGroupDetail` `load(id, quiet)`, `SpaceMembersPanel` rebuilds the rows only after a refusal).
+- **Audit words.** `strings/audit.js` holds the filters and states; labels and formatting for the lazy table are in `strings/auditTable.js`. A new audit code on the server needs a label there.
+- The tab title (`app/title.svelte.js`) follows what is shown: not found under `/admin` for non-admins, the Details title under `settings/*` for people who are not space admins.
+

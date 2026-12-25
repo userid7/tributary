@@ -57,8 +57,11 @@ describe('Notification settings (watched pages)', () => {
     })
     render(App)
     await screen.findByRole('link', { name: 'On-call rota' })
-    await fireEvent.click(screen.getByRole('button', { name: 'Unwatch On-call rota' }))
+    const unwatch = screen.getByRole('button', { name: 'Unwatch On-call rota' })
+    unwatch.focus()
+    await fireEvent.click(unwatch)
     expect(await screen.findByText('Stopped watching On-call rota.')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Unwatch Runbook' })))
     expect(screen.queryByRole('link', { name: 'On-call rota' })).toBeNull()
     expect(calls).toContain('DELETE /api/spaces/ops/pages/3/watch')
 

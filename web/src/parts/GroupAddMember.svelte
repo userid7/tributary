@@ -1,6 +1,7 @@
 <script>
   import Button from '../ui/Button.svelte'
   import PeoplePicker from './PeoplePicker.svelte'
+  import { refocus } from '../app/focus.js'
   import { groupAdd as t } from '../app/strings/people.js'
 
   // The add-a-member form of Group detail, its own part so the screen loads it after its first paint.
@@ -18,10 +19,12 @@
     error = u ? undefined : t.missing
     if (error) return
     adding = true
+    const form = event.target
     const res = await onadd(u)
     adding = false
     if (res.ok) username = ''
     else error = res.message
+    refocus(() => form.querySelector('input'))
   }
 </script>
 

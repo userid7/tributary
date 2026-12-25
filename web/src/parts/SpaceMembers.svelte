@@ -7,6 +7,7 @@
   import Tag from '../ui/Tag.svelte'
   import PeoplePicker from './PeoplePicker.svelte'
   import { members as t, grants, roleOptions } from '../app/strings/members.js'
+  import { refocus } from '../app/focus.js'
   import { roles } from '../app/strings/spaces.js'
 
   // Space admins only: the screen never renders this for anyone else.
@@ -35,6 +36,7 @@
   let addingGroup = $state(false)
 
   let confirming = $state(undefined)
+  let addHeading = $state(null)
 
   const columns = [
     { key: 'person', label: t.person },
@@ -62,10 +64,12 @@
     addError = username.trim() ? undefined : t.usernameMissing
     if (addError) return
     adding = true
+    const form = event.target
     const res = await onadd(username.trim(), newRole)
     adding = false
     if (res.ok) username = ''
     else addError = res.code === 'invalid' ? res.message : t.fail
+    refocus(() => form.querySelector('input'))
   }
 
   async function submitGroup(event) {
@@ -75,9 +79,12 @@
     addGroupError = target ? undefined : t.groupMissing
     if (addGroupError) return
     addingGroup = true
+    const form = event.target
     const res = await onGroupAdd(target.id, target.name, newGroupRole)
     addingGroup = false
     if (!res.ok) addGroupError = res.code === 'invalid' ? res.message : t.fail
+    // The last group added removes the select: the heading then.
+    refocus(() => form.querySelector('select') ?? form.querySelector('h2'))
   }
 
   function consequence(row) {
@@ -96,6 +103,7 @@
     } else {
       await onremove(row.username)
     }
+    refocus(() => addHeading)
   }
 </script>
 
@@ -168,7 +176,7 @@
   </DataTable>
 
   <form class="add" onsubmit={submit} novalidate>
-    <h2 class="add-heading">{t.addHeading}</h2>
+    <h2 class="add-heading" tabindex="-1" bind:this={addHeading}>{t.addHeading}</h2>
     <div class="fields">
       <PeoplePicker label={t.username} hint={t.usernameHint} bind:value={username} error={addError} />
       <Select label={t.role} options={roleOptions} value={newRole} onchange={(e) => (newRole = e.currentTarget.value)} />
@@ -177,7 +185,7 @@
   </form>
 
   <form class="add" onsubmit={submitGroup} novalidate>
-    <h2 class="add-heading">{t.addGroupHeading}</h2>
+    <h2 class="add-heading" tabindex="-1">{t.addGroupHeading}</h2>
     {#if availableGroups.length > 0}
       <div class="fields">
         <Select label={t.group} options={groupOptions} bind:value={selectedGroupId} error={addGroupError} />
