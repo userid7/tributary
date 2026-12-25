@@ -356,7 +356,8 @@ pub fn parse_date(s: &str) -> Option<String> {
 /// Reads the rows of a `--users` file: `source,username`. A first row that says `source` is a
 /// header and is skipped.
 pub fn parse_user_map(text: &str) -> Result<Vec<(String, String)>, String> {
-    let rows = crate::import::csv::parse(text).map_err(|e| format!("users file: {e}"))?;
+    let rows = crate::import::csv::parse(text)
+        .map_err(|e| format!("The users file is not valid: {e}."))?;
     let mut out = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let source = row.first().map(|s| s.trim()).unwrap_or("");
@@ -366,7 +367,7 @@ pub fn parse_user_map(text: &str) -> Result<Vec<(String, String)>, String> {
         }
         if source.is_empty() || user.is_empty() {
             return Err(format!(
-                "users file: row {} needs a source and a username",
+                "Row {} of the users file needs a source and a username.",
                 i + 1
             ));
         }
@@ -1232,7 +1233,7 @@ fn store_files(plan: &mut Plan, blobs: Option<&FsBlobs>) -> Result<(), String> {
         if files.is_empty() {
             continue;
         }
-        let blobs = blobs.ok_or("no file store for the attachments")?;
+        let blobs = blobs.ok_or("There is no file store for the attachments.")?;
         for f in files {
             let name = clean_filename(&f.name).unwrap_or_else(|_| "attachment".into());
             let mut w = blobs

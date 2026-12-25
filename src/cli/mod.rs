@@ -82,11 +82,11 @@ impl Config {
         let base_url = non_empty("TRIB_BASE_URL").unwrap_or_else(|| format!("http://{bind}"));
         let max_upload_mb = match non_empty("TRIB_MAX_UPLOAD_MB") {
             Some(raw) => {
-                let n: u64 = raw
-                    .parse()
-                    .map_err(|_| format!("invalid TRIB_MAX_UPLOAD_MB: {raw}"))?;
+                let n: u64 = raw.parse().map_err(|_| {
+                    format!("TRIB_MAX_UPLOAD_MB must be a whole number, not {raw}.")
+                })?;
                 if n == 0 {
-                    return Err("TRIB_MAX_UPLOAD_MB must be greater than 0".into());
+                    return Err("TRIB_MAX_UPLOAD_MB must be greater than 0.".into());
                 }
                 n
             }
@@ -434,7 +434,7 @@ pub fn run() -> i32 {
         } => match user_create(&username, display_name.as_deref(), site_admin) {
             Ok(()) => 0,
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", user_sentence(&*err, &username));
                 1
             }
         },
@@ -445,7 +445,7 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", user_sentence(&*err, &username));
                 1
             }
         },
@@ -455,14 +455,14 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", user_sentence(&*err, &username));
                 1
             }
         },
         Command::UserDeactivate { username } => match user_deactivate(&username) {
             Ok(()) => 0,
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", user_sentence(&*err, &username));
                 1
             }
         },
@@ -476,7 +476,7 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", sentence(&*err));
                 1
             }
         },
@@ -492,7 +492,7 @@ pub fn run() -> i32 {
                     Some(t) => (true, t),
                     None => (false, e.as_str()),
                 };
-                eprintln!("error: {}", capital(text));
+                eprintln!("error: {text}");
                 if refused { 2 } else { 1 }
             }
         },
@@ -516,7 +516,7 @@ pub fn run() -> i32 {
                 0
             }
             Err(err) => {
-                eprintln!("error: {}", capital(err));
+                eprintln!("error: {}", sentence(&*err));
                 1
             }
         },
@@ -524,12 +524,12 @@ pub fn run() -> i32 {
             let cfg = match Config::from_env() {
                 Ok(c) => c,
                 Err(err) => {
-                    eprintln!("config error: {}", capital(err));
+                    eprintln!("config error: {err}");
                     return 1;
                 }
             };
             if let Err(err) = serve(cfg) {
-                eprintln!("server error: {}", capital(err));
+                eprintln!("server error: {}", sentence(&*err));
                 return 1;
             }
             0
@@ -537,13 +537,30 @@ pub fn run() -> i32 {
     }
 }
 
-/// An error message starts with a capital, like the web app's ("No space with the key 'x'.").
-fn capital(msg: impl std::fmt::Display) -> String {
-    let msg = msg.to_string();
-    let mut chars = msg.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+/// An error as a sentence for the person at the terminal. Messages are written whole where they
+/// are made, so names typed by the person (folders, usernames) are never re-cased.
+fn sentence(err: &(dyn std::error::Error + 'static)) -> String {
+    use crate::domain::Error;
+    match err.downcast_ref::<Error>() {
+        Some(Error::Invalid(m)) => m.to_string(),
+        Some(Error::Storage(inner)) => format!("The database could not be used: {inner}."),
+        _ => err.to_string(),
+    }
+}
+
+/// `sentence` for the `trib user` commands, which are about one username.
+fn user_sentence(err: &(dyn std::error::Error + 'static), username: &str) -> String {
+    use crate::domain::{Error, auth::MIN_PASSWORD_CHARS};
+    match err.downcast_ref::<Error>() {
+        Some(Error::NotFound) => format!("There is no user called {username}."),
+        Some(Error::Invalid("username taken")) => {
+            format!("There is already a user called {username}. Pick another name.")
+        }
+        Some(Error::Invalid("password too short")) => {
+            format!("The password is too short. Use at least {MIN_PASSWORD_CHARS} characters.")
+        }
+        _ => sentence(err),
+    }
 }
 
 /// Asks twice on a terminal (no echo), or reads one line when stdin is piped.
@@ -556,7 +573,7 @@ fn read_password() -> Result<String, Box<dyn std::error::Error>> {
     }
     let first = rpassword::prompt_password("Password: ")?;
     if first != rpassword::prompt_password("Repeat password: ")? {
-        return Err("passwords do not match".into());
+        return Err("The passwords do not match.".into());
     }
     Ok(first)
 }
@@ -570,7 +587,7 @@ fn finish<T>(result: Result<T, crate::store::backup::BackupError>, ok: impl FnOn
             0
         }
         Err(e) => {
-            eprintln!("error: {}", capital(&e));
+            eprintln!("error: {e}");
             if matches!(e, BackupError::Refused(_)) {
                 2
             } else {
@@ -607,7 +624,7 @@ fn report_backup(dir: &std::path::Path) -> i32 {
     let data = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("config error: {}", capital(e));
+            eprintln!("config error: {e}");
             return 1;
         }
     };
@@ -636,7 +653,7 @@ fn report_restore(dir: &std::path::Path) -> i32 {
     let data = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("config error: {}", capital(e));
+            eprintln!("config error: {e}");
             return 1;
         }
     };
@@ -689,12 +706,14 @@ fn export_obsidian(space: &str, dir: &std::path::Path) -> Result<String, String>
         )
     })
     .map_err(|e| match e {
-        crate::domain::Error::NotFound => format!("Refused: no space with the key '{space}'."),
-        other => other.to_string(),
+        crate::domain::Error::NotFound => {
+            format!("Refused: There is no space with the key '{space}'.")
+        }
+        other => sentence(&other),
     })?;
     let blobs = crate::store::blobs::FsBlobs::new(cfg.data_dir.join("files"));
     let missing = crate::export::write_dir(dir, &plan, &blobs)
-        .map_err(|e| format!("cannot write {}: {e}", dir.display()))?;
+        .map_err(|e| format!("Cannot write {}: {e}", dir.display()))?;
     let mut out = format!(
         "Exported space {space}: {} files written to {}.",
         plan.entries.len() - missing.len(),
@@ -718,8 +737,8 @@ fn user_create(
     display_name: Option<&str>,
     site_admin: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let password = read_password()?;
     let db = open_db()?;
+    let password = new_user_password(&db, username, read_password)?;
     create_user(
         &db,
         username,
@@ -732,6 +751,23 @@ fn user_create(
         if site_admin { "site admin " } else { "user " }
     );
     Ok(())
+}
+
+/// Checks the name before asking for a password, so a taken or bad name is what gets reported.
+fn new_user_password(
+    db: &Db,
+    username: &str,
+    ask: impl FnOnce() -> Result<String, Box<dyn std::error::Error>>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let name = username.to_string();
+    run_write(db, move |tx, _| {
+        crate::domain::auth::check_username(&name)?;
+        match tx.user_by_name(&name)? {
+            Some(_) => Err(crate::domain::Error::Invalid("username taken")),
+            None => Ok(()),
+        }
+    })?;
+    ask()
 }
 
 /// The temporary password, or with `link` the sign-in link, to print once.
@@ -749,8 +785,21 @@ fn user_reset_password(username: &str, link: bool) -> Result<String, Box<dyn std
 
 fn user_create_key(username: &str, name: &str) -> Result<String, Box<dyn std::error::Error>> {
     let db = open_db()?;
+    make_key(&db, username, name)
+}
+
+fn make_key(db: &Db, username: &str, name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let who = username.to_string();
+    // A deactivated user is `NotFound` to the domain; here it must not read as "no such user".
+    if run_write(db, move |tx, _| {
+        Ok(tx
+            .user_by_name(&who)?
+            .is_some_and(|u| u.deactivated_at.is_some()))
+    })? {
+        return Err(format!("The user {username} is deactivated, so no key was made.").into());
+    }
     let (username, name) = (username.to_string(), name.to_string());
-    let (token, secret) = run_write(&db, move |tx, now| {
+    let (token, secret) = run_write(db, move |tx, now| {
         crate::domain::tokens::create_token_for(tx, &username, &name, now)
     })?;
     eprintln!("made key \"{}\"", token.name);
@@ -801,7 +850,7 @@ fn import_tracker(
     dry_run: bool,
 ) -> Result<crate::import::tracker::Report, Box<dyn std::error::Error>> {
     use crate::import::{jira, taiga, tracker as t};
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let bytes = std::fs::read(file).map_err(|e| format!("Cannot read {}: {e}", file.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     let source = match tracker {
         Tracker::Jira => jira::read(&text)?,
@@ -809,7 +858,7 @@ fn import_tracker(
     };
     let users = match users {
         Some(p) => {
-            let raw = std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+            let raw = std::fs::read(p).map_err(|e| format!("Cannot read {}: {e}", p.display()))?;
             t::parse_user_map(&String::from_utf8_lossy(&raw))?
         }
         None => Vec::new(),
@@ -1035,13 +1084,37 @@ mod tests {
     }
 
     #[test]
-    fn error_messages_start_with_a_capital() {
+    fn user_errors_are_plain_sentences_and_the_name_is_checked_first() {
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "rev5", "Rev", "a long enough password", false).unwrap();
+        let say = |e: Box<dyn std::error::Error>, who: &str| user_sentence(&*e, who);
+
+        let taken = new_user_password(&db, "rev5", || panic!("asked before checking the name"));
         assert_eq!(
-            capital("no space with the key 'nosuch'."),
-            "No space with the key 'nosuch'."
+            say(taken.unwrap_err(), "rev5"),
+            "There is already a user called rev5. Pick another name."
         );
-        assert_eq!(capital("Already fine."), "Already fine.");
-        assert_eq!(capital(""), "");
+        let short = create_user(&db, "new", "New", "short", false).unwrap_err();
+        assert_eq!(
+            say(short.into(), "new"),
+            "The password is too short. Use at least 12 characters."
+        );
+        for err in [
+            reset_user_password(&db, "nosuch").unwrap_err().into(),
+            deactivate_user(&db, "nosuch").unwrap_err().into(),
+            make_key(&db, "nosuch", "k").unwrap_err(),
+        ] {
+            assert_eq!(say(err, "nosuch"), "There is no user called nosuch.");
+        }
+        assert_eq!(
+            say(make_key(&db, "rev5", "").unwrap_err(), "rev5"),
+            "Enter a name for the key."
+        );
+        deactivate_user(&db, "rev5").unwrap();
+        assert_eq!(
+            say(make_key(&db, "rev5", "k").unwrap_err(), "rev5"),
+            "The user rev5 is deactivated, so no key was made."
+        );
     }
 
     fn site_events(data: &std::path::Path) -> Vec<crate::store::AuditEvent> {
