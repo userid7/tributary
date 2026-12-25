@@ -40,7 +40,7 @@
     { key: 'person', label: t.person },
     { key: 'access', label: t.access },
     { key: 'direct', label: t.direct },
-    { key: 'actions', label: t.actions },
+    { key: 'actions', label: t.actions, actions: true },
   ]
 
   let rows = $derived([

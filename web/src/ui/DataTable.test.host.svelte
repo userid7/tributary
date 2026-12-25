@@ -3,7 +3,7 @@
   import Button from './Button.svelte'
   let { empty = false } = $props()
   let confirming = $state()
-  const columns = [{ key: 'name', label: 'Name' }, { key: 'role', label: 'Role' }, { key: 'act', label: 'Actions' }]
+  const columns = [{ key: 'name', label: 'Name' }, { key: 'role', label: 'Role' }, { key: 'act', label: 'Actions', actions: true }]
   const rows = [{ id: 1, name: 'Rina', role: 'editor' }, { id: 2, name: 'Dewi', role: 'viewer' }]
 </script>
 

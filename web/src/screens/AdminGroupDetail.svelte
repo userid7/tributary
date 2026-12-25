@@ -36,7 +36,7 @@
   const memberColumns = [
     { key: 'person', label: t.personCol },
     { key: 'status', label: t.statusCol },
-    { key: 'actions', label: t.actionsCol },
+    { key: 'actions', label: t.actionsCol, actions: true },
   ]
 
   async function showAlert(title, message) {

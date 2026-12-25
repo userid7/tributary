@@ -27,7 +27,7 @@
     { key: 'name', label: t.columns.name },
     { key: 'created', label: t.columns.created },
     { key: 'last_used', label: t.columns.lastUsed },
-    { key: 'actions', label: t.columns.actions },
+    { key: 'actions', label: t.columns.actions, actions: true },
   ]
 </script>
 
