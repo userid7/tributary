@@ -9,7 +9,7 @@
 <section class="panel">
   <h2>Saved filters (DESIGN 5.25)</h2>
   <p class="note">
-    Save filter asks for a name and stores the list's filters for you only. Saved filters lists them: a name opens it, Rename edits it in place, Delete asks first. Loading, empty, error and a taken name are states of the menus. Sample content: the filters now are {JSON.stringify(filters)}.
+    One Saved filters menu. "Save current filters…" asks for a name under it and stores the list's filters for you only; below it they are listed: a name opens it, Rename edits it in place, Delete asks first. Loading, empty, error and a taken name are states of the menu. Sample content: the filters now are {JSON.stringify(filters)}.
   </p>
 
   <div class="group">

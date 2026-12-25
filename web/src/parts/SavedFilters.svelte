@@ -9,14 +9,14 @@
   import { pushToast } from '../ui/toast.svelte.js'
   import { saved as t } from '../app/strings/savedFilters.js'
 
-  // Save filter and Saved filters beside the ticket list's filters (SPEC 17.6f): a person's own named queries,
-  // per space. Save stores the list's current address query under a typed name; the list opens a filter by setting
-  // that query again through `onchange(filters)`, and each row can be renamed or deleted. The list is read when the
-  // menu opens.
+  // The Saved filters menu beside the ticket list's filters (SPEC 17.6f, DESIGN 7.1 D4): "Save current
+  // filters…" first, then a person's own named queries for this space. Save stores the list's current address
+  // query under a typed name; the list opens a filter by setting that query again through `onchange(filters)`,
+  // and each row can be renamed or deleted. The list is read when the menu opens.
   let { spaceKey, filters, onchange } = $props()
 
-  let saveOpen = $state(false)
-  let saveRoot = $state(null) // the Save filter button's wrapper: focus returns to its button after a save
+  let saveOpen = $state(false) // the save form under "Save current filters…"
+  let saveForm = $state(null)
   let listOpen = $state(false)
   let name = $state('')
   let saveError = $state('')
@@ -42,16 +42,17 @@
     if (listOpen) {
       renaming = deleting = null
       message = ''
+      saveOpen = false
       load()
     }
   })
 
-  $effect(() => {
-    if (saveOpen) {
-      name = ''
-      saveError = ''
-    }
-  })
+  async function toggleSave() {
+    saveOpen = !saveOpen
+    name = saveError = ''
+    await tick()
+    saveForm?.querySelector('input')?.focus()
+  }
 
   async function save(e) {
     e.preventDefault()
@@ -63,10 +64,9 @@
       saveError = res.status === 0 || res.status >= 500 ? t.saveFailed : res.message
       return
     }
-    saveOpen = false
+    // Closing the menu puts focus back on its button.
+    listOpen = false
     pushToast({ message: t.saved(res.data.filter.name), duration: 5000 })
-    await tick()
-    saveRoot?.querySelector('button')?.focus()
   }
 
   function open(f) {
@@ -94,17 +94,15 @@
   }
 </script>
 
-<span class="wrap" bind:this={saveRoot}>
-<Popover bind:open={saveOpen} label={t.save} panelLabel={t.saveLabel}>
-  <form class="save" onsubmit={save}>
-    <Input label={t.name} hint={t.nameHint} bind:value={name} error={saveError} autocomplete="off" />
-    <Button type="submit" variant="primary" loading={saving} disabled={!name.trim()}>{saving ? t.saving : t.saveSubmit}</Button>
-  </form>
-</Popover>
-</span>
-
-<Popover bind:open={listOpen} label={t.list} panelLabel={t.listLabel}>
+<Popover bind:open={listOpen} label={t.list} panelLabel={t.listLabel} align="end">
   <div class="saved">
+    <Button variant="ghost" aria-expanded={saveOpen} onclick={toggleSave}>{t.save}</Button>
+    {#if saveOpen}
+      <form class="save" onsubmit={save} bind:this={saveForm}>
+        <Input label={t.name} hint={t.nameHint} bind:value={name} error={saveError} autocomplete="off" />
+        <Button type="submit" variant="primary" loading={saving} disabled={!name.trim()}>{saving ? t.saving : t.saveSubmit}</Button>
+      </form>
+    {/if}
     {#if status === 'loading'}
       <p class="msg" role="status">{t.loading}</p>
     {:else if status === 'error'}
@@ -140,10 +138,6 @@
 </Popover>
 
 <style>
-  .wrap {
-    display: contents;
-  }
-
   .save,
   .saved {
     display: flex;
