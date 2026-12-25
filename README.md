@@ -30,7 +30,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 
 ### A wiki
 
-<img src="docs/images/page.png" alt="A Tributary page: the page tree on the left, the SPEC page in the middle, and the page's details on the right" width="900">
+<img src="docs/images/page.png" alt="A Tributary page: the page tree on the left, the SPEC page in the middle with who edited it and through which agent, and its outline on the right" width="900">
 
 - Spaces with roles (viewer, editor, admin) for people and groups.
 - A page tree you can rearrange, and a rich editor that stores Markdown: tables, task lists, code blocks, callouts and Mermaid diagrams.
@@ -44,7 +44,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 
 ### Tickets
 
-<img src="docs/images/ticket.png" alt="A Tributary ticket: description, sub-tasks and activity on the left, status, assignee, sprint and other fields on the right" width="900">
+<img src="docs/images/ticket.png" alt="A Tributary ticket: its description on the left, and its status, epic, sprint, points and labels on the right" width="900">
 
 - Tickets per space with their own keys (`TRIB-42`), statuses you define, priorities, labels, due dates and story points.
 - A board with drag and drop (and a keyboard menu), a backlog, sprints with a burndown report, epics with progress, and sub-tasks.
@@ -151,6 +151,8 @@ For one person who only uses Tributary through an agent there is no server to ru
 
 The agent starts `trib mcp` itself. To read what it wrote, run `trib serve --no-login` on the same folder and open http://127.0.0.1:8080; it can run while the agent works. `--no-login` is for one person: anyone who can reach the address has full rights.
 
+For a server that only agents talk to, `trib serve --headless` serves `/mcp` and the API with no web app; every other address answers 404. Make the agent's key with `trib user create-key <username> <key name>`.
+
 ### Bring your data
 
 ```sh
@@ -163,7 +165,7 @@ Each import prints a report and is safe to run again: pages and tickets it alrea
 
 ### Back it up
 
-`trib backup <folder>` copies the database and attachments while the server keeps running. To put a backup back, stop the server and run `trib restore <folder>`; it checks the backup first and moves the current data aside instead of deleting it. [docs/install.md](docs/install.md) shows how to run Tributary as a service on Linux or Windows, take a nightly backup that keeps seven copies, and upgrade.
+`trib backup <folder>` copies the database and attachments while the server keeps running. To put a backup back, stop the server (and any `trib mcp`) and run `trib restore <folder>`; it checks the backup first and moves the current data aside instead of deleting it. [docs/install.md](docs/install.md) shows how to run Tributary as a service on Linux or Windows, take a nightly backup that keeps seven copies, and upgrade.
 
 ## Configuration
 
