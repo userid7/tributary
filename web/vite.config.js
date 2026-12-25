@@ -15,6 +15,10 @@ export default defineConfig({
     emptyOutDir: true,
     // Screens load lazily to keep the main chunk small; every supported browser has native modulepreload.
     modulePreload: { polyfill: false },
+    // The entry chunk lists every lazy chunk's file name for preloading, so each hash character costs every screen.
+    rolldownOptions: {
+      output: { chunkFileNames: 'assets/[name]-[hash:7].js', assetFileNames: 'assets/[name]-[hash:7][extname]' },
+    },
   },
   test: {
     environment: 'happy-dom',
