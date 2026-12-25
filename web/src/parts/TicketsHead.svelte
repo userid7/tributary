@@ -33,7 +33,8 @@
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    /* Top, not centre: a 44 px touch button would push the title 8 px down from the breadcrumbs (SprintHeader does the same). */
+    align-items: flex-start;
     justify-content: space-between;
     gap: var(--s-3);
   }
