@@ -160,7 +160,7 @@ Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` 
 ## How it is built
 
 - **Server:** Rust (axum), one process, one SQLite database with FTS5 for search and zstd-compressed page history. Attachments are stored once per content hash.
-- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Each screen's own code is capped at 35 to 40 KB gzipped; a first visit downloads about 75 to 135 KB of scripts and styles plus the fonts, and the browser caches them after that.
+- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Each screen's own code is capped at 35 to 40 KB gzipped; a first visit downloads about 75 to 140 KB of scripts and styles to read a page or ticket (about 245 KB once the editor opens), plus the fonts, and the browser caches them after that.
 - **MCP:** served from the same process at `/mcp`, calling the same domain functions as the JSON API, so permission checks live in one place.
 - **Storage port:** the domain code talks to a storage interface with its own contract tests; SQL lives in one module.
 
