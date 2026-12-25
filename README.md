@@ -40,7 +40,7 @@ We build Tributary in Tributary: its tickets, sprints and docs live in a Tributa
 - Unsaved text is kept as a draft in your browser, and leaving with unsaved changes asks first.
 - Page templates (your own and three built-in ones), and comments on selected text that you can resolve.
 - Backlinks, recent changes and an audit log.
-- Import an Obsidian vault with its folders, links, embeds and attachments, and export a space back as one. Download a page as Markdown or print it to PDF.
+- Import an Obsidian vault with its folders, links, embeds and attachments, and export a space back as one, with ticket links and comments. Download a page or a ticket as Markdown, or print it to PDF.
 
 ### Tickets
 
@@ -160,7 +160,7 @@ Tributary does not terminate TLS. Put it behind Caddy or nginx, and pass `Host` 
 ## How it is built
 
 - **Server:** Rust (axum), one process, one SQLite database with FTS5 for search and zstd-compressed page history. Attachments are stored once per content hash.
-- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Each screen's own code is capped at 35 to 40 KB gzipped; a first visit downloads about 70 to 120 KB of scripts and styles plus the fonts, and the browser caches them after that.
+- **Web app:** Svelte 5 with a Tiptap editor, embedded in the binary. Each screen's own code is capped at 35 to 40 KB gzipped; a first visit downloads about 75 to 135 KB of scripts and styles plus the fonts, and the browser caches them after that.
 - **MCP:** served from the same process at `/mcp`, calling the same domain functions as the JSON API, so permission checks live in one place.
 - **Storage port:** the domain code talks to a storage interface with its own contract tests; SQL lives in one module.
 

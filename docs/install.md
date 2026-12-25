@@ -1,8 +1,24 @@
 # Run Tributary as a service
 
-This guide takes one binary (`trib`) from a download to a server that starts at boot, backs itself up every night, and can be restored and upgraded. Every command here is the real CLI: `trib --help` lists them and `trib <command> --help` explains one.
+This guide takes one binary (`trib`) to a server that starts at boot, backs itself up every night, and can be restored and upgraded. Every command here is the real CLI: `trib --help` lists them and `trib <command> --help` explains one.
+
+## Get the binary
+
+There are no prebuilt downloads yet (they are planned). Build it from source with Rust 1.89 or newer:
+
+```sh
+git clone https://github.com/userid7/tributary
+cd tributary
+cargo build --release
+```
+
+The binary is `target/release/trib` (`trib.exe` on Windows). The web app is built into it, so this one file is all the server needs.
+
+## Where the data lives
 
 Tributary keeps everything in one folder, `TRIB_DATA_DIR`: the SQLite database (`tributary.db`) and the files folder (`files/`). Back up that folder with `trib backup`, never with a plain file copy while the server runs.
+
+Put `TRIB_DATA_DIR` on a local disk. SQLite's file locking is not reliable on network shares (NFS, SMB, a mapped drive), and the database can be damaged there. Keep the backups on another disk or machine instead.
 
 Settings are environment variables (SPEC section 13):
 
