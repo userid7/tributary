@@ -317,14 +317,14 @@
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
   .form {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--field-gap);
     max-width: var(--content-max);
   }
 
@@ -340,7 +340,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-3);
+    gap: var(--control-gap);
   }
 
   .state {

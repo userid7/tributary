@@ -193,7 +193,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
@@ -214,11 +214,13 @@
   .danger {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--head-gap);
     max-width: var(--content-max);
-    margin-top: var(--s-4);
-    padding-top: var(--s-5);
-    border-top: 1px solid var(--line);
+  }
+
+  .main > :global(.export),
+  .danger {
+    margin-top: calc(var(--section-gap) - var(--block-gap));
   }
 
   .danger-heading {

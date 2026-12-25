@@ -38,7 +38,7 @@
     grid-template-columns: var(--s-2) var(--avatar-sm) minmax(0, 1fr) auto;
     align-items: start;
     gap: var(--s-3);
-    padding: var(--s-3) var(--s-4);
+    padding: var(--item-pad-y) var(--row-pad-x);
     border-bottom: 1px solid var(--line);
     font-size: var(--t-ui);
     line-height: var(--t-ui-lh);

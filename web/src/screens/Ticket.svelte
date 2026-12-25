@@ -254,7 +254,7 @@
       'body side';
     grid-template-rows: auto 1fr;
     column-gap: var(--column-gap);
-    row-gap: var(--s-4);
+    row-gap: var(--block-gap);
     align-items: start;
   }
 
@@ -262,7 +262,7 @@
     grid-area: head;
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--group-gap);
   }
 
   .side {
@@ -273,30 +273,14 @@
     grid-area: body;
     display: flex;
     flex-direction: column;
-    gap: var(--s-6);
+    gap: var(--section-gap);
     min-width: 0;
   }
 
   .related {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-  }
-
-  /* The page's section gap, not the comments' own margin (DESIGN 7.1 S15). */
-  .body :global(.comments) {
-    margin-top: 0;
-    padding-top: var(--s-6);
-  }
-
-  @media (min-width: 640px) {
-    .body {
-      gap: var(--s-7);
-    }
-
-    .body :global(.comments) {
-      padding-top: var(--s-7);
-    }
+    gap: var(--block-gap);
   }
 
   .muted {

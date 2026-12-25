@@ -113,8 +113,7 @@
   .panel {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-    margin-top: var(--s-5);
+    gap: var(--block-gap);
   }
 
   .top {
@@ -123,6 +122,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
+    margin-bottom: calc(var(--head-gap) - var(--block-gap));
   }
 
   .heading {

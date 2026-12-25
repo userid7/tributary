@@ -37,8 +37,7 @@
   .block {
     display: flex;
     flex-direction: column;
-    gap: var(--s-2);
-    margin-bottom: var(--s-5);
+    gap: var(--head-gap);
   }
 
   .top {

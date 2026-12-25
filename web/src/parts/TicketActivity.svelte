@@ -54,7 +54,7 @@
   .activity {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--group-gap);
   }
 
   .heading {

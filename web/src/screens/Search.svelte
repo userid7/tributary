@@ -169,7 +169,7 @@
   .col {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     max-width: var(--content-max);
   }
 

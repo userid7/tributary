@@ -203,7 +203,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
-    padding: var(--s-4);
+    padding: var(--panel-pad);
     border: 1px solid var(--line);
     border-radius: var(--r-3);
     background: var(--surface);

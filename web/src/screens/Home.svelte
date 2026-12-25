@@ -237,13 +237,19 @@
     max-width: var(--content-max);
   }
 
+  /* On the block, not the column: an empty column adds no gap. */
+  .unread-col > :global(*),
+  .assigned-col > :global(*) {
+    margin-bottom: var(--section-gap);
+  }
+
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
     min-height: var(--btn-h);
-    margin-bottom: var(--s-3);
+    margin-bottom: var(--head-gap);
   }
 
   .heading {
@@ -265,7 +271,7 @@
     }
 
     .spaces-col {
-      margin-bottom: var(--s-6);
+      margin-bottom: var(--section-gap);
     }
   }
 </style>

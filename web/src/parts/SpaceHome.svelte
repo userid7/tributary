@@ -80,7 +80,7 @@
   .home {
     display: flex;
     flex-direction: column;
-    gap: var(--s-6);
+    gap: var(--section-gap);
     max-width: var(--content-max);
   }
 
@@ -138,7 +138,7 @@
   }
 
   .heading {
-    margin: 0 0 var(--s-3);
+    margin: 0 0 var(--head-gap);
     font-size: var(--t-h4);
     line-height: var(--t-h4-lh);
     font-weight: 600;
@@ -149,7 +149,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s-3);
-    padding: var(--s-5);
+    padding: var(--panel-pad);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-2);
@@ -183,7 +183,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-3);
-    padding: var(--s-2) var(--s-3);
+    padding: var(--row-pad-y) var(--row-pad-x);
     border-bottom: 1px solid var(--line);
   }
 

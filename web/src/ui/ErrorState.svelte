@@ -54,7 +54,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s-3);
-    padding: var(--s-4);
+    padding: var(--panel-pad);
     background: var(--del-bg);
     color: var(--del-ink);
     border: 1px solid var(--del-ink);

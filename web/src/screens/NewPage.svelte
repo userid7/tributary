@@ -238,14 +238,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
   .form {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--field-gap);
     max-width: var(--content-max);
   }
 

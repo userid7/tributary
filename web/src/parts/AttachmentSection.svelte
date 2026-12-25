@@ -132,9 +132,8 @@
   .attachments-section {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
-    margin-top: var(--s-7);
-    padding-top: var(--s-7);
+    gap: var(--head-gap);
+    padding-top: var(--section-gap);
     border-top: 1px solid var(--line);
     max-width: var(--content-max);
   }

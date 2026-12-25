@@ -131,7 +131,7 @@
     max-width: var(--content-max);
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
   }
 
   .title {
@@ -150,7 +150,12 @@
   }
 
   .subheading {
-    margin-top: var(--s-5);
+    margin-top: calc(var(--section-gap) - var(--block-gap));
+    margin-bottom: calc(var(--head-gap) - var(--block-gap));
+  }
+
+  .main > :global(.panel) {
+    margin-top: calc(var(--section-gap) - var(--block-gap));
   }
 
   .nav-link {
@@ -161,7 +166,7 @@
     max-width: var(--auth-w);
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--field-gap);
   }
 
   .note {

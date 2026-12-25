@@ -418,14 +418,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
   .page-layout {
     display: grid;
     grid-template-columns: minmax(0, var(--content-max));
-    gap: var(--s-6);
+    gap: var(--section-gap);
     align-items: start;
   }
 
@@ -443,8 +443,18 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     max-width: var(--content-max);
+  }
+
+  .page > :global(nav) {
+    margin-bottom: calc(var(--group-gap) - var(--block-gap));
+  }
+
+  /* Each starts a section: with the stack's block gap this makes one section gap above the divider. */
+  .page > :global(.attachments-section),
+  .page > :global(.comments) {
+    margin-top: calc(var(--section-gap) - var(--block-gap));
   }
 
   .title-row {
@@ -489,7 +499,7 @@
   @media (max-width: 1179px) {
     .page-layout[data-has-rail='true'] {
       grid-template-columns: minmax(0, var(--content-max));
-      row-gap: var(--s-6);
+      row-gap: var(--section-gap);
     }
 
     .rail-slot {

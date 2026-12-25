@@ -192,15 +192,19 @@
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
   .diff-screen {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     max-width: var(--content-max);
+  }
+
+  .diff-screen > :global(nav) {
+    margin-bottom: calc(var(--group-gap) - var(--block-gap));
   }
 
   .title {

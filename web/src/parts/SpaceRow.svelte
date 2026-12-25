@@ -17,7 +17,7 @@
     align-items: center;
     gap: var(--s-3);
     min-height: var(--touch-target);
-    padding: var(--s-2) var(--s-3);
+    padding: var(--row-pad-y) var(--row-pad-x);
     color: var(--ink);
     text-decoration: none;
     border-bottom: 1px solid var(--line);

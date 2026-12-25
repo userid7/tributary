@@ -190,15 +190,19 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     padding: var(--page-top) var(--page-x);
   }
 
   .history {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
+    gap: var(--block-gap);
     max-width: var(--content-max);
+  }
+
+  .history > :global(nav) {
+    margin-bottom: calc(var(--group-gap) - var(--block-gap));
   }
 
   .title-row {
