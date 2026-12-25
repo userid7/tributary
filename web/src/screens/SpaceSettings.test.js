@@ -39,6 +39,7 @@ function server({ role = 'admin', members = people, groups = [], availableGroups
   as((url, init) => {
     state.calls.push([init.method ?? 'GET', url, init.body ? JSON.parse(init.body) : undefined])
     if (url === '/api/spaces/eng' && init.method === 'GET') return json(200, { space: state.space })
+    if (url === '/api/spaces/eng/tree') return json(200, { pages: [] })
     if (url === '/api/spaces/eng' && init.method === 'PATCH') {
       const b = JSON.parse(init.body)
       state.space = { ...state.space, ...b }
@@ -143,12 +144,17 @@ describe('Space settings header', () => {
     server({ role: 'admin' })
     const r = render(App)
     await screen.findByRole('heading', { name: 'Space settings' })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Account menu, Alice' }))
     expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull()
+    // The sidebar stays in settings, and there is no Back link (DESIGN 7.1 D7).
+    expect(await screen.findByRole('complementary', { name: 'Pages' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull()
     r.unmount()
     server({ role: 'admin' })
     session.user = { ...alice, is_site_admin: true }
     render(App)
     await screen.findByRole('heading', { name: 'Space settings' })
+    await fireEvent.click(await screen.findByRole('button', { name: /^Account menu/ }))
     expect(screen.getByRole('link', { name: 'Administration' }).getAttribute('href')).toBe('/admin/users')
   })
 })

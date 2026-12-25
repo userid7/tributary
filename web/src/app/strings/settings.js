@@ -1,6 +1,5 @@
 export const settings = {
   heading: 'Space settings',
-  back: (name) => `Back to ${name}`,
   tabsLabel: 'Space settings sections',
   details: 'Details',
   members: 'Members and roles',
@@ -17,7 +16,6 @@ export const settings = {
   removed: 'Access removed.',
   failTitle: 'Nothing changed.',
   fail: 'Check your connection and try again.',
-  theme: { toLight: 'Switch to light theme', toDark: 'Switch to dark theme' },
 }
 
 export const details = {
