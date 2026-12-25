@@ -21,7 +21,7 @@ mod users;
 pub use auth::now;
 pub(crate) use auth::{authenticate_key, bearer_from, client_ip};
 pub use hosts::ServeMode;
-pub(crate) use hosts::trusted;
+pub(crate) use hosts::{host_name, known_host, trusted};
 
 use std::sync::Arc;
 
@@ -64,6 +64,8 @@ pub struct AppState {
     pub trust_proxy: bool,
     /// The session cookie carries `Secure` only when `TRIB_BASE_URL` is https.
     pub secure_cookie: bool,
+    /// Personal use: a request without a session or key acts as the owner.
+    pub no_login: bool,
     /// `TRIB_BASE_URL` without a trailing slash: sign-in links are built on it.
     pub base_url: String,
     /// One password hash at a time (SPEC section 5, Passwords).
@@ -170,6 +172,7 @@ pub fn router(db: Db, cfg: ApiConfig) -> Result<Router, ConfigError> {
     router_with_files(db, cfg, FilesConfig::default())
 }
 
+#[cfg(test)]
 pub fn router_with_files(
     db: Db,
     cfg: ApiConfig,
@@ -193,8 +196,9 @@ pub fn router_with_mode(
     let mcp = crate::mcp::router(
         db.clone(),
         &cfg.base_url,
-        (hosts, origins),
+        (hosts.clone(), origins),
         cfg.trust_proxy,
+        mode.no_login,
         blobs.clone(),
         files.max_upload_bytes,
     );
@@ -202,6 +206,7 @@ pub fn router_with_mode(
         db,
         trust_proxy: cfg.trust_proxy,
         secure_cookie: cfg.base_url.starts_with("https://"),
+        no_login: mode.no_login,
         base_url: cfg.base_url.trim_end_matches('/').to_string(),
         hash_gate: Arc::new(Semaphore::new(1)),
         tree_cache: Default::default(),
@@ -432,11 +437,18 @@ pub fn router_with_mode(
         .route("/files/{sha}/{filename}", get(attachments::serve))
         .with_state(state);
 
-    let app = Router::new()
+    let mut app = Router::new()
         .nest("/api", api)
         .merge(files)
         .merge(mcp)
         .fallback(assets::serve);
+    if mode.no_login {
+        let names: Vec<String> = hosts.iter().map(|h| host_name(h)).collect();
+        app = app.layer(axum::middleware::from_fn_with_state(
+            Arc::new(names),
+            known_host,
+        ));
+    }
     Ok(SECURITY_HEADERS.into_iter().fold(app, |r, (name, value)| {
         r.layer(SetResponseHeaderLayer::overriding(
             name,
@@ -445,6 +457,8 @@ pub fn router_with_mode(
     }))
 }
 
+#[cfg(test)]
+mod no_login_test;
 #[cfg(test)]
 mod people_test;
 

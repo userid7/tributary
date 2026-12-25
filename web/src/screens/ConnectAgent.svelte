@@ -1,6 +1,8 @@
 <script>
   import Header from '../parts/Header.svelte'
   import ConnectFlow from '../parts/ConnectFlow.svelte'
+  import ReadonlyField from '../ui/ReadonlyField.svelte'
+  import { keys } from '../app/strings/apikeys.js'
   import Button from '../ui/Button.svelte'
   import { session, logOut } from '../app/session.svelte.js'
   import { theme, toggleTheme } from '../app/theme.svelte.js'
@@ -21,7 +23,11 @@
 <main class="main">
   <div><Button variant="ghost" href="/profile">{t.back}</Button></div>
   <h1 class="heading">{t.title}</h1>
-  <ConnectFlow person={session.user?.display_name} />
+  {#if session.noLogin}
+    <ReadonlyField label={keys.noLoginLabel} value={keys.noLoginCommand(session.user?.username)} hint={keys.noLoginHint} mono />
+  {:else}
+    <ConnectFlow person={session.user?.display_name} />
+  {/if}
 </main>
 
 <style>

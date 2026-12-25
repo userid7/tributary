@@ -101,6 +101,9 @@
     <div><Button type="submit" variant="primary" loading={saving}>{saving ? t.saving : t.save}</Button></div>
   </form>
 
+  {#if session.noLogin}
+    <p class="note">{t.noLogin}</p>
+  {:else}
   <h2 class="subheading">{t.passwordHeading}</h2>
   <form class="form" onsubmit={submitPassword} novalidate>
     {#if passwordAlert}<FormAlert title={passwordAlert.title} message={passwordAlert.message} />{/if}
@@ -121,6 +124,7 @@
     <p class="note">{t.sessionsNote}</p>
     <div><Button type="submit" loading={changing}>{changing ? t.changing : t.change}</Button></div>
   </form>
+  {/if}
 
   {#if ApiKeys}<ApiKeys />{/if}
 </main>

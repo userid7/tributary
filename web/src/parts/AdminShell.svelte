@@ -9,13 +9,15 @@
 
   let { current = 'users', children } = $props()
 
-  let isAdmin = $derived(Boolean(session.user?.is_site_admin))
-  const items = [
+  // Without sign-in (no-login mode) the Users and Groups screens do not exist.
+  let hidden = $derived(session.noLogin && (current === 'users' || current === 'groups'))
+  let isAdmin = $derived(Boolean(session.user?.is_site_admin) && !hidden)
+  let items = $derived([
     { id: 'users', label: t.users, href: '/admin/users' },
     { id: 'groups', label: t.groups, href: '/admin/groups' },
     { id: 'spaces', label: t.spaces, href: '/admin/spaces' },
     { id: 'audit', label: t.audit, href: '/admin/audit' },
-  ]
+  ].slice(session.noLogin ? 2 : 0))
 </script>
 
 <Header

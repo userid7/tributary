@@ -15,7 +15,7 @@ mod sprints;
 mod tickets;
 mod write;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -38,7 +38,7 @@ use rmcp::{ErrorData, ServerHandler, tool_handler};
 use crate::api::{authenticate_key, bearer_from, client_ip, error_response, now};
 use crate::domain::Error;
 use crate::domain::auth::Client;
-use crate::domain::tokens;
+use crate::domain::{tokens, users};
 use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
 use crate::store::{ApiToken, User};
@@ -57,6 +57,16 @@ pub struct Wiki {
     blobs: Arc<FsBlobs>,
     max_upload_bytes: u64,
     tool_router: ToolRouter<Wiki>,
+    /// The name and label a caller without a key last announced. A stateless server keeps no
+    /// session, so like callers that share one key, the last to initialize names them all.
+    keyless: Arc<Mutex<Option<Announced>>>,
+}
+
+/// A client's own `clientInfo`: the name, and the name with its version for the audit log.
+#[derive(Clone)]
+struct Announced {
+    name: String,
+    label: String,
 }
 
 impl Wiki {
@@ -66,6 +76,7 @@ impl Wiki {
             base_url: base_url.trim_end_matches('/').to_string(),
             blobs,
             max_upload_bytes,
+            keyless: Default::default(),
             tool_router: Self::spaces_router()
                 + Self::read_router()
                 + Self::write_router()
@@ -131,17 +142,17 @@ impl ServerHandler for Wiki {
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
         let info = &request.client_info;
-        self.note_client(&context, Some(client_label(&info.name, &info.version)))
-            .await?;
+        self.note_client(&context, Some(announced(info))).await?;
         self.negotiate_initialize(&request)
     }
 }
 
-/// Who is calling: the key's owner, the key, and the request's address.
+/// Who is calling: the key's owner, the key, and the request's address. No key means the owner
+/// of a no-login instance.
 #[derive(Clone)]
 struct Caller {
     user: User,
-    token: ApiToken,
+    token: Option<ApiToken>,
     ip: Option<String>,
 }
 
@@ -158,44 +169,56 @@ impl Wiki {
     /// The owner and the `Client` (via = key name, agent = announced name and version) for
     /// everything a tool does. A client that announces itself on every request (`_meta`,
     /// newer protocol) is used and recorded; otherwise the name this key last announced at
-    /// `initialize` is used, without its version.
+    /// `initialize` is used, without its version. Without a key, via is the client's own name.
     async fn acting(
         &self,
         context: &RequestContext<RoleServer>,
     ) -> Result<(User, Client), ErrorData> {
-        let announced = context
-            .meta
-            .client_info()
-            .map(|i| client_label(&i.name, &i.version));
-        let caller = self.note_client(context, announced.clone()).await?;
-        let agent = announced.or(caller.token.client_last_seen.clone());
-        let client = Client {
-            agent,
-            ..Client::key(caller.ip, caller.token.name)
+        let said = context.meta.client_info().map(|i| announced(&i));
+        let caller = self.note_client(context, said.clone()).await?;
+        let client = match caller.token {
+            Some(token) => Client {
+                agent: said.map(|a| a.label).or(token.client_last_seen.clone()),
+                ..Client::key(caller.ip, token.name)
+            },
+            None => {
+                let said = said.or_else(|| self.keyless.lock().ok().and_then(|k| k.clone()));
+                let via = via_name(said.as_ref().map_or("", |a| &a.name));
+                Client {
+                    agent: said.map(|a| a.label),
+                    ..Client::key(caller.ip, via)
+                }
+            }
         };
         Ok((caller.user, client))
     }
 
     /// Writes `token.client_seen` when the key meets a client name it has not used before.
+    /// Without a key there is nothing to write, only the name to remember.
     // shortcut: two first calls at the same moment can both write the event, once per key and name.
     async fn note_client(
         &self,
         context: &RequestContext<RoleServer>,
-        announced: Option<String>,
+        said: Option<Announced>,
     ) -> Result<Caller, ErrorData> {
         let caller = Self::caller(context)?;
-        let Some(announced) = announced else {
+        let Some(said) = said else {
             return Ok(caller);
         };
-        let name = announced.split(' ').next().unwrap_or_default().to_string();
-        if caller.token.client_last_seen.as_deref() != Some(name.as_str()) {
-            let (c, user, token) = (
+        let Some(token) = caller.token.clone() else {
+            if let Ok(mut k) = self.keyless.lock() {
+                *k = Some(said);
+            }
+            return Ok(caller);
+        };
+        let name = said.label.split(' ').next().unwrap_or_default().to_string();
+        if token.client_last_seen.as_deref() != Some(name.as_str()) {
+            let (c, user) = (
                 Client {
-                    agent: Some(announced),
-                    ..Client::key(caller.ip.clone(), caller.token.name.clone())
+                    agent: Some(said.label),
+                    ..Client::key(caller.ip.clone(), token.name.clone())
                 },
                 caller.user.clone(),
-                caller.token.clone(),
             );
             self.db
                 .write(move |tx| tokens::note_client(tx, &user, &token, &c, &name, now()))
@@ -203,6 +226,22 @@ impl Wiki {
                 .map_err(tool_error)?;
         }
         Ok(caller)
+    }
+}
+
+fn announced(info: &Implementation) -> Announced {
+    Announced {
+        name: info.name.clone(),
+        label: client_label(&info.name, &info.version),
+    }
+}
+
+/// The via label of an agent without a key. "web" and "cli" mean a person, so no agent gets them.
+fn via_name(client: &str) -> String {
+    let name: String = client.trim().chars().take(CLIENT_FIELD_MAX).collect();
+    match name.to_ascii_lowercase().as_str() {
+        "" | "web" | "cli" => "MCP client".into(),
+        _ => name,
     }
 }
 
@@ -367,16 +406,22 @@ fn tool_error(e: Error) -> ErrorData {
 struct McpState {
     db: Db,
     trust_proxy: bool,
+    no_login: bool,
 }
 
 /// 401 with `WWW-Authenticate: Bearer` for a missing, unknown or revoked key, a deactivated
-/// owner, or an owner who must still change a temporary password.
+/// owner, or an owner who must still change a temporary password. In no-login mode a request
+/// without a key acts as the owner; a bad key is still refused.
 async fn bearer(State(st): State<McpState>, req: Request, next: Next) -> Response {
     let (mut parts, body) = req.into_parts();
-    let Some(secret) = bearer_from(&parts.headers) else {
-        return unauthorized();
+    let found = match bearer_from(&parts.headers) {
+        Some(secret) => authenticate_key(&st.db, secret)
+            .await
+            .map(|(user, token)| (user, Some(token))),
+        None if st.no_login => st.db.read(users::owner).await.map(|user| (user, None)),
+        None => return unauthorized(),
     };
-    match authenticate_key(&st.db, secret).await {
+    match found {
         Ok((user, token)) => {
             let ip = client_ip(&parts, st.trust_proxy);
             parts.extensions.insert(Caller { user, token, ip });
@@ -412,6 +457,7 @@ pub fn router(
     base_url: &str,
     (hosts, origins): (Vec<String>, Vec<String>),
     trust_proxy: bool,
+    no_login: bool,
     blobs: Arc<FsBlobs>,
     max_upload_bytes: u64,
 ) -> Router {
@@ -429,7 +475,11 @@ pub fn router(
     Router::new()
         .route_service("/mcp", svc)
         .layer(middleware::from_fn_with_state(
-            McpState { db, trust_proxy },
+            McpState {
+                db,
+                trust_proxy,
+                no_login,
+            },
             bearer,
         ))
         .route("/SKILL.md", get(skill))

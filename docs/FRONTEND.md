@@ -788,3 +788,7 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Board and backlog (P8, P9, S12, S13).** Under 800 px the sprint header has a More menu, backlog rows and sprint boxes have "⋯" menus, and under 640 px the Filters button leads the column tabs. The class `dots` (`styles/base.css`) draws a `ui/Menu` button as "⋯" and keeps its words as the accessible name.
 - **Audit log (P13, D8).** Under 800 px the fields sit in the Filters sheet; the key mark is compact and the event code of a labelled event shows only in the row's details.
 - **Epics.** The progress words leave out points when no ticket has any.
+
+### Built (personal modes)
+
+- **No-login mode (TRIB-93).** `session.noLogin` comes from `no_login` in `GET /api/me`. `HeaderMenu` drops Log out and points Administration at Spaces; `AdminShell` drops Users and Groups (their routes show Not found); Profile swaps the password form for one line; `ApiKeysPanel` has a `no_login` state (the `trib user create-key` command, no request to `/api/me/tokens`), and Connect an agent shows the same command. Tests: `app/noLogin.test.js`.

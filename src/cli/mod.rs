@@ -59,6 +59,7 @@ pub enum Command {
 pub struct ServeFlags {
     pub host: Option<String>,
     pub port: Option<u16>,
+    pub no_login: bool,
 }
 
 impl ServeFlags {
@@ -95,6 +96,8 @@ pub struct Config {
     pub base_url_set: bool,
     pub max_upload_mb: u64,
     pub trust_proxy: bool,
+    /// `TRIB_NO_LOGIN=1` or `--no-login`: no accounts, one owner (SPEC section 13).
+    pub no_login: bool,
 }
 
 impl Config {
@@ -138,6 +141,7 @@ impl Config {
             base_url_set,
             max_upload_mb,
             trust_proxy,
+            no_login: non_empty("TRIB_NO_LOGIN").as_deref() == Some("1"),
         })
     }
 }
@@ -169,15 +173,25 @@ fn http_origin(host: &str, port: u16) -> String {
 
 /// The local hosts of SPEC section 13: the loopback names and the primary (or bound) address.
 fn serve_mode(cfg: &Config) -> api::ServeMode {
-    let mut mode = api::ServeMode::default();
-    if let Some(port) = wildcard_port(&cfg.bind)
-        && !cfg.base_url_set
-    {
-        let mut names: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(Into::into).into();
-        names.extend(primary_ip().map(|ip| ip.to_string()));
-        mode.local_origins = names.iter().map(|n| http_origin(n, port)).collect();
-        mode.local_hosts = names;
+    let mut mode = api::ServeMode {
+        no_login: cfg.no_login,
+        ..Default::default()
+    };
+    let every_address = wildcard_port(&cfg.bind).filter(|_| !cfg.base_url_set);
+    if every_address.is_none() && !cfg.no_login {
+        return mode;
     }
+    let mut names: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(Into::into).into();
+    match cfg.bind.parse::<std::net::SocketAddr>() {
+        Ok(a) if a.ip().is_unspecified() => names.extend(primary_ip().map(|ip| ip.to_string())),
+        Ok(a) if a.is_ipv6() => names.push(format!("[{}]", a.ip())),
+        Ok(a) => names.push(a.ip().to_string()),
+        Err(_) => {}
+    }
+    if let Some(port) = every_address {
+        mode.local_origins = names.iter().map(|n| http_origin(n, port)).collect();
+    }
+    mode.local_hosts = names;
     mode
 }
 
@@ -194,6 +208,7 @@ fn parse_serve(rest: &[&str]) -> Result<Command, ()> {
                 let port = it.next().and_then(|p| p.parse().ok()).filter(|p| *p > 0);
                 flags.port = Some(port.ok_or(())?);
             }
+            "--no-login" => flags.no_login = true,
             _ => return Err(()),
         }
     }
@@ -380,20 +395,23 @@ commands:
 Run `trib <command> --help` for one command, `trib --version` for the version.";
 
 const SERVE_USAGE: &str = "\
-usage: trib serve [-H [<addr>]] [-p <port>]
+usage: trib serve [-H [<addr>]] [-p <port>] [--no-login]
 
 Runs migrations, then serves the wiki.
   -H, --host [<addr>]  listen on <addr>; without <addr>, on every address (0.0.0.0)
   -p, --port <port>    listen on <port>
 Both win over TRIB_BIND. Listening on every address without TRIB_BASE_URL, this machine's
 own addresses are trusted and printed at startup.
+  --no-login           no accounts: everyone who can reach the server acts as the owner
+                       (the oldest active site admin, made if there are no users)
 
 Settings come from environment variables:
   TRIB_DATA_DIR        data folder (default ./data)
   TRIB_BIND            listen address (default 127.0.0.1:8080)
   TRIB_BASE_URL        public address; https:// makes the login cookie Secure
   TRIB_MAX_UPLOAD_MB   largest attachment (default 25)
-  TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy";
+  TRIB_TRUST_PROXY     1 to trust X-Forwarded-For from a reverse proxy
+  TRIB_NO_LOGIN        1 is the same as --no-login";
 
 const BACKUP_USAGE: &str = "\
 usage: trib backup <dir>
@@ -629,7 +647,7 @@ pub fn run() -> i32 {
                     .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| "127.0.0.1:8080".into()),
             );
-            let cfg = match Config::from_lookup(|k| match k {
+            let mut cfg = match Config::from_lookup(|k| match k {
                 "TRIB_BIND" => Some(bind.clone()),
                 _ => env(k),
             }) {
@@ -639,6 +657,13 @@ pub fn run() -> i32 {
                     return 1;
                 }
             };
+            cfg.no_login |= flags.no_login;
+            if cfg.no_login
+                && let Err((code, message)) = prepare_no_login(&cfg)
+            {
+                eprintln!("error: {message}");
+                return code;
+            }
             if let Err(err) = serve(cfg) {
                 eprintln!("server error: {}", sentence(&*err));
                 return 1;
@@ -997,6 +1022,49 @@ fn import_tracker(
     Ok(report)
 }
 
+/// Before `--no-login` serves: makes the owner on an empty instance, and refuses a team
+/// instance (exit 2).
+fn prepare_no_login(cfg: &Config) -> Result<(), (i32, String)> {
+    let failed = |e: &dyn std::error::Error| (1, e.to_string());
+    let db = Db::open(cfg.data_dir.join("tributary.db")).map_err(|e| failed(&e))?;
+    db.migrate().map_err(|e| failed(&e))?;
+    check_no_login(&db)
+}
+
+fn check_no_login(db: &Db) -> Result<(), (i32, String)> {
+    use crate::domain::users;
+    let (active, has_admin) = run_write(db, |tx, now| {
+        users::create_owner_if_empty(tx, now)?;
+        Ok((
+            users::active_user_count(tx)?,
+            users::oldest_site_admin(tx)?.is_some(),
+        ))
+    })
+    .map_err(|e| (1, sentence(&e)))?;
+    if active > 1 {
+        return Err((
+            2,
+            format!(
+                "--no-login is for one person, and there are {active} active users here. Deactivate the others with `trib user deactivate <username>`, or start without --no-login."
+            ),
+        ));
+    }
+    if !has_admin {
+        return Err((
+            2,
+            "--no-login needs an active site admin. Make one with `trib user create --site-admin <username>`.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Without sign-in, whoever reaches the address is the owner.
+fn no_login_warning(cfg: &Config) -> Option<&'static str> {
+    (cfg.no_login && !is_loopback_bind(&cfg.bind)).then_some(
+        "warning: --no-login on a non-loopback address: anyone who can reach this address has full admin rights.",
+    )
+}
+
 fn run_write<T: Send + 'static>(
     db: &Db,
     f: impl FnOnce(&mut dyn crate::store::Tx, i64) -> crate::domain::Result<T> + Send + 'static,
@@ -1077,7 +1145,7 @@ fn is_loopback_bind(bind: &str) -> bool {
 
 /// Plain http on a reachable address: login works (the cookie is not Secure) but nothing is encrypted.
 fn plain_http_warning(cfg: &Config) -> Option<&'static str> {
-    (cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
+    (!cfg.no_login && cfg.base_url.starts_with("http://") && !is_loopback_bind(&cfg.bind)).then_some(
         "warning: TRIB_BASE_URL is http:// and the server listens on a non-loopback address. Browsers on other machines can log in, but passwords and pages travel unencrypted. Put Tributary behind HTTPS and set TRIB_BASE_URL to the https:// address.",
     )
 }
@@ -1107,6 +1175,9 @@ fn serve(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ip) = primary_ip() {
                 eprintln!("Network: {}", http_origin(&ip.to_string(), port));
             }
+        }
+        if let Some(w) = no_login_warning(&cfg) {
+            eprintln!("{w}");
         }
         if let Some(w) = plain_http_warning(&cfg) {
             eprintln!("{w}");
@@ -1826,5 +1897,57 @@ mod tests {
         })
         .unwrap();
         assert!(serve_mode(&set).local_origins.is_empty());
+    }
+
+    #[test]
+    fn no_login_makes_the_owner_once_and_refuses_a_team() {
+        let db = Db::open_in_memory().unwrap();
+        check_no_login(&db).unwrap();
+        check_no_login(&db).unwrap();
+        let (names, events) = run_write(&db, |tx, _| {
+            let owner = crate::domain::users::owner(tx)?;
+            Ok((
+                (
+                    owner.username,
+                    owner.display_name,
+                    owner.is_site_admin,
+                    owner.must_change_password,
+                ),
+                tx.audit_events(10)?,
+            ))
+        })
+        .unwrap();
+        assert_eq!(names, ("owner".into(), "Owner".into(), true, false));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.action, "user.created");
+        assert_eq!(events[0].event.actor_via.as_deref(), Some("cli"));
+
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        let (code, message) = check_no_login(&db).unwrap_err();
+        assert_eq!(code, 2);
+        assert!(message.contains("2 active users"), "{message}");
+
+        // One active user who is not an admin is nobody to act as.
+        let db = Db::open_in_memory().unwrap();
+        create_user(&db, "bob", "Bob", "a long enough password", false).unwrap();
+        assert_eq!(check_no_login(&db).unwrap_err().0, 2);
+    }
+
+    #[test]
+    fn no_login_warns_only_off_loopback_and_flags_the_environment() {
+        let cfg = |bind: &str, on: &str| {
+            let (bind, on) = (bind.to_string(), on.to_string());
+            Config::from_lookup(move |k| match k {
+                "TRIB_BIND" => Some(bind.clone()),
+                "TRIB_NO_LOGIN" => Some(on.clone()),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(no_login_warning(&cfg("0.0.0.0:8080", "1")).is_some());
+        assert!(no_login_warning(&cfg("192.168.1.5:8080", "1")).is_some());
+        assert!(no_login_warning(&cfg("127.0.0.1:8080", "1")).is_none());
+        assert!(no_login_warning(&cfg("0.0.0.0:8080", "0")).is_none());
+        assert!(plain_http_warning(&cfg("0.0.0.0:8080", "1")).is_none());
     }
 }

@@ -14,7 +14,7 @@ use crate::domain::spaces::{self, Role};
 use crate::domain::{Error, PageId, markdown};
 use crate::store::blobs::FsBlobs;
 use crate::store::sqlite::Db;
-use crate::store::{TreeNode, Tx, User, UserQuery, UserStatusFilter, UserSummary};
+use crate::store::{TreeNode, Tx, User};
 
 const IMPORT_VIA: &str = "Obsidian import";
 const IMPORT_SUMMARY: &str = "Imported from Obsidian";
@@ -1516,40 +1516,12 @@ pub(super) fn resolve_actor(tx: &mut dyn Tx, as_user: Option<&str>) -> crate::do
         return Ok(user);
     }
 
-    let mut after_username: Option<String> = None;
-    let mut oldest: Option<UserSummary> = None;
-    loop {
-        let batch = tx.list_users(&UserQuery {
-            search: None,
-            status: UserStatusFilter::Active,
-            after_username: after_username.clone(),
-            limit: 100,
-        })?;
-        if batch.is_empty() {
-            break;
-        }
-        for u in &batch {
-            if u.is_site_admin
-                && oldest
-                    .as_ref()
-                    .is_none_or(|cur| (u.created_at, u.id.0) < (cur.created_at, cur.id.0))
-            {
-                oldest = Some(u.clone());
-            }
-        }
-        after_username = batch.last().map(|u| u.username.clone());
-        if batch.len() < 100 {
-            break;
-        }
-    }
-
-    let best = oldest.ok_or_else(|| {
+    crate::domain::users::oldest_site_admin(tx)?.ok_or_else(|| {
         Error::Storage(
             "No active site admin found. Create one first with: trib user create --site-admin <username>"
                 .into(),
         )
-    })?;
-    tx.user(best.id)?.ok_or(Error::NotFound)
+    })
 }
 
 struct StoredVaultFiles {

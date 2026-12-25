@@ -18,6 +18,10 @@
   <p class="note">The Profile section in every state. Sample content.</p>
 
   <div class="group">
+    <h3>No sign-in (keys come from the command line)</h3>
+    <ApiKeysPanel status="no_login" username="owner" />
+  </div>
+  <div class="group">
     <h3>Loading</h3>
     <ApiKeysPanel status="loading" onconnect={noop} onretry={noop} onrevoke={noop} />
   </div>

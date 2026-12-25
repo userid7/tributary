@@ -17,6 +17,7 @@ export const fields = {
 
 export const profile = {
   heading: 'Profile',
+  noLogin: 'This Tributary runs without sign-in.',
   notificationsLink: 'Notifications',
   username: 'Username',
   usernameHint: 'Your username is fixed.',
