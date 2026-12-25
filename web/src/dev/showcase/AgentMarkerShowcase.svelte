@@ -32,6 +32,16 @@
   </div>
 
   <div class="group">
+    <h3>Compact actor line (lists): with a key, without, a long key name, a version link</h3>
+    <ActorLine prefix="Edited by" name="Hanan (sample)" via="Claude Code" version={14} at={now - 1140} compact />
+    <ActorLine prefix="Created by" name="Blake (sample)" version={1} at={now - 3 * 86400} compact />
+    <div class="narrow">
+      <ActorLine prefix="Edited by" name="Hanan" via="Claude Code (this PC, the long sample name)" version={2} at={now - 10800} compact />
+    </div>
+    <ActorLine prefix="Edited by" name="Alex (sample)" via="Codex" version={4} versionHref="/_showcase" at={now - 40 * 86400} compact />
+  </div>
+
+  <div class="group">
     <h3>With audit log client line</h3>
     <p class="sample-line">
       <span>Alex (sample)</span>
@@ -59,6 +69,10 @@
 </section>
 
 <style>
+  .narrow {
+    max-width: var(--tip-w);
+  }
+
   .panel {
     display: flex;
     flex-direction: column;

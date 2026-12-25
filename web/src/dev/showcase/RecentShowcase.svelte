@@ -48,7 +48,7 @@
 
 <section class="panel">
   <h2>Recent changes (DESIGN 5.15)</h2>
-  <p class="note">Day-grouped edits across visible spaces with ActorLine, Show older changes, empty, loading, and error states. Sample content.</p>
+  <p class="note">Day-grouped edits across visible spaces with the compact ActorLine, folded runs, Show older changes, empty, loading, and error states. Sample content.</p>
 
   <div class="group">
     <h3>Populated list with Show older changes</h3>

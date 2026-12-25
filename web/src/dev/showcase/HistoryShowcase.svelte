@@ -60,7 +60,7 @@
       {#if pair}
         <Button variant="primary" href="/_showcase">{ht.compare(pair.from, pair.to)}</Button>
       {:else}
-        <Button variant="primary" disabled>{ht.compareDisabled}</Button>
+        <Button variant="secondary" disabled>{ht.compareDisabled}</Button>
       {/if}
     </div>
     <VersionTimeline

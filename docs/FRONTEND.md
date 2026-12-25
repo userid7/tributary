@@ -90,8 +90,8 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `AvatarStack` | `names`, `max`, `size` 24 or 30, `label` (accessible list, `+N` overflow) | §5.5 |
 | `Tag` | `text`, `mono` | §5.19 group tag (the via tag became `AgentMarker`, M3) |
 | `Kbd` | `text` (key text in `<kbd>`) | §5.2 |
-| `Menu`, `MenuItem` | Menu: `label`, `variant`, `size`, `align`, `open`; item: `danger`, `disabled`, `onclick`. Arrow keys, Home, End; Escape and outside click close; built on `Popover` | §5.5 |
-| `Popover` | `label` (trigger text), `align` (start, end), `open`, `panelRole`; Escape closes, focus returns to the trigger | §5.9 |
+| `Menu`, `MenuItem` | Menu: `label`, `variant`, `size`, `align`, `open`; item: `danger`, `disabled`, `onclick`. Arrow keys, Home, End; Escape and outside click close; built on `Popover`, so it stays on screen (below) | §5.5 |
+| `Popover` | `label` (trigger text), `align` (start, end), `open`, `panelRole`; Escape closes, focus returns to the trigger. The panel stays 8 px inside the viewport with no prop: the side `align` names when it fits, else the other side, else pushed in; measured again on window resize and when the panel's content changes | §5.9, §7.1 S4 |
 | `Dialog` | `title`, focus trap, Escape closes | §5.12 |
 | `Toast`, `ToastHost` | message, optional action, Dismiss | §5.5 |
 | `Toolbar`, `ToolbarButton` | Toolbar: `label`, `orientation`, roving tab index, arrow/Home/End keys; ToolbarButton: `label`, `icon`, `size`, `pressed`, `disabled`, `onclick` | §5.6 |
@@ -100,9 +100,9 @@ Generic, reusable, styled only with tokens. Each one implements its DESIGN.md st
 | `FormAlert` | `title`, `message`; renders `role="alert"` | §5.10 |
 | `ReadonlyField` | `label`, `value`, `hint`, `mono` | §5.10 |
 | `Select` | `label` (required), `options`, `error` | §5.10 |
-| `Tabs` | `items` (`id`, `label`, `href`), `current`, `label`, `onchange`, `panel` snippet (panels mode), `mode`: `links` (default, `aria-current="page"`) or `panels` (`role="tablist"`, roving tab index, arrow keys, Home and End) | §5.16, §5.23 |
+| `Tabs` | `items` (`id`, `label`, `href`), `current`, `label`, `onchange`, `panel` snippet (panels mode), `mode`: `links` (default, `aria-current="page"`) or `panels` (`role="tablist"`, roving tab index, arrow keys, Home and End). The row scrolls with no visible scrollbar | §5.16, §5.23, §7.1 S11 |
 | `CopyButton` | `text`, `label`, `copiedLabel` ("Copied", 1.5 s), `variant` | §5.5, §5.23 |
-| `DataTable` | `columns` (`key`, `label`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row, `expanded` (row keys) with `detailRow(row)` snippet; each cell carries `data-label`; stacks under 640 px | §5.17 |
+| `DataTable` | `columns` (`key`, `label`, `actions?`), `rows`, `rowKey`, optional `cell(row, col)` snippet, `confirming` (row key) with `confirmRow(row)` snippet shown under that row, `expanded` (row keys) with `detailRow(row)` snippet; each cell carries `data-label`. Under 640 px each row is a block: the first cell is the title line (600), the cell of the `actions: true` column sits at its end, other cells are label (96 px) and value lines; `:empty` cells and cells holding only an `.sr-only` span are not shown | §5.17 |
 | `InlineConfirm` | `message`, `confirmLabel`, `cancelLabel`, `onConfirm`, `onCancel`; focus lands on Cancel, Escape cancels | §5.18 |
 | `ConfirmDialog` | `open` (bindable), `title`, `message`, `confirmLabel`, `cancelLabel`, `typeToConfirm` (optional, exact match enables confirm), `typeLabel`, `onConfirm`; built on `Dialog` | §5.18 |
 | `Switch` | `label` (required, visible), `checked`, `disabled`, `describedBy`, `onchange`, `onLabel` and `offLabel` (default On, Off) | §5.21 |
@@ -122,7 +122,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `SidebarSpace`, `SidebarLink` | sidebar (inside `PageTree`): the space header (`href`, `name`, `line`) and one nav row (`href`, `icon`, `label`, `note`, `current`) | §4.7 |
 | `PageTree` | sidebar (`Space`, `Page`, `NewPage`); props: `spaceKey`, `pages`, `status`, `currentId`, `canEdit`, `expanded` (bindable), `drawerOpen` (bindable), `drawerOnly`, `onretry`, `onselect`, `onnavigate` | §5.4, stream lines §3 |
 | `Breadcrumbs` | page view, edit, history | §5.5 |
-| `ActorLine` | page title, versions, comments, inbox; takes `via` (key name) and `isMe`, and renders `AgentMarker` after the name when `via` is set | §5.3 |
+| `ActorLine` | page title, versions, comments, inbox; takes `via` (key name) and `isMe`, and renders `AgentMarker` after the name when `via` is set. `compact` (lists: recent changes, search, History) is one line that never wraps: prefix and version are screen-reader text only, the time is short, only the key name is cut; `versionHref` keeps the visible version link; `prefix` and `version` may be left out | §5.3, §7.1 S5 |
 | `AgentMarker` (M3 revision) | `ActorLine`, `CommentItem`, `NotificationItem`, `AttachmentList`, `AuditTable`; props: `keyName` (required), `owner` (display name), `isMe`, `client` (audit log only), `id`. A real `<button type="button">` with the key `Icon` and `aria-label` "Made by <keyName> with <owner>'s API key" ("your API key" when `isMe`), plus an `aria-hidden` tooltip. Hover and `:focus-visible` show it in CSS; click or tap pins it (`open` state), a second click, blur or Escape closes it; while one is open a document `keydown` listener closes it on Escape and is removed on close. Touch: `::after` grows the hit area to 44 px. States for the Showcase: at rest, hover, focus, pinned, on an unread row, on a highlighted comment, with `client` line, phone. One shared component so the wording never drifts | §5.3 |
 | `PageActions` | page view title row | §5.5 |
 | `PageContent` | page view; props: `html`, `copyLabel`, `copiedLabel`, `diagramLabel`, `openDiagramLabel`, `loadingDiagramLabel`, `diagramErrorTitle`, `closeDialogLabel`; renders server HTML inside `.content`, swaps Mermaid blocks for `MermaidBlock` (imported lazily, only when the page has a diagram), adds `CopyButton` to other code blocks (also imported lazily), preserves anchors | §5.5, §5.7 |
@@ -141,6 +141,7 @@ Built only from primitives and tokens. These carry Tributary's identity.
 | `SpaceDetails`, `SpaceMembers`, `SpaceMembersPanel` | space settings (Details, Members and roles; person rows and group rows with Mono "group" `Tag` and Add a group form) | §5.16, §5.18, §5.19 |
 | `CreateGroupDialog` | site admin groups list | §5.16 |
 | `AuthLayout` | login, choose a new password (the `<main>` landmark belongs to the screen) | §5.14 |
+| `ChangeRun` | several changes by one person in an hour, inside `RecentChanges`: `run` (newest first), `showSpace`, `open` (bindable); compact actor line, "created 8 tickets", ghost mini Show all (8) with `aria-expanded` and `aria-controls`. States: closed, open | §7.1 S16 |
 | `SpaceList`, `SpaceRow`, `RecentChanges`, `ChangeRow` | home, space home | §5.15, §5.3 |
 | `AccountNav` | profile, change password, API keys | §5.16 |
 | `ApiKeyTable` | API keys; the Key cell is a key-glyph tile, the name and the muted "Agent: <client_last_seen>" line ("No agent has connected yet" when null); no Client last seen column since the M3 revision | §5.17, §5.23 |
@@ -744,3 +745,13 @@ Review3 findings r1, r6, r7, r9 and n14. Decisions are in DESIGN §5.3 (exact ti
 - **Audit table (TRIB-80).** `AdminAudit` has no width limit. `AuditTable` stacks the key mark under the person, lets only too-long tokens break (`--audit-text-min`, `--audit-name-max`), breaks event codes after `.` and `_`, and leaves the IP column out from 640 to 1279 px (it stays in the details).
 - **Print times (TRIB-83).** `CommentItem` renders `.time-screen` and `.time-print`; `styles/print.css` picks one.
 - **Early start (TRIB-84).** `SprintBox` asks with `InlineConfirm` (`confirmVariant="primary"`, new) before starting ahead of the start date; `BacklogView.startToday` patches the date, starts, and focuses Complete sprint after the reload.
+
+### Built (tidy-up round: T-1)
+
+- **Short time.** `relativeTime(at, { short: true })` in `app/time.js`: "now", "19 min", "3 h", "2 d" (up to six days), then "Dec 20" or "Dec 20, 2025". The second argument may still be a bare `now` number.
+- **Compact actor line.** `ActorLine` `compact` (§5 table). Recent changes, search results and History rows use it. A key's name is Public Sans in the mark (600 in the tooltip), cut at `--key-name-max` (240 px). A recent change on version 1 with no summary says "New page" or "New ticket"; the summary is one line. Search results show the space name without its key.
+- **Folded runs (S16).** `app/recentRuns.js`: a run is the same actor and key (or none), each change at most an hour older than the run's newest one, within one day group. It names one verb and noun only when all changes are alike and on different pages, else "made N changes". Loading older changes can extend the last run.
+- **Menus on screen (S4), tab rows (S11), phone tables (P12).** See the §4 table. `color-scheme` already followed the theme in `tokens.css`.
+- **Keyboard hints (S10).** Put the class `keys-only` (in `styles/base.css`) on visible text that names a shortcut: under `(hover: none) and (pointer: coarse)` it is hidden from the eye and still read. The header search's `/` key uses it.
+- **Tokens.** `--row-phone-h` is 60 px (a phone ticket or backlog row), `--board-col-w` 220 px, new `--key-name-max` 240 px.
+- **History and Diff.** No Back to page button in the History title row; the tick boxes are 24 px (44 px to a finger); Compare is secondary until two versions are ticked, then primary. The Diff breadcrumb reads "History", not "Back to history".
