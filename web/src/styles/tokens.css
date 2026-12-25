@@ -81,6 +81,7 @@
   --t-code-lh: 1.55;
 
   /* Spacing (4 px scale) */
+  --s-0: 2px; /* inline chips and optical nudges, never layout */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
@@ -231,6 +232,43 @@
 
     --shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
     --backdrop: rgb(0 0 0 / 0.6);
+  }
+}
+
+/* Spacing roles (DESIGN 4.3). The breakpoint values live here, so no screen repeats them. */
+:root {
+  --page-x: var(--s-4);
+  --page-top: var(--s-4);
+  --header-x: var(--s-4);
+  --column-gap: var(--s-7);
+  --section-gap: var(--s-6);
+  --block-gap: var(--s-4);
+  --head-gap: var(--s-3);
+  --group-gap: var(--s-2);
+  --panel-pad: var(--s-3);
+  --row-pad-y: var(--s-2);
+  --row-pad-x: var(--s-3);
+  --item-pad-y: var(--s-3);
+  --field-gap: var(--s-4);
+  --control-gap: var(--s-2);
+  --file-tile: 40px;
+  --dot: 7px;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --page-x: var(--s-5);
+    --page-top: var(--s-5);
+    --header-x: var(--s-5);
+    --section-gap: var(--s-7);
+    --panel-pad: var(--s-4);
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-x: var(--s-6);
+    --header-x: var(--s-4);
   }
 }
 
