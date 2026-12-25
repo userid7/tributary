@@ -50,6 +50,7 @@
 
   @media (max-width: 639px) {
     .main {
+      gap: var(--s-3);
       padding-left: var(--main-pad-x-mobile);
       padding-right: var(--main-pad-x-mobile);
     }

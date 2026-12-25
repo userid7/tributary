@@ -56,6 +56,7 @@
 
 <style>
   .column {
+    position: relative;
     flex: 1 0 var(--board-col-w);
     min-width: var(--board-col-w);
     display: flex;
@@ -133,6 +134,15 @@
 
     .column[data-phone-hidden='true'] {
       display: none;
+    }
+
+    /* The selected tab says the same (DESIGN 7.1 P9); screen readers keep the heading. */
+    .head {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
 </style>

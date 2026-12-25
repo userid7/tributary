@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import App from '../App.svelte'
 import { route } from '../app/router.svelte.js'
 import { session } from '../app/session.svelte.js'
+import { narrow } from '../app/viewport.svelte.js'
 import { layout, unlayout, at, down, move, up } from '../app/dnd.test.helper.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -83,6 +84,20 @@ describe('Board', () => {
     expect(screen.getByRole('link', { name: 'Sprint report' }).getAttribute('href')).toBe('/s/eng/tickets/sprints/7')
     expect(screen.getByRole('link', { name: 'Board' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'Ticket 3' }).getAttribute('href')).toBe('/s/eng/t/3')
+  })
+
+  it('under 800 px More holds Complete sprint and Sprint report, and the goal stays on the report', async () => {
+    narrow.on = true
+    try {
+      open()
+      await screen.findByRole('region', { name: 'To do' })
+      expect(screen.queryByRole('button', { name: 'Complete sprint' })).toBeNull()
+      expect(screen.queryByText('Ship the board')).toBeNull()
+      await fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      expect(screen.getAllByRole('menuitem').map((i) => i.textContent.trim())).toEqual(['Complete sprint', 'Sprint report'])
+    } finally {
+      narrow.on = false
+    }
   })
 
   it('with no sprint running it lists all open tickets and says where to start one', async () => {

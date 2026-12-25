@@ -35,13 +35,13 @@
   <div class="meta">
     <TicketTypeIcon type={ticket.type} />
     <TicketKey ticketKey={ticket.key} />
-    <PriorityIcon priority={ticket.priority} word />
+    {#if ticket.priority !== 'medium'}<PriorityIcon priority={ticket.priority} word />{/if}
     {#if ticket.points != null}<span class="points" role="img" aria-label={t.points(ticket.points)}>{ticket.points}</span>{/if}
     <span class="who">
       {#if ticket.assignee}
         <Avatar name={ticket.assignee.display_name} />
       {:else}
-        <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}>?</span>
+        <span class="nobody" role="img" aria-label={t.unassigned} title={t.unassigned}></span>
       {/if}
     </span>
     {#if canMove}
@@ -151,17 +151,10 @@
     display: inline-flex;
   }
 
+  /* Unassigned is an empty slot (DESIGN 7.1 S12). */
   .nobody {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     width: var(--avatar-sm);
     height: var(--avatar-sm);
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--r-2);
-    color: var(--ink-muted);
-    font-size: var(--t-small);
-    line-height: 1;
   }
 
   .move {
